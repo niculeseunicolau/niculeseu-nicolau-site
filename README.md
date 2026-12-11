@@ -35,3 +35,8 @@ The three portfolio panels are explicitly labelled as concepts. They are illustr
 - Update the public contact recipient in `app.js` once an address is provided.
 - Update the page metadata in `index.html` if the public positioning changes.
 - The website uses the visual palette: white, `#2563EB`, `#EFF6FF` and `#111827`.
+
+
+## Hosting
+
+Cloudflare Pages project: `niculeseu-nicolau-site` (Git integration, production branch `main`).
