@@ -40,3 +40,5 @@ The three portfolio panels are explicitly labelled as concepts. They are illustr
 ## Hosting
 
 Cloudflare Pages project: `niculeseu-nicolau-site` (Git integration, production branch `main`).
+
+Static site deployment configured through Cloudflare Pages. No build step is required.
