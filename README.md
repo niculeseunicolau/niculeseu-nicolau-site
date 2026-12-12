@@ -34,8 +34,14 @@ The production D1 database contains a legacy history with two different files pr
 | `0003_operational_intelligence.sql` | Task runs, events, department messages, knowledge and approvals | Existing baseline |
 | `0004_safe_baseline_agent_reconciliation.sql` | Verified baseline ledger and mapping of the 12 legacy agents | Applied and verified |
 | `0005_security_access_control.sql` | Role permissions, revocable sessions, login/contact throttling, approval integrity and security audit | Applied and verified in production on 12 Dec 2026 |
+| `0006_identity_training_customer_operations.sql` | Individual identity/MFA schema, training, tool catalogue and customer operations | Applied in production on 12 Dec 2026 |
+| `0007_agent_curricula_and_tool_catalog.sql` | Curricula for the 12 existing agents and disabled tool catalogue | Applied in production on 12 Dec 2026 |
+| `0008_sales_complete_playbook.sql` | SALES operating playbook | Applied in production on 12 Dec 2026 |
+| `0009_webchat_runtime_guardrails.sql` | Webchat traffic guardrails | Applied in production on 12 Dec 2026 |
+| `0010_customer_operations_permission.sql` | Founder-only customer operations permission | Applied in production on 12 Dec 2026 |
+| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Proposed in Phase 6 branch; not applied |
 
-The `0004` and `0005` migrations are additive. Migration `0005` does not alter or delete existing agent, task, lead, message, approval or execution history. Production `0005` was applied only after a fresh D1 export and a successful isolated restore/migration test.
+Migrations `0004`–`0010` are additive and were applied after isolated testing and production backup. Phase 5 runtime changes are published, but individual account/MFA E2E, agent certification and real customer-channel validation remain operational gates. Migration `0011` is not applied and must not be run before isolated validation, production backup and explicit approval.
 
 ## Worker secrets and variables
 
@@ -94,8 +100,9 @@ Tasks are recorded in D1. An assigned task can be executed explicitly by its age
 - [Phase 4A — Safe baseline and legacy-agent reconciliation](docs/operating-model/phase-4a-safe-baseline-agent-reconciliation.md)
 - [Phase 4B — Security, permissions and operational control](docs/operating-model/phase-4b-security-access-control.md)
 - [Phase 5 — Agent training and customer operations](docs/operating-model/phase-5-agent-training-customer-operations.md)
+- [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)
 
-Phase 5 migrations 0006–0009 and runtime changes are under draft review. Schema, curricula and webchat rate-limit migration have been tested on an isolated restored D1 database; no Phase 5 migration has been applied to production. Preview builds and authenticated end-to-end tests remain separate release gates.
+Phase 5 migrations 0006–0010 and Worker/Pages runtime changes are published in production. The phase is not operationally closed: authenticated identity/MFA tests, independent agent training/certification and real customer-channel E2E validation remain pending. Phase 6 is under review in branch `phase6-central-knowledge-memory`; migration 0011 has not been applied and no production deployment is included.
 
 ## Deployment
 
