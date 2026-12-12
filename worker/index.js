@@ -132,6 +132,9 @@ export default {async fetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const provider=String(body.provider||"gemini");
   if(!["gemini","groq","workers_ai"].includes(provider))return json({error:"Invalid provider"},422);
+  if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
+  if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
+  if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
   try{const result=await runModel(env,provider,provider==="gemini"?(env.GEMINI_MODEL||"gemini-3.8-flash"):provider==="groq"?(env.GROQ_MODEL||"llama-3.3-70b-versatile"):null,"Responde apenas: ligação operacional confirmada.");
    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
    return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
