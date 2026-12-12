@@ -93,6 +93,8 @@ function permissionFor(method,path){
  if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.read";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.update";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/webchat\/enable$/i.test(path))return "leads.update";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/hours$/i.test(path))return "leads.read";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/hours$/i.test(path))return "leads.update";
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
@@ -572,6 +574,24 @@ export default {async fetch(request,env){
   const id=uuid();
   try{await env.DB.prepare("INSERT INTO client_workspaces(id,name,slug,business_type,timezone,created_by) VALUES(?,?,?,?,?,?)").bind(id,name,slug,type,String(body.timezone||"Africa/Luanda"),session.actor_id).run();return json({ok:true,id,status:"setup"},201)}
   catch(e){return json({error:"Unable to create workspace; slug may already exist",detail:String(e.message).slice(0,200)},409)}
+ }
+
+ const hoursMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/hours$/i);
+ if(hoursMatch&&request.method==="GET"){
+  const r=await env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(hoursMatch[1]).all();
+  return json({hours:r.results||[]});
+ }
+ if(hoursMatch&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  if(!Array.isArray(body.hours)||body.hours.length!==7)return json({error:"É necessário enviar os sete dias da semana."},422);
+  const commands=[];
+  for(const h of body.hours){
+   const weekday=Number(h.weekday),enabled=h.enabled?1:0,opens=String(h.opens_at||""),closes=String(h.closes_at||"");
+   if(!Number.isInteger(weekday)||weekday<0||weekday>6||(enabled&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(opens)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(closes)||opens>=closes)))return json({error:"Horários inválidos. Use HH:MM e fecho posterior à abertura."},422);
+   commands.push(env.DB.prepare("INSERT INTO workspace_business_hours(id,workspace_id,weekday,opens_at,closes_at,enabled) VALUES(?,?,?,?,?,?) ON CONFLICT(workspace_id,weekday) DO UPDATE SET opens_at=excluded.opens_at,closes_at=excluded.closes_at,enabled=excluded.enabled").bind(uuid(),hoursMatch[1],weekday,enabled?opens:null,enabled?closes:null,enabled));
+  }
+  await env.DB.batch(commands);
+  return json({ok:true,saved:commands.length});
  }
  const servicesMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/services$/i);
  if(servicesMatch&&request.method==="GET"){
