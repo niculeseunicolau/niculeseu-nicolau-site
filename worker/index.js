@@ -110,10 +110,12 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/department-messages")return "messages.read";
  if(m==="POST"&&path==="/api/admin/department-messages")return "messages.write";
  if(m==="GET"&&path==="/api/admin/events")return "events.read";
+ if(m==="GET"&&/^\/api\/admin\/knowledge\/[0-9a-f-]{36}\/versions$/i.test(path))return "knowledge.read";
  if(m==="GET"&&path==="/api/admin/knowledge")return "knowledge.read";
  if(m==="POST"&&path==="/api/admin/knowledge")return "knowledge.write";
  if(m==="PATCH"&&/^\/api\/admin\/knowledge\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
  if(m==="POST"&&/^\/api\/admin\/knowledge\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
+ if(m==="GET"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}\/versions$/i.test(path))return "knowledge.read";
  if(m==="GET"&&path==="/api/admin/memory")return "knowledge.read";
  if(m==="POST"&&path==="/api/admin/memory")return "knowledge.write";
  if(m==="PATCH"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
@@ -888,6 +890,26 @@ export default {async fetch(request,env){
    await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{error:String(e.message).slice(0,300)}}).catch(()=>{});
    return json({error:"Task execution failed",detail:String(e.message).slice(0,500)},502);
   }
+ }
+
+
+ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]{36})\/versions$/i);
+ if(knowledgeVersions&&request.method==="GET"){
+  try{
+   const item=await env.DB.prepare("SELECT id,access_level FROM knowledge_items WHERE id=?").bind(knowledgeVersions[1]).first();
+   if(!item||(session.role!=="founder"&&item.access_level!=="company"))return json({error:"Knowledge item not found"},404);
+   const r=await env.DB.prepare("SELECT id,version,title,content,metadata_json,created_by,change_note,created_at FROM knowledge_item_versions WHERE knowledge_item_id=? ORDER BY version DESC LIMIT 50").bind(item.id).all();
+   return json({versions:r.results||[]});
+  }catch{return json({error:"Knowledge version history unavailable"},503)}
+ }
+ const memoryVersions=url.pathname.match(/^\/api\/admin\/memory\/([0-9a-f-]{36})\/versions$/i);
+ if(memoryVersions&&request.method==="GET"){
+  try{
+   const item=await env.DB.prepare("SELECT id,access_level FROM operational_memory WHERE id=?").bind(memoryVersions[1]).first();
+   if(!item||(session.role!=="founder"&&item.access_level!=="company"))return json({error:"Memory item not found"},404);
+   const r=await env.DB.prepare("SELECT id,version,title,content,metadata_json,created_by,change_note,created_at FROM operational_memory_versions WHERE memory_id=? ORDER BY version DESC LIMIT 50").bind(item.id).all();
+   return json({versions:r.results||[]});
+  }catch{return json({error:"Memory version history unavailable"},503)}
  }
 
  if(url.pathname==="/api/admin/knowledge"&&request.method==="GET"){
