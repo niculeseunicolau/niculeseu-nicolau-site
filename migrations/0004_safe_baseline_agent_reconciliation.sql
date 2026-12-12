@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS schema_baselines (
 
 -- Establish the baseline only when the complete known schema and exact 12-agent
 -- legacy catalogue are present. VALUES avoids SQLite's compound-SELECT term limit.
+WITH expected(code) AS (VALUES
+  ('MOTHER'),('SCOUT'),('CREATOR'),('SALES'),('SUPPORT'),('ANALYST'),
+  ('OPERATIONS'),('MARKETING'),('PRODUCER'),('ADMIN'),('RESEARCH'),('COMMUNITY')
+)
 INSERT OR IGNORE INTO schema_baselines (
   baseline_id, baseline_version, schema_signature, agent_count, notes
 )
@@ -41,10 +45,7 @@ WHERE
   AND (SELECT COUNT(*) FROM agents WHERE status='active') = 12
   AND NOT EXISTS (
     SELECT 1
-    FROM (VALUES
-      ('MOTHER'),('SCOUT'),('CREATOR'),('SALES'),('SUPPORT'),('ANALYST'),
-      ('OPERATIONS'),('MARKETING'),('PRODUCER'),('ADMIN'),('RESEARCH'),('COMMUNITY')
-    ) AS expected(code)
+    FROM expected
     LEFT JOIN agents a ON a.code = expected.code
     WHERE a.id IS NULL
   );
