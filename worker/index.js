@@ -304,6 +304,10 @@ export default {async fetch(request,env){
   catch(e){return json({error:"Unable to create workspace; slug may already exist",detail:String(e.message).slice(0,200)},409)}
  }
  const servicesMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/services$/i);
+ if(servicesMatch&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT id,name,description,duration_minutes,price_minor,currency,active FROM workspace_services WHERE workspace_id=? ORDER BY name").bind(servicesMatch[1]).all();return json({services:r.results||[]})}
+  catch{return json({error:"Unable to load services"},503)}
+ }
  if(servicesMatch&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const name=String(body.name||"").trim().slice(0,120),description=String(body.description||"").trim().slice(0,1000),duration=Number(body.duration_minutes||30);
