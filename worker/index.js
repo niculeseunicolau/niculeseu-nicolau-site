@@ -212,7 +212,7 @@ export default {async fetch(request,env){
   if(token.length<32||!/^\S+@\S+\.\S+$/.test(email)||password.length<12||password.length>256)return json({error:"Token, email válido e palavra-passe com pelo menos 12 caracteres são obrigatórios."},422);
   try{
    const tokenHashValue=await tokenHash("invite:"+token);
-   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.email FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') undefined").bind(tokenHashValue,email).first();
+   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.email FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited' AND u.mfa_secret_ciphertext IS NULL").bind(tokenHashValue,email).first();
    if(!invite)return json({error:"Convite inválido, expirado ou já utilizado."},404);
    const salt=randomToken(16),digest=await passwordDigest(password,salt);
    const secret=base32Encode(crypto.getRandomValues(new Uint8Array(20)));
