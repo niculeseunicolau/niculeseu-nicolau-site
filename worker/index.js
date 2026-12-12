@@ -118,7 +118,7 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
  if(m==="GET"&&path==="/api/admin/users")return "security.read";
  if(m==="POST"&&path==="/api/admin/users/invitations")return "security.manage";
- if(m==="POST"&&/^\\/api\\/admin\\/users\\/[0-9a-f-]{36}\\/recovery$/.test(path))return "security.manage";
+ if(m==="POST"&&/^\/api\/admin\/users\/[0-9a-f-]{36}\/recovery$/.test(path))return "security.manage";
  if(m==="GET"&&path.startsWith("/api/admin/security/"))return "security.read";
  if(m==="POST"&&path==="/api/admin/security/sessions/revoke-others")return "security.manage";
  if(m==="PATCH"&&/^\/api\/admin\/security\/roles\/(operator|auditor)\/permissions$/i.test(path))return "security.manage";
