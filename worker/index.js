@@ -904,7 +904,7 @@ export default {async fetch(request,env){
    const id=uuid(),hash=await tokenHash(title+String.fromCharCode(10)+content),metadata={knowledge_type:type,department,access_level:access,source_type:session.role,source_reference:sourceReference||null,valid_from:validFrom,valid_until:validUntil,tags};
    const results=await env.DB.batch([
     env.DB.prepare("INSERT INTO knowledge_items(id,title,content,department,source_type,source_id,access_level,knowledge_type,status,source_reference,valid_from,valid_until,version,tags_json,content_hash,created_by) VALUES(?,?,?,?,?,NULL,?,?,'draft',?,?,?,?,?,?,?)").bind(id,title,content,department,session.role,access,type,sourceReference||null,validFrom,validUntil,1,JSON.stringify(tags),hash,session.actor_id),
-    env.DB.prepare("INSERT INTO knowledge_item_versions(id,knowledge_item_id,version,title,content,metadata_json,created_by,change_note) SELECT ?,id,version,title,content,?,?,?,'Criação inicial' FROM knowledge_items WHERE id=? AND version=1").bind(uuid(),JSON.stringify(metadata),session.actor_id,id)
+    env.DB.prepare("INSERT INTO knowledge_item_versions(id,knowledge_item_id,version,title,content,metadata_json,created_by,change_note) SELECT ?,id,version,title,content,?,?,'Criação inicial' FROM knowledge_items WHERE id=? AND version=1").bind(uuid(),JSON.stringify(metadata),session.actor_id,id)
    ]);
    if(Number(results[0]?.meta?.changes)!==1||Number(results[1]?.meta?.changes)!==1)throw new Error("Knowledge snapshot was not persisted");
    await logEvent(env,{department,type:"knowledge.created",actor_type:"founder",actor_id:session.actor_id,entity_type:"knowledge",entity_id:id,message:"Conhecimento criado como rascunho: "+title});
@@ -958,7 +958,7 @@ export default {async fetch(request,env){
   try{const id=uuid(),hash=await tokenHash(title+String.fromCharCode(10)+content),metadata={memory_type:kind,department,access_level:access,source_reference:sourceReference||null,expires_at:expires,tags};
    const results=await env.DB.batch([
     env.DB.prepare("INSERT INTO operational_memory(id,memory_type,title,content,department,access_level,status,source_type,source_id,source_reference,tags_json,version,content_hash,expires_at,created_by) VALUES(?,?,?,?,?,?,'draft',? ,NULL,?,?,1,?,?,?)").bind(id,kind,title,content,department,access,session.role,sourceReference||null,JSON.stringify(tags),hash,expires,session.actor_id),
-    env.DB.prepare("INSERT INTO operational_memory_versions(id,memory_id,version,title,content,metadata_json,created_by,change_note) SELECT ?,id,version,title,content,?,?,?,'Criação inicial' FROM operational_memory WHERE id=? AND version=1").bind(uuid(),JSON.stringify(metadata),session.actor_id,id)
+    env.DB.prepare("INSERT INTO operational_memory_versions(id,memory_id,version,title,content,metadata_json,created_by,change_note) SELECT ?,id,version,title,content,?,?,'Criação inicial' FROM operational_memory WHERE id=? AND version=1").bind(uuid(),JSON.stringify(metadata),session.actor_id,id)
    ]);
    if(Number(results[0]?.meta?.changes)!==1||Number(results[1]?.meta?.changes)!==1)throw new Error("Memory snapshot was not persisted");
    await logEvent(env,{type:"memory.created",actor_type:"founder",actor_id:session.actor_id,entity_type:"memory",entity_id:id,message:"Memória operacional criada como rascunho: "+title});
