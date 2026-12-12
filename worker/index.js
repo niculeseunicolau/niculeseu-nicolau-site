@@ -151,6 +151,20 @@ export default {async fetch(request,env){
    return json({ok:true,objective,plan:created,provider:result.provider,model:result.model},201);
   }catch(e){await logEvent(env,{type:"objective.orchestration_failed",message:"Falha ao orquestrar objectivo",payload:{error:String(e.message).slice(0,400)}}).catch(()=>{});return json({error:"Não foi possível distribuir o objectivo",detail:String(e.message).slice(0,500)},502)}
  }
+
+ const agentMatch=url.pathname.match(/^\/api\/admin\/agents\/([0-9a-f-]{36})$/i);
+ if(agentMatch&&request.method==="PATCH"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const status=body.status===undefined?null:String(body.status),provider=body.model_provider===undefined?null:String(body.model_provider),model=body.model_id===undefined?null:String(body.model_id).slice(0,120),instructions=body.instructions===undefined?null:String(body.instructions).slice(0,4000),skills=Array.isArray(body.skills)?JSON.stringify(body.skills.slice(0,30)):null;
+  if(status!==null&&!["active","paused"].includes(status))return json({error:"Invalid agent status"},422);
+  if(provider!==null&&!["gemini","groq","workers_ai"].includes(provider))return json({error:"Invalid model provider"},422);
+  try{const current=await env.DB.prepare("SELECT id,status,model_provider,model_id,instructions,skills_json FROM agents WHERE id=?").bind(agentMatch[1]).first();if(!current)return json({error:"Agent not found"},404);
+   await env.DB.prepare("UPDATE agents SET status=?,model_provider=?,model_id=?,instructions=?,skills_json=?,updated_by='founder',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status||current.status,provider||current.model_provider,model||current.model_id,instructions===null?current.instructions:instructions,skills===null?current.skills_json:skills,agentMatch[1]).run();
+   await logEvent(env,{department:"Direcção",type:"agent.updated",actor_type:"founder",entity_type:"agent",entity_id:agentMatch[1],message:"Configuração do agente actualizada"});
+   return json({ok:true});
+  }catch{return json({error:"Unable to update agent"},503)}
+ }
+
  if(url.pathname==="/api/admin/agents"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const code=String(body.code||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"").slice(0,32),name=String(body.name||"").trim().slice(0,100),department=String(body.department||"").trim().slice(0,100),purpose=String(body.purpose||"").trim().slice(0,500),brain=String(body.brain||"fourth"),provider=String(body.model_provider||"gemini"),model=String(body.model_id||"gemini-3.8-flash"),skills=Array.isArray(body.skills)?body.skills.slice(0,30):[],instructions=String(body.instructions||"").slice(0,4000);
