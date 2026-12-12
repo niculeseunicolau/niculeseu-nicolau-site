@@ -226,7 +226,7 @@ export default {async fetch(request,env){
    await env.DB.prepare("UPDATE tasks SET status='in_progress',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(taskId).run();
    await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text) VALUES(?,?,?,?,?,'running',?)").bind(runId,taskId,agent.agent_id,agent.model_provider||"gemini",agent.model_id||"gemini-3.8-flash",task.title+"\n"+task.description).run();
    await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title});
-   const knowledge=await env.DB.prepare("SELECT title,content FROM knowledge_items WHERE access_level='company' OR department=? ORDER BY updated_at DESC LIMIT 8").bind(agent.department).all().catch(()=>({results:[]}));
+   const knowledge=await env.DB.prepare("SELECT title,content FROM knowledge_items WHERE access_level='company' OR (access_level='department' AND department=?) ORDER BY updated_at DESC LIMIT 8").bind(agent.department).all().catch(()=>({results:[]}));
    const prompt="AGENTE: "+agent.name+"\nDEPARTAMENTO: "+agent.department+"\nCOMPETÊNCIAS: "+(agent.skills_json||"[]")+"\nINSTRUÇÕES: "+(agent.instructions||"")+"\n\nCONHECIMENTO AUTORIZADO:\n"+(knowledge.results||[]).map(k=>k.title+"\n"+k.content).join("\n---\n")+"\n\nTAREFA: "+task.title+"\nDESCRIÇÃO: "+task.description+"\n\nExecuta o trabalho solicitado e entrega um resultado completo, estruturado e utilizável. Se faltarem dados, identifica explicitamente o que falta. Não afirmes que publicaste, contactaste, pagaste ou contrataste.";
    const result=await runModel(env,agent.model_provider||"gemini",agent.model_id||"gemini-3.8-flash",prompt);
    await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,result.answer,runId).run();
@@ -243,7 +243,7 @@ export default {async fetch(request,env){
  }
  if(url.pathname==="/api/admin/knowledge"&&request.method==="GET"){
   const department=url.searchParams.get("department")||"";
-  try{const r=department?await env.DB.prepare("SELECT id,title,department,source_type,access_level,created_at,updated_at FROM knowledge_items WHERE access_level='company' OR department=? ORDER BY updated_at DESC LIMIT 100").bind(department).all():await env.DB.prepare("SELECT id,title,department,source_type,access_level,created_at,updated_at FROM knowledge_items ORDER BY updated_at DESC LIMIT 100").all();return json({items:r.results||[]})}catch{return json({error:"Knowledge migration not applied"},503)}
+  try{const r=department?await env.DB.prepare("SELECT id,title,department,source_type,access_level,created_at,updated_at FROM knowledge_items WHERE access_level='company' OR (access_level='department' AND department=?) ORDER BY updated_at DESC LIMIT 100").bind(department).all():await env.DB.prepare("SELECT id,title,department,source_type,access_level,created_at,updated_at FROM knowledge_items ORDER BY updated_at DESC LIMIT 100").all();return json({items:r.results||[]})}catch{return json({error:"Knowledge migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/knowledge"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
