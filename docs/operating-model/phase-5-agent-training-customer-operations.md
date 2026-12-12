@@ -1,6 +1,6 @@
 # Fase 5 — Formação, ferramentas e execução comercial
 
-**Estado:** arquitectura e fundação de dados preparadas; runtime ainda não activado.  
+**Estado:** base de dados, currículos, API de treino e painel de formação implementados na branch de revisão; integração de canais externos e identidade individual ainda carecem de implementação/validação.  
 **Base:** fases 1–4B integradas.  
 **Regra:** evoluir o Worker, D1 e painel existentes. Não criar segundo CRM, Worker, executor ou agentes duplicados.
 
@@ -153,7 +153,10 @@ Sem concessão explícita, negar. O catálogo não activa ferramentas; cada adap
 
 ## 7. Fundação de dados proposta
 
-Migração 0006, aditiva:
+Migrações 0006 e 0007, aditivas:
+- 0006 cria identidade/sessões, formação, catálogo, workspaces, canais, serviços, conversas e marcações.
+- 0007 semeia currículos versionados para os 12 agentes existentes e um catálogo de ferramentas desactivadas por omissão.
+- API `GET /api/admin/training` e `POST /api/admin/training/:agent_code/practice` com execução do agente e avaliação por chamada separada do modelo; resultados ficam registados em `agent_training_runs`. Uma simulação aprovada não certifica o agente.
 - Identidade: admin_users, admin_user_invites, admin_password_recovery, admin_mfa_recovery_codes.
 - Formação: agent_training_modules, agent_training_runs.
 - Ferramentas: agent_tool_catalog, mantendo concessões existentes deny-by-default.
@@ -167,10 +170,11 @@ Nenhum segredo de fornecedor vai para D1. credential_reference é apenas referê
 1. Testar migração em cópia isolada e comparar integridade/contagens.
 2. Implementar contas, convites, MFA, recuperação e sessões.
 3. Implementar catálogo de ferramentas, formação e avaliação dos 12 agentes.
-4. Implementar workspaces, conversas, serviços, horários e marcações.
-5. Implementar webchat como canal de primeiro teste.
-6. Implementar WhatsApp após confirmar tarifas, credenciais e requisitos.
-7. Testar idempotência, auditoria, permissões, escalonamento e rollback.
+4. Concluir API de workspaces, serviços e pedidos de marcação; validar disponibilidade e conflitos.
+5. Implementar webchat público e o pipeline de recepção/resposta, com consentimento e isolamento por cliente.
+6. Implementar WhatsApp após confirmar tarifas, credenciais, política e webhooks.
+7. Concluir autenticação individual/MFA e os testes end-to-end da Fase 4B.
+8. Testar idempotência, auditoria, permissões, escalonamento e rollback.
 8. Pedir autorização para produção e activar gradualmente.
 
 ## 9. Critérios de conclusão
@@ -183,3 +187,14 @@ Nenhum segredo de fornecedor vai para D1. credential_reference é apenas referê
 - Indicadores distinguem contactos, respostas, marcações pedidas/confirmadas/canceladas e escalonamentos.
 - Custos externos identificados e aprovados.
 - Documentação, testes, evidências, rollback e painel concluídos.
+
+
+## 10. Estado técnico da implementação em revisão
+
+- `wrangler.toml` tem bindings Preview separados e usa apenas a D1 restaurada de teste; Preview não aponta para produção.
+- API administrativa de treino lista módulos/resultados e executa prática com avaliação separada; a avaliação fica registada, sem auto-certificação.
+- Painel `/admin` inclui a página Formação dos agentes.
+- API de workspaces, serviços e pedidos de marcação está implementada em Worker; os pedidos são criados como `requested`, não como confirmação final.
+- 0007 cria 12 currículos (um por agente existente) e 6 ferramentas no catálogo, todas `enabled=0`.
+- Não foram concedidas ferramentas, não foram activados canais e não foi aplicada nenhuma migração 0006/0007 em produção.
+- Pendências de conclusão: autenticação individual/MFA real, interface de gestão de clientes/agenda, webchat público, integração de canal externo, testes E2E e validação da execução em Preview.
