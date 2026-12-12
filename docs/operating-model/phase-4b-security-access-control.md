@@ -1,6 +1,6 @@
 # Fase 4B — Segurança, permissões e controlo operacional
 
-**Estado:** implementação proposta no branch `security/phase-4b-access-control`.  
+**Estado:** integrada em `main`, migração `0005` aplicada e verificada em produção, Worker e Pages publicados em 12 de Dezembro de 2026.  
 **Base:** `main` após a Fase 4A; migração `0004_safe_baseline_agent_reconciliation` aplicada e verificada em produção.  
 **Princípio:** menor privilégio, negação por omissão, rastreabilidade e aprovação humana específica.
 
@@ -81,7 +81,7 @@ Ficheiro: `migrations/0005_security_access_control.sql`.
 - Não concede ferramentas a agentes.
 - Regista a migração apenas se o marcador 0004 e os 12 mapeamentos existirem.
 
-Antes de produção: backup/exportação D1, comparação do SQL, ensaio na cópia isolada e verificação de contagens. Aplicação em produção e publicação do Worker são passos separados e exigem autorização específica.
+Activação concluída em 12 de Dezembro de 2026: exportação D1 concluída antes da alteração; SQL exacto testado numa cópia isolada; 23 instruções aplicadas em produção sem erros; marcador `0005_security_access_control` e sete tabelas novas confirmados; contagens históricas e 12 agentes preservados. O Worker foi publicado com sucesso (versão `a70dc8f7-d589-40e7-af3a-a64168a92b54`, 100% do tráfego) e o Pages de produção concluiu build/deploy no commit `29dcca27cc2985661abc81dd10473ae06fa61d7b`.
 
 ## 9. Testes de aceitação
 

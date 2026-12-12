@@ -33,9 +33,9 @@ The production D1 database contains a legacy history with two different files pr
 | `0003_admin_sessions.sql` | Founder sessions | Existing baseline |
 | `0003_operational_intelligence.sql` | Task runs, events, department messages, knowledge and approvals | Existing baseline |
 | `0004_safe_baseline_agent_reconciliation.sql` | Verified baseline ledger and mapping of the 12 legacy agents | Applied and verified |
-| `0005_security_access_control.sql` | Role permissions, revocable sessions, login/contact throttling, approval integrity and security audit | Prepared and tested in an isolated D1; production application is a separate approved step |
+| `0005_security_access_control.sql` | Role permissions, revocable sessions, login/contact throttling, approval integrity and security audit | Applied and verified in production on 12 Dec 2026 |
 
-The `0004` and `0005` migrations are additive. Migration `0005` does not alter or delete existing agent, task, lead, message, approval or execution history. Always back up and test against an isolated D1 before applying a new production migration.
+The `0004` and `0005` migrations are additive. Migration `0005` does not alter or delete existing agent, task, lead, message, approval or execution history. Production `0005` was applied only after a fresh D1 export and a successful isolated restore/migration test.
 
 ## Worker secrets and variables
 
