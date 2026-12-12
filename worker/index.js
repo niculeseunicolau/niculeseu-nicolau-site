@@ -171,10 +171,12 @@ function rankKnowledgeRows(rows,query,kind,limit){
 async function loadApprovedContext(env,department,query){
  const scope=department||"*";
  const [knowledgeResult,memoryResult]=await Promise.all([
-  env.DB.prepare("SELECT id,title,content,knowledge_type,department,source_type,source_reference,version,tags_json,valid_until,updated_at FROM knowledge_items WHERE status='approved' AND (valid_from IS NULL OR valid_from<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (valid_until IS NULL OR valid_until>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (access_level='company' OR (access_level='department' AND (?='*' OR department=?))) ORDER BY updated_at DESC LIMIT 50").bind(scope,scope).all().catch(()=>({results:null})),
-  env.DB.prepare("SELECT id,memory_type,title,content,department,source_type,source_reference,source_id,version,tags_json,expires_at,updated_at FROM operational_memory WHERE status='approved' AND (expires_at IS NULL OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (access_level='company' OR (access_level='department' AND (?='*' OR department=?))) ORDER BY updated_at DESC LIMIT 50").bind(scope,scope).all().catch(()=>({results:null}))
+  env.DB.prepare("SELECT id,title,content,knowledge_type,department,source_type,source_reference,version,tags_json,valid_until,content_hash,updated_at FROM knowledge_items WHERE status='approved' AND (valid_from IS NULL OR valid_from<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (valid_until IS NULL OR valid_until>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (access_level='company' OR (access_level='department' AND (?='*' OR department=?))) ORDER BY updated_at DESC LIMIT 50").bind(scope,scope).all().catch(()=>({results:null})),
+  env.DB.prepare("SELECT id,memory_type,title,content,department,source_type,source_reference,source_id,version,tags_json,expires_at,content_hash,updated_at FROM operational_memory WHERE status='approved' AND (expires_at IS NULL OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (access_level='company' OR (access_level='department' AND (?='*' OR department=?))) ORDER BY updated_at DESC LIMIT 50").bind(scope,scope).all().catch(()=>({results:null}))
  ]);
- const knowledge=rankKnowledgeRows(knowledgeResult.results||[],query,"knowledge",8),memory=rankKnowledgeRows(memoryResult.results||[],query,"memory",5),parts=[],references=[];let remaining=15000;
+ const knowledgeCandidates=rankKnowledgeRows(knowledgeResult.results||[],query,"knowledge",8),memoryCandidates=rankKnowledgeRows(memoryResult.results||[],query,"memory",5),knowledge=[],memory=[],parts=[],references=[];let remaining=15000;
+ for(const item of knowledgeCandidates){if(item.content_hash&&constantEqual(await tokenHash(item.title+String.fromCharCode(10)+item.content),item.content_hash))knowledge.push(item);}
+ for(const item of memoryCandidates){if(item.content_hash&&constantEqual(await tokenHash(item.title+String.fromCharCode(10)+item.content),item.content_hash))memory.push(item);}
  for(const item of knowledge){if(remaining<=0)break;const block="[K:"+item.id+"] "+item.title+" | "+item.knowledge_type+" | v"+item.version+" | "+(item.source_reference||item.source_type)+"\n"+String(item.content||"").slice(0,Math.min(4000,remaining));parts.push(block);references.push({id:item.id,kind:"knowledge",title:item.title,version:item.version});remaining-=block.length;}
  for(const item of memory){if(remaining<=0)break;const block="[M:"+item.id+"] "+item.title+" | "+item.memory_type+" | v"+item.version+" | "+(item.source_reference||item.source_type)+"\n"+String(item.content||"").slice(0,Math.min(2500,remaining));parts.push(block);references.push({id:item.id,kind:"memory",title:item.title,version:item.version});remaining-=block.length;}
  const unavailable=!knowledgeResult.results||!memoryResult.results;
@@ -913,7 +915,7 @@ export default {async fetch(request,env){
     env.DB.prepare("INSERT INTO knowledge_item_versions(id,knowledge_item_id,version,title,content,metadata_json,created_by,change_note) SELECT ?,id,version,title,content,?,?,'Criação inicial' FROM knowledge_items WHERE id=? AND version=1").bind(uuid(),JSON.stringify(metadata),session.actor_id,id)
    ]);
    if(Number(results[0]?.meta?.changes)!==1||Number(results[1]?.meta?.changes)!==1)throw new Error("Knowledge snapshot was not persisted");
-   await logEvent(env,{department,type:"knowledge.created",actor_type:"founder",actor_id:session.actor_id,entity_type:"knowledge",entity_id:id,message:"Conhecimento criado como rascunho: "+title});
+   await logEvent(env,{department,type:"knowledge.created",actor_type:session.role,actor_id:session.actor_id,entity_type:"knowledge",entity_id:id,message:"Conhecimento criado como rascunho: "+title});
    return json({ok:true,id,status:"draft",version:1},201);
   }catch(e){return json({error:"Unable to save knowledge",detail:String(e.message).slice(0,200)},503)}
  }
@@ -943,7 +945,7 @@ export default {async fetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=String(body.status||"");if(!["approved","rejected","archived"].includes(status))return json({error:"Review status inválido"},422);
   if(session.role!=="founder")return json({error:"Founder approval required"},403);
-  try{const item=await env.DB.prepare("SELECT id,title,version,content_hash FROM knowledge_items WHERE id=?").bind(knowledgeReview[1]).first();if(!item)return json({error:"Knowledge item not found"},404);if(status==="approved"&&!item.content_hash)return json({error:"Knowledge item has no integrity hash"},409);
+  try{const item=await env.DB.prepare("SELECT id,title,content,version,content_hash,status FROM knowledge_items WHERE id=?").bind(knowledgeReview[1]).first();if(!item)return json({error:"Knowledge item not found"},404);if(item.status==="archived")return json({error:"Archived knowledge cannot be reviewed again"},409);if(status==="approved"&&(!item.content_hash||!constantEqual(await tokenHash(item.title+String.fromCharCode(10)+item.content),item.content_hash)))return json({error:"Knowledge content integrity check failed"},409);
    await env.DB.prepare("UPDATE knowledge_items SET status=?,reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,session.actor_id,item.id).run();
    await logEvent(env,{type:"knowledge.reviewed",actor_type:"founder",actor_id:session.actor_id,entity_type:"knowledge",entity_id:item.id,message:"Conhecimento "+status+": "+item.title,payload:{version:item.version}});
    return json({ok:true,id:item.id,status,version:item.version});
@@ -968,7 +970,7 @@ export default {async fetch(request,env){
     env.DB.prepare("INSERT INTO operational_memory_versions(id,memory_id,version,title,content,metadata_json,created_by,change_note) SELECT ?,id,version,title,content,?,?,'Criação inicial' FROM operational_memory WHERE id=? AND version=1").bind(uuid(),JSON.stringify(metadata),session.actor_id,id)
    ]);
    if(Number(results[0]?.meta?.changes)!==1||Number(results[1]?.meta?.changes)!==1)throw new Error("Memory snapshot was not persisted");
-   await logEvent(env,{type:"memory.created",actor_type:"founder",actor_id:session.actor_id,entity_type:"memory",entity_id:id,message:"Memória operacional criada como rascunho: "+title});
+   await logEvent(env,{type:"memory.created",actor_type:session.role,actor_id:session.actor_id,entity_type:"memory",entity_id:id,message:"Memória operacional criada como rascunho: "+title});
    return json({ok:true,id,status:"draft",version:1},201);
   }catch(e){return json({error:"Unable to save operational memory",detail:String(e.message).slice(0,200)},503)}
  }
@@ -977,7 +979,7 @@ export default {async fetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=String(body.status||"");if(!["approved","rejected","archived"].includes(status))return json({error:"Review status inválido"},422);
   if(session.role!=="founder")return json({error:"Founder approval required"},403);
-  try{const item=await env.DB.prepare("SELECT id,title,version,content_hash FROM operational_memory WHERE id=?").bind(memoryReview[1]).first();if(!item)return json({error:"Memory item not found"},404);if(status==="approved"&&!item.content_hash)return json({error:"Memory item has no integrity hash"},409);
+  try{const item=await env.DB.prepare("SELECT id,title,content,version,content_hash,status FROM operational_memory WHERE id=?").bind(memoryReview[1]).first();if(!item)return json({error:"Memory item not found"},404);if(item.status==="archived")return json({error:"Archived memory cannot be reviewed again"},409);if(status==="approved"&&(!item.content_hash||!constantEqual(await tokenHash(item.title+String.fromCharCode(10)+item.content),item.content_hash)))return json({error:"Memory content integrity check failed"},409);
    await env.DB.prepare("UPDATE operational_memory SET status=?,reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,session.actor_id,item.id).run();
    await logEvent(env,{type:"memory.reviewed",actor_type:"founder",actor_id:session.actor_id,entity_type:"memory",entity_id:item.id,message:"Memória operacional "+status+": "+item.title,payload:{version:item.version}});
    return json({ok:true,id:item.id,status,version:item.version});
