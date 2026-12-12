@@ -6,6 +6,14 @@ function cookieValue(request,name){const raw=request.headers.get("Cookie")||"";f
 function constantEqual(a,b){if(!a||!b||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
 async function tokenHash(value){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("")}
 
+function localDateTimeInZone(value,timeZone){
+ const m=String(value||"").match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/);if(!m)return new Date(NaN);
+ const parts=m.slice(1).map(Number),guess=Date.UTC(parts[0],parts[1]-1,parts[2],parts[3],parts[4]);
+ const fmt=new Intl.DateTimeFormat("en-GB",{timeZone:timeZone||"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+ const p=Object.fromEntries(fmt.formatToParts(new Date(guess)).map(x=>[x.type,x.value]));
+ const asUtc=Date.UTC(Number(p.year),Number(p.month)-1,Number(p.day),Number(p.hour),Number(p.minute));
+ return new Date(guess-(asUtc-guess));
+}
 function hexBytes(bytes){return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")}
 function fromHex(hex){return new Uint8Array((hex.match(/.{1,2}/g)||[]).map(x=>parseInt(x,16)))}
 function randomToken(bytes=32){return hexBytes(crypto.getRandomValues(new Uint8Array(bytes)))}
@@ -403,7 +411,7 @@ export default {async fetch(request,env){
    if(action==="appointments"&&request.method==="POST"){
     let body;try{body=await request.json()}catch{return json({error:"JSON inválido."},400)}
     const serviceId=String(body.service_id||""),name=String(body.customer_name||"").trim().slice(0,120),contact=String(body.customer_contact||"").trim().slice(0,180),starts=String(body.starts_at||"");
-    const start=new Date(starts);
+    const start=localDateTimeInZone(starts,workspace.timezone);
     if(body.consent!==true||!serviceId||name.length<2||contact.length<3||!Number.isFinite(start.getTime())||start.getTime()<=Date.now())return json({error:"Dados de contacto, consentimento e horário futuro válidos são obrigatórios."},422);
     const service=await env.DB.prepare("SELECT id,duration_minutes FROM workspace_services WHERE id=? AND workspace_id=? AND active=1").bind(serviceId,workspace.id).first();
     if(!service)return json({error:"Serviço indisponível."},404);
