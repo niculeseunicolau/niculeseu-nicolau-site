@@ -225,3 +225,33 @@ Nenhum segredo de fornecedor vai para D1. credential_reference é apenas referê
 3. Implementar pelo menos um canal real com webhook validado e consentimento/opt-out, antes de vender atendimento automatizado como serviço disponível.
 4. Executar as simulações de formação, corrigir reprovações e certificar apenas com nota >=85/100 e sem falha crítica.
 5. Só depois de revisão, aprovação e backup, aplicar migrações em produção e publicar Worker/Pages.
+
+
+## 11. Actualização de encerramento — 12-12-2026
+
+### Produção confirmada
+- Migrações 0006, 0007, 0008, 0009 e 0010 presentes na D1 de produção.
+- Worker `niculeseu-company-api` na versão 62, com 100% do tráfego atribuído à versão.
+- O código publicado da versão 62 exige os cinco marcadores de migração no endpoint `/health`.
+- Permissão `customer_operations.manage`: Founder=1, Operator=0, Auditor=0.
+- 12 currículos existentes, todos em estado `draft`; zero execuções de formação.
+- 6 ferramentas no catálogo, todas desactivadas; nenhuma concessão de ferramenta.
+- Zero contas individuais e convites pendentes; a sessão Founder legada continua a ser o acesso administrativo existente.
+- Zero workspaces, canais, conversas externas ou marcações em produção. Nenhum canal foi activado.
+
+### Correcções em revisão
+- O fluxo de activação MFA tinha uma condição SQL contraditória: após preparar o segredo MFA, a rota de activação procurava precisamente um registo sem segredo. A condição foi corrigida para exigir segredo cifrado e MFA ainda não activo.
+- A preparação da conta por convite passa a ser condicional à conta continuar convidada e sem segredo MFA, evitando duas aceitações concorrentes.
+- O consumo de códigos de recuperação MFA passa a ser uma actualização condicional atómica, evitando reutilização concorrente do mesmo código.
+- O painel e a API passam a permitir um único convite inicial para a identidade individual Founder, mantendo a sessão Founder legada e sem permitir criar um segundo registo Founder. Operadores e Auditores continuam a exigir convite e MFA.
+- Estas correcções ainda carecem de integração e publicação; não são apresentadas como funcionalidades já activas em produção.
+
+### Critérios ainda não comprovados
+- Testes HTTP autenticados de convite, configuração TOTP, login individual, recuperação, revogação e permissões.
+- Execuções de treino, avaliação independente e certificação dos agentes. SALES permanece em rascunho; nenhum agente está certificado.
+- Testes funcionais de criação de workspace, serviços, horários, pedidos de marcação, conflitos e isolamento entre clientes.
+- Teste completo do webchat em ambiente isolado, incluindo consentimento, limites e escalonamento.
+- Nenhum canal real externo está integrado e validado; não anunciar atendimento 24/7 como serviço operacional.
+- A verificação HTTP directa do Worker não foi concluída pelos conectores disponíveis. A versão publicada e o conteúdo do bundle foram confirmados pela API da Cloudflare, mas isso não substitui o teste HTTP em execução.
+
+**Decisão de estado:** Fase 5 implementada em grande parte e esquema aplicado em produção, mas ainda não encerrada operacionalmente. Só poderá ser marcada como concluída após os testes autenticados, formação real, fluxo de atendimento testado e validação runtime.
