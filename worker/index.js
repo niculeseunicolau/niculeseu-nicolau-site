@@ -1,7 +1,10 @@
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Vary":"Origin"};
-function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors}})}
-function authorized(request,env){const a=request.headers.get("Authorization")||"",expected="Bearer "+(env.ADMIN_TOKEN||"");if(!env.ADMIN_TOKEN||a.length!==expected.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^expected.charCodeAt(i);return diff===0}
+function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors,...extraHeaders}})}
+function cookieValue(request,name){const raw=request.headers.get("Cookie")||"";for(const part of raw.split(";")){const p=part.trim();if(p.startsWith(name+"="))return p.slice(name.length+1)}return ""}
+function constantEqual(a,b){if(!a||!b||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
+async function tokenHash(value){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("")}
+async function authorized(request,env){const token=cookieValue(request,"pechoty_session");if(!token)return false;const hash=await tokenHash(token);const row=await env.DB.prepare("SELECT token_hash FROM admin_sessions WHERE token_hash=? AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(hash).first();return Boolean(row)}
 const statuses=["new","contacted","qualified","proposal_sent","won","lost"];
 const taskStatuses=["pending","in_progress","completed","failed","cancelled"];
 const priorities=["low","normal","high","urgent"];
@@ -67,6 +70,30 @@ export default {async fetch(request,env){
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
+
+ if(url.pathname==="/api/auth/login"&&request.method==="POST"){
+  if(!env.ADMIN_TOKEN)return json({error:"Credencial administrativa não configurada no Worker."},503);
+  let body;try{body=await request.json()}catch{return json({error:"Pedido inválido."},400)}
+  const password=String(body.password||"");
+  if(!constantEqual(password,env.ADMIN_TOKEN))return json({error:"Credenciais inválidas."},401);
+  try{
+   const bytes=crypto.getRandomValues(new Uint8Array(32));let binary="";for(const b of bytes)binary+=String.fromCharCode(b);
+   const session=btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+   const hash=await tokenHash(session),expires=new Date(Date.now()+14*24*60*60*1000).toISOString();
+   await env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')").run();
+   await env.DB.prepare("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)").bind(hash,expires).run();
+   return json({ok:true,expires_at:expires},200,{"Set-Cookie":"pechoty_session="+session+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=1209600"});
+  }catch{return json({error:"Não foi possível criar a sessão segura."},503)}
+ }
+ if(url.pathname==="/api/auth/session"&&request.method==="GET"){
+  return await authorized(request,env)?json({authenticated:true}):json({authenticated:false},401);
+ }
+ if(url.pathname==="/api/auth/logout"&&request.method==="POST"){
+  const token=cookieValue(request,"pechoty_session");
+  if(token){const hash=await tokenHash(token);await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash=?").bind(hash).run()}
+  return json({ok:true},200,{"Set-Cookie":"pechoty_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"});
+ }
+
  if(url.pathname==="/api/contact"&&request.method==="POST"){
   if(Number(request.headers.get("Content-Length")||0)>12000)return json({error:"Request too large."},413);
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON."},400)}
@@ -76,7 +103,7 @@ export default {async fetch(request,env){
   try{const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM leads WHERE email=? AND datetime(created_at)>=datetime('now','-10 minutes')").bind(email).first();if(Number(recent.total)>=3)return json({error:"Too many requests. Please try again later."},429);const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,NULL,?,?,?,'new','website')").bind(id,name,email,service,message,locale).run();return json({ok:true,reference:id},201)}catch{return json({error:"Unable to save your request right now."},503)}
  }
  if(!url.pathname.startsWith("/api/admin/"))return json({error:"Not found."},404);
- if(!authorized(request,env))return json({error:"Unauthorized"},401);
+ if(!await authorized(request,env))return json({error:"Unauthorized"},401);
  if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
   try{
    const [leads,tasks,agents,conversations]=await Promise.all([
