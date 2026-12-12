@@ -27,10 +27,12 @@ A arquitectura já contém `knowledge_items`, a página Memória Empresarial, pe
 - `POST /api/admin/knowledge`: cria rascunho e primeira versão.
 - `PATCH /api/admin/knowledge/:id`: actualiza com controlo optimista de versão; invalida aprovação anterior.
 - `POST /api/admin/knowledge/:id/review`: aprova, rejeita ou arquiva; apenas Founder.
+- `GET /api/admin/knowledge/:id/versions`: consulta versões imutáveis respeitando o âmbito de acesso.
 - `GET /api/admin/memory`: consulta a memória operacional.
 - `POST /api/admin/memory`: cria memória como rascunho.
 - `PATCH /api/admin/memory/:id`: cria nova versão, invalida a aprovação anterior e exige nova revisão.
 - `POST /api/admin/memory/:id/review`: revisão apenas Founder.
+- `GET /api/admin/memory/:id/versions`: consulta versões imutáveis respeitando o âmbito de acesso.
 
 ## Migração
 
@@ -49,6 +51,7 @@ A migração deve ser testada numa cópia isolada da D1 e aplicada em produção
 1. Criar conhecimento: registo em `draft`, versão 1, hash e snapshot criados.
 2. Operator não consegue aprovar; Founder consegue aprovar, rejeitar e arquivar.
 3. Editar conhecimento ou memória cria uma nova versão, preserva a anterior e devolve o registo a `draft`.
+4. Histórico de versões é consultável na interface, sem permitir alteração dos snapshots.
 4. Versão esperada desactualizada é recusada com HTTP 409.
 5. Registos expirados, rejeitados, arquivados ou restritos não são injectados.
 6. Agente não recebe conhecimento de outro departamento.
