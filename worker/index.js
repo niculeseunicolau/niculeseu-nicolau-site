@@ -94,7 +94,7 @@ export default {async fetch(request,env){
   try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();return json({agents:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.result,t.created_at,t.updated_at,a.name AS agent_name FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.result,t.created_at,t.updated_at,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
