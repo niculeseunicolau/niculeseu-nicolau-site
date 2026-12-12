@@ -926,7 +926,7 @@ export default {async fetch(request,env){
   const expected=Number(body.version),title=String(body.title||"").trim().slice(0,180),content=String(body.content||"").trim().slice(0,12000),department=String(body.department||"Geral").trim().slice(0,100),access=String(body.access_level||"company"),type=String(body.knowledge_type||"general"),sourceReference=String(body.source_reference||"").trim().slice(0,1000),validFromRaw=body.valid_from?String(body.valid_from).slice(0,40):null,validUntilRaw=body.valid_until?String(body.valid_until).slice(0,40):null,tags=Array.isArray(body.tags)?body.tags.map(x=>String(x).trim().slice(0,40)).filter(Boolean).slice(0,20):[];
   const validFrom=validFromRaw?(validFromRaw.length===10?validFromRaw+"T00:00:00.000Z":validFromRaw):null,validUntil=validUntilRaw?(validUntilRaw.length===10?validUntilRaw+"T23:59:59.999Z":validUntilRaw):null;
   if(!Number.isInteger(expected)||title.length<3||content.length<10||!["company","department","restricted"].includes(access)||!["company_profile","service","pricing","policy","sop","decision","market_research","customer_context","brand_guideline","general"].includes(type))return json({error:"Versão, título, conteúdo ou metadados inválidos"},422);
-  if((validFrom&&Number.isNaN(Date.parse(validFrom)))||(validUntil&&Number.isNaN(Date.parse(validUntil)))||(validFrom&&validUntil&&validUntil<=validFrom))return json({error:"Datas de validade inválidas"},422);
+  if((validFrom&&Number.isNaN(Date.parse(validFrom)))||(validUntil&&Number.isNaN(Date.parse(validUntil)))||(validFrom&&validUntil&&Date.parse(validUntil)<=Date.parse(validFrom)))return json({error:"Datas de validade inválidas"},422);
   try{
    const current=await env.DB.prepare("SELECT id,version,access_level FROM knowledge_items WHERE id=?").bind(knowledgeMatch[1]).first();
    if(!current||(session.role!=="founder"&&current.access_level!=="company"))return json({error:"Knowledge item not found"},404);
@@ -938,7 +938,7 @@ export default {async fetch(request,env){
     env.DB.prepare("INSERT INTO knowledge_item_versions(id,knowledge_item_id,version,title,content,metadata_json,created_by,change_note) SELECT ?,id,version,title,content,?,?,? FROM knowledge_items WHERE id=? AND version=?").bind(uuid(),JSON.stringify(metadata),session.actor_id,String(body.change_note||"Actualização").slice(0,300),id,next)
    ]);
    if(Number(results[0]?.meta?.changes)!==1||Number(results[1]?.meta?.changes)!==1)return json({error:"Knowledge item changed; reload before editing"},409);
-   await logEvent(env,{type:"knowledge.updated",actor_type:"founder",actor_id:session.actor_id,entity_type:"knowledge",entity_id:id,message:"Conhecimento actualizado e devolvido a rascunho: "+title});
+   await logEvent(env,{type:"knowledge.updated",actor_type:session.role,actor_id:session.actor_id,entity_type:"knowledge",entity_id:id,message:"Conhecimento actualizado e devolvido a rascunho: "+title});
    return json({ok:true,id,version:next,status:"draft"});
   }catch{return json({error:"Unable to update knowledge"},503)}
  }
