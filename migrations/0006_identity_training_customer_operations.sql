@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS admin_mfa_recovery_codes (
  id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
  code_hash TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+CREATE TABLE IF NOT EXISTS admin_session_identities (
+ token_hash TEXT PRIMARY KEY REFERENCES admin_sessions(token_hash) ON DELETE CASCADE,
+ user_id TEXT NOT NULL REFERENCES admin_users(id) ON DELETE CASCADE,
+ mfa_verified INTEGER NOT NULL DEFAULT 0 CHECK(mfa_verified IN (0,1)),
+ created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 CREATE TABLE IF NOT EXISTS agent_training_modules (
  id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
  module_key TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, title TEXT NOT NULL, domain TEXT NOT NULL,
@@ -103,6 +109,7 @@ CREATE TABLE IF NOT EXISTS customer_appointments (
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+CREATE INDEX IF NOT EXISTS idx_admin_session_identities_user ON admin_session_identities(user_id);
 CREATE INDEX IF NOT EXISTS idx_admin_users_role_status ON admin_users(role,status);
 CREATE INDEX IF NOT EXISTS idx_admin_invites_user_expiry ON admin_user_invites(user_id,expires_at);
 CREATE INDEX IF NOT EXISTS idx_training_agent_status ON agent_training_modules(agent_id,status);
