@@ -7,7 +7,7 @@ function constantEqual(a,b){if(!a||!b||a.length!==b.length)return false;let diff
 async function tokenHash(value){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("")}
 
 function localDateTimeInZone(value,timeZone){
- const m=String(value||"").match(/^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/);if(!m)return new Date(NaN);
+ const m=String(value||"").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);if(!m)return new Date(NaN);
  const parts=m.slice(1).map(Number),guess=Date.UTC(parts[0],parts[1]-1,parts[2],parts[3],parts[4]);
  const fmt=new Intl.DateTimeFormat("en-GB",{timeZone:timeZone||"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
  const p=Object.fromEntries(fmt.formatToParts(new Date(guess)).map(x=>[x.type,x.value]));
