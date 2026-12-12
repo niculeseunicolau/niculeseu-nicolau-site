@@ -16,7 +16,7 @@ function uuid(){return crypto.randomUUID()}
 async function ensureConversation(env,id){if(id){const row=await env.DB.prepare("SELECT id FROM ai_conversations WHERE id=? AND status='open'").bind(id).first();if(row)return id}const next=uuid();await env.DB.prepare("INSERT INTO ai_conversations(id,title,channel) VALUES(?,?,'internal')").bind(next,"Conversa com a IA Mãe").run();return next}
 async function geminiReply(env,history){
  if(!env.GEMINI_API_KEY)return {error:"GEMINI_NOT_CONFIGURED"};
- const model=env.GEMINI_MODEL||"gemini-2.5-flash";
+ const model=env.GEMINI_MODEL||"gemini-3.8-flash";
  const contents=history.filter(x=>x.role==="user"||x.role==="model").map(x=>({role:x.role,parts:[{text:x.content}]}));
  const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_PROMPT}]},contents,generationConfig:{temperature:0.35,maxOutputTokens:1400}})});
  const data=await response.json().catch(()=>({}));
@@ -25,6 +25,40 @@ async function geminiReply(env,history){
  if(!answer)return {error:"GEMINI_EMPTY_RESPONSE"};
  return {answer,model};
 }
+
+async function logEvent(env,event){
+ await env.DB.prepare("INSERT INTO operational_events(id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,payload_json) VALUES(?,?,?,?,?,?,?,?,?)")
+ .bind(uuid(),event.department||"Direcção",event.type||"system.event",event.actor_type||"system",event.actor_id||null,event.entity_type||null,event.entity_id||null,event.message||event.type||"Evento",JSON.stringify(event.payload||{})).run();
+}
+async function runModel(env,provider,model,prompt){
+ if(provider==="groq"&&env.GROQ_API_KEY){
+  const m=model||env.GROQ_MODEL||"llama-3.3-70b-versatile";
+  const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:3000})});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
+  const answer=d.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("Groq devolveu resposta vazia");
+  return {provider:"groq",model:m,answer};
+ }
+ if(provider==="workers_ai"&&env.AI){
+  const m=model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const d=await env.AI.run(m,{messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]});
+  const answer=d.response||d.result?.response;if(!answer)throw new Error("Workers AI devolveu resposta vazia");
+  return {provider:"workers_ai",model:m,answer};
+ }
+ if(env.GEMINI_API_KEY){
+  const m=(provider==="gemini"&&model)||env.GEMINI_MODEL||"gemini-3.8-flash";
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:3000}})});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Gemini HTTP "+r.status+": "+(d.error?.message||"request failed"));
+  const answer=(d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw new Error("Gemini devolveu resposta vazia");
+  return {provider:"gemini",model:m,answer};
+ }
+ if(env.AI){
+  const m="@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const d=await env.AI.run(m,{messages:[{role:"user",content:prompt}]});
+  const answer=d.response||d.result?.response;if(answer)return {provider:"workers_ai",model:m,answer};
+ }
+ throw new Error("Nenhum fornecedor disponível: configure GEMINI_API_KEY, GROQ_API_KEY ou o binding AI.");
+}
+
 export default {async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
  if(url.pathname==="/health"&&request.method==="GET"){
@@ -90,8 +124,59 @@ export default {async fetch(request,env){
    return json({conversation_id:conversationId,answer:result.answer,model:result.model});
   }catch{return json({error:"Não foi possível guardar ou processar a conversa."},503)}
  }
- if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),model:env.GEMINI_MODEL||"gemini-2.5-flash"},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+
+ if(url.pathname==="/api/admin/events"&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,created_at FROM operational_events ORDER BY created_at DESC LIMIT 60").all();return json({events:r.results||[]})}catch{return json({error:"Operational migration 0003 not applied"},503)}
+ }
+ if(url.pathname==="/api/admin/integrations/test"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const provider=String(body.provider||"gemini");
+  if(!["gemini","groq","workers_ai"].includes(provider))return json({error:"Invalid provider"},422);
+  try{const result=await runModel(env,provider,provider==="gemini"?(env.GEMINI_MODEL||"gemini-3.8-flash"):provider==="groq"?(env.GROQ_MODEL||"llama-3.3-70b-versatile"):null,"Responde apenas: ligação operacional confirmada.");
+   await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
+   return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
+  }catch(e){await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}});return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502)}
+ }
+ const runMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/run$/i);
+ if(runMatch&&request.method==="POST"){
+  const taskId=runMatch[1];
+  try{
+   const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
+   if(!task)return json({error:"Task not found"},404);
+   if(!task.agent_id)return json({error:"Atribua um agente antes de executar"},422);
+   if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
+   const agent={...task};const runId=uuid();
+   await env.DB.prepare("UPDATE tasks SET status='in_progress',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(taskId).run();
+   await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text) VALUES(?,?,?,?,?,'running',?)").bind(runId,taskId,agent.agent_id,agent.model_provider||"gemini",agent.model_id||"gemini-3.8-flash",task.title+"\n"+task.description).run();
+   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title});
+   const knowledge=await env.DB.prepare("SELECT title,content FROM knowledge_items WHERE access_level='company' OR department=? ORDER BY updated_at DESC LIMIT 8").bind(agent.department).all().catch(()=>({results:[]}));
+   const prompt="AGENTE: "+agent.name+"\nDEPARTAMENTO: "+agent.department+"\nCOMPETÊNCIAS: "+(agent.skills_json||"[]")+"\nINSTRUÇÕES: "+(agent.instructions||"")+"\n\nCONHECIMENTO AUTORIZADO:\n"+(knowledge.results||[]).map(k=>k.title+"\n"+k.content).join("\n---\n")+"\n\nTAREFA: "+task.title+"\nDESCRIÇÃO: "+task.description+"\n\nExecuta o trabalho solicitado e entrega um resultado completo, estruturado e utilizável. Se faltarem dados, identifica explicitamente o que falta. Não afirmes que publicaste, contactaste, pagaste ou contrataste.";
+   const result=await runModel(env,agent.model_provider||"gemini",agent.model_id||"gemini-3.8-flash",prompt);
+   await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,result.answer,runId).run();
+   await env.DB.prepare("UPDATE tasks SET status='completed',result=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.answer,taskId).run();
+   await logEvent(env,{department:agent.department,type:"task.execution_completed",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" concluiu: "+task.title,payload:{run_id:runId,provider:result.provider,model:result.model}});
+   await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,?,?,?)").bind(uuid(),agent.department,agent.agent_id,taskId,"Entrega concluída: "+task.title+"\n"+result.answer.slice(0,12000)).run();
+   return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,provider:result.provider,model:result.model,result:result.answer});
+  }catch(e){
+   await env.DB.prepare("UPDATE tasks SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(taskId).run().catch(()=>{});
+   await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE task_id=? AND status='running'").bind(String(e.message).slice(0,1000),taskId).run().catch(()=>{});
+   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{error:String(e.message).slice(0,300)}}).catch(()=>{});
+   return json({error:"Task execution failed",detail:String(e.message).slice(0,500)},502);
+  }
+ }
+ if(url.pathname==="/api/admin/knowledge"&&request.method==="GET"){
+  const department=url.searchParams.get("department")||"";
+  try{const r=department?await env.DB.prepare("SELECT id,title,department,source_type,access_level,created_at,updated_at FROM knowledge_items WHERE access_level='company' OR department=? ORDER BY updated_at DESC LIMIT 100").bind(department).all():await env.DB.prepare("SELECT id,title,department,source_type,access_level,created_at,updated_at FROM knowledge_items ORDER BY updated_at DESC LIMIT 100").all();return json({items:r.results||[]})}catch{return json({error:"Knowledge migration not applied"},503)}
+ }
+ if(url.pathname==="/api/admin/knowledge"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const title=String(body.title||"").trim().slice(0,180),content=String(body.content||"").trim().slice(0,12000),department=String(body.department||"Geral").slice(0,100),access=String(body.access_level||"company");
+  if(title.length<3||content.length<10)return json({error:"Título e conteúdo são obrigatórios"},422);
+  if(!["company","department","restricted"].includes(access))return json({error:"Invalid access level"},422);
+  try{const id=uuid();await env.DB.prepare("INSERT INTO knowledge_items(id,title,content,department,source_type,access_level) VALUES(?,?,?,?, 'founder', ?)").bind(id,title,content,department,access).run();await logEvent(env,{department,type:"knowledge.created",actor_type:"founder",entity_type:"knowledge",entity_id:id,message:"Conhecimento registado: "+title});return json({ok:true,id},201)}catch{return json({error:"Unable to save knowledge"},503)}
+ }
+\n if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
+  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),model:env.GEMINI_MODEL||"gemini-3.8-flash"},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL||"llama-3.3-70b-versatile"},workers_ai:{configured:Boolean(env.AI),model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast"},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
