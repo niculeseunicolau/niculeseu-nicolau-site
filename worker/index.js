@@ -175,7 +175,7 @@ export default {async fetch(request,env){
   if(!["company","department","restricted"].includes(access))return json({error:"Invalid access level"},422);
   try{const id=uuid();await env.DB.prepare("INSERT INTO knowledge_items(id,title,content,department,source_type,access_level) VALUES(?,?,?,?, 'founder', ?)").bind(id,title,content,department,access).run();await logEvent(env,{department,type:"knowledge.created",actor_type:"founder",entity_type:"knowledge",entity_id:id,message:"Conhecimento registado: "+title});return json({ok:true,id},201)}catch{return json({error:"Unable to save knowledge"},503)}
  }
-\n if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
+ if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
   return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),model:env.GEMINI_MODEL||"gemini-3.8-flash"},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL||"llama-3.3-70b-versatile"},workers_ai:{configured:Boolean(env.AI),model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast"},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
