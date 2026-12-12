@@ -28,6 +28,7 @@ Apply migrations in order to the existing D1 database:
 
 1. `migrations/0001_initial.sql` — original leads table.
 2. `migrations/0002_ai_office.sql` — agents, tasks, AI conversations/messages and automation events.
+3. `migrations/0003_operational_intelligence.sql` — agent model assignments, execution runs, operational events, department messages, shared knowledge and human approvals.
 
 The second migration is additive and preserves existing leads.
 
@@ -38,7 +39,10 @@ Required:
 
 For Gemini chat:
 - `GEMINI_API_KEY` — Secret. Never expose it in frontend code.
-- Optional `GEMINI_MODEL` — plain-text variable; defaults to `gemini-2.5-flash`.
+- Optional `GEMINI_MODEL` — plain-text variable; defaults to `gemini-3.8-flash`.
+- Optional `GROQ_API_KEY` — Secret. Agents assigned to Groq fall back to Gemini when this secret is absent.
+- Optional `GROQ_MODEL` — plain-text variable; defaults to `llama-3.3-70b-versatile`.
+- Optional `AI` — Cloudflare Workers AI binding; used only when configured.
 
 WhatsApp Cloud API is not active until these are configured and end-to-end tests pass:
 - `WHATSAPP_ACCESS_TOKEN` — Secret.
@@ -54,11 +58,13 @@ Modules:
 - Overview and CRM pipeline
 - Gemini conversation with the IA Mãe
 - Agent directory
-- Task registration and status tracking
+- Task registration, assigned-agent execution and run history
+- Real operational event feed
+- Shared knowledge storage with department access
 - Leads CRM
 - Integration readiness
 
-Tasks are recorded in D1; they are not automatically executed by an agent yet. Gemini chat is only active when `GEMINI_API_KEY` is configured. WhatsApp and Notion remain pending integrations until their complete flows are implemented.
+Tasks are recorded in D1. An assigned task can be executed explicitly by its agent from the task queue; the selected provider, model, output and errors are recorded in D1. This is controlled execution, not unattended autonomous scheduling. Gemini chat and agent execution are active only when a supported provider is configured. WhatsApp and Notion remain pending integrations until their complete flows are implemented and tested. The approvals table is reserved for founder decisions; no external publishing, payment, contract or bulk-contact action is executed by an agent.
 
 ## Security principles
 
