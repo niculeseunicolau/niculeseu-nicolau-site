@@ -239,19 +239,21 @@ Nenhum segredo de fornecedor vai para D1. credential_reference é apenas referê
 - Zero contas individuais e convites pendentes; a sessão Founder legada continua a ser o acesso administrativo existente.
 - Zero workspaces, canais, conversas externas ou marcações em produção. Nenhum canal foi activado.
 
-### Correcções em revisão
-- O fluxo de activação MFA tinha uma condição SQL contraditória: após preparar o segredo MFA, a rota de activação procurava precisamente um registo sem segredo. A condição foi corrigida para exigir segredo cifrado e MFA ainda não activo.
-- A preparação da conta por convite passa a ser condicional à conta continuar convidada e sem segredo MFA, evitando duas aceitações concorrentes.
-- O consumo de códigos de recuperação MFA passa a ser uma actualização condicional atómica, evitando reutilização concorrente do mesmo código.
-- O painel e a API passam a permitir um único convite inicial para a identidade individual Founder, mantendo a sessão Founder legada e sem permitir criar um segundo registo Founder. Operadores e Auditores continuam a exigir convite e MFA.
-- Estas correcções ainda carecem de integração e publicação; não são apresentadas como funcionalidades já activas em produção.
+### Correcções integradas e publicadas
+- PR #13 integrado na `main`: [revisão de onboarding MFA e identidade Founder](https://github.com/niculeseunicolau/niculeseu-nicolau-site/pull/13).
+- Worker versão 63 publicado em produção com 100% do tráfego; bindings existentes preservados (D1, AI, ADMIN_TOKEN, GEMINI_API_KEY e variáveis de modelo).
+- Cloudflare Pages publicou com sucesso o commit de integração do PR #13 na branch `main`.
+- A rota de activação MFA exige agora segredo cifrado já preparado e MFA ainda desactivado.
+- A preparação da conta por convite é condicional ao estado ainda convidado e sem segredo MFA.
+- O consumo de códigos de recuperação MFA é uma actualização condicional atómica.
+- O painel e a API permitem um único convite inicial para a identidade individual Founder, mantendo a sessão Founder legada e impedindo um segundo registo Founder.
 
 ### Critérios ainda não comprovados
-- Testes HTTP autenticados de convite, configuração TOTP, login individual, recuperação, revogação e permissões.
-- Execuções de treino, avaliação independente e certificação dos agentes. SALES permanece em rascunho; nenhum agente está certificado.
-- Testes funcionais de criação de workspace, serviços, horários, pedidos de marcação, conflitos e isolamento entre clientes.
-- Teste completo do webchat em ambiente isolado, incluindo consentimento, limites e escalonamento.
+- Testes HTTP autenticados de convite, configuração TOTP, login individual, recuperação, revogação e permissões. Não existem contas individuais nem convites em produção.
+- Execuções de treino, avaliação independente e certificação dos agentes. Os 12 currículos permanecem em `draft`; zero execuções registadas. A chave `GROQ_API_KEY` não consta dos bindings de produção, pelo que o avaliador independente não está pronto.
+- Testes funcionais de criação de workspace, serviços, horários, pedidos de marcação, conflitos e isolamento entre clientes. Produção continua sem workspaces ou marcações.
+- Teste completo do webchat em ambiente isolado, incluindo consentimento, limites e escalonamento. Nenhum canal está activo.
 - Nenhum canal real externo está integrado e validado; não anunciar atendimento 24/7 como serviço operacional.
-- A verificação HTTP directa do Worker não foi concluída pelos conectores disponíveis. A versão publicada e o conteúdo do bundle foram confirmados pela API da Cloudflare, mas isso não substitui o teste HTTP em execução.
+- A verificação HTTP directa do Worker não foi concluída pelos conectores disponíveis. A versão 63, os bindings, o deployment a 100% e o bundle publicado foram confirmados pela API da Cloudflare; isto não substitui o teste HTTP em execução.
 
-**Decisão de estado:** Fase 5 implementada em grande parte e esquema aplicado em produção, mas ainda não encerrada operacionalmente. Só poderá ser marcada como concluída após os testes autenticados, formação real, fluxo de atendimento testado e validação runtime.
+**Decisão de estado:** Fase 5 está integrada e publicada, com o esquema e controlos de segurança aplicados em produção, mas ainda não está encerrada operacionalmente. O encerramento exige os testes autenticados, avaliação independente, treino real e validação do atendimento/webchat em ambiente isolado.
