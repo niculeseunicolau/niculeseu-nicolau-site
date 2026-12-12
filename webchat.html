@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Atendimento</title>
+<style>
+:root{font-family:Inter,system-ui,Arial,sans-serif;color:#172033;background:#f8fafc}*{box-sizing:border-box}body{margin:0;padding:12px}.wrap{max-width:520px;margin:auto;background:#fff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;box-shadow:0 8px 28px #0f172a12}.head{background:#2563eb;color:white;padding:16px}.head strong{font-size:16px}.head p{font-size:12px;margin:5px 0 0;opacity:.9}.body{padding:14px}.field{width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:9px;margin:5px 0 10px;font:inherit;font-size:13px}.messages{height:210px;overflow:auto;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px}.msg{padding:9px 11px;border-radius:10px;margin:6px 0;max-width:90%;white-space:pre-wrap;font-size:13px;line-height:1.5}.customer{background:#dbeafe;margin-left:auto}.agent{background:#f1f5f9}.btn{border:0;border-radius:9px;background:#2563eb;color:white;padding:11px 14px;font-weight:650;cursor:pointer}.btn:disabled{opacity:.5}.row{display:flex;gap:8px}.row>*{flex:1}.check{font-size:11px;line-height:1.5;color:#475569;display:flex;gap:7px;align-items:flex-start;margin:7px 0 12px}.divider{border:0;border-top:1px solid #e2e8f0;margin:16px 0}.notice{font-size:12px;color:#475569;line-height:1.5;margin:8px 0}.error{color:#b91c1c;font-size:12px}.success{color:#166534;font-size:12px}h2{font-size:14px;margin:0 0 8px}.foot{font-size:10px;color:#64748b;text-align:center;padding:0 12px 12px}
+</style>
+</head>
+<body><main class="wrap">
+<header class="head"><strong id="businessName">Atendimento online</strong><p id="businessMeta">Assistente virtual · A carregar</p></header>
+<div class="body">
+<div class="messages" id="messages"><div class="msg agent">Olá. Sou o assistente virtual. Como posso ajudar?</div></div>
+<form id="chatForm">
+<div class="row"><input class="field" id="name" maxlength="120" required placeholder="O seu nome"><input class="field" id="contact" maxlength="180" placeholder="Telefone ou email (opcional)"></div>
+<textarea class="field" id="message" maxlength="1500" rows="3" required placeholder="Escreva a sua mensagem..."></textarea>
+<label class="check"><input type="checkbox" id="consent" required><span>Autorizo o tratamento destes dados para responder a esta conversa, conforme a política de privacidade do negócio.</span></label>
+<button class="btn" id="send" type="submit">Enviar mensagem</button><div class="error" id="chatError"></div>
+</form>
+<hr class="divider">
+<h2>Solicitar uma marcação</h2>
+<p class="notice" id="bookingMeta">Os pedidos ficam pendentes até confirmação da equipa.</p>
+<form id="bookingForm">
+<select class="field" id="service" required><option value="">Seleccione um serviço</option></select>
+<input class="field" id="bookingStart" type="datetime-local" required>
+<div class="row"><input class="field" id="bookingName" required placeholder="Nome"><input class="field" id="bookingContact" required placeholder="Contacto"></div>
+<label class="check"><input type="checkbox" id="bookingConsent" required><span>Autorizo o uso dos meus dados para gerir este pedido de marcação.</span></label>
+<button class="btn" id="book" type="submit">Enviar pedido de marcação</button><div id="bookingNotice" class="notice"></div>
+</form>
+</div><div class="foot">Atendimento assistido por IA. Não partilhe dados bancários, palavras-passe ou informação sensível.</div>
+</main>
+<script>
+const API="https://niculeseu-company-api.niculeseunicolau.workers.dev";
+const slug=new URLSearchParams(location.search).get("workspace");
+const sessionId=(()=>{let id=sessionStorage.getItem("pechoty_chat_session");if(!id){id=crypto.randomUUID();sessionStorage.setItem("pechoty_chat_session",id)}return id})();
+const $=id=>document.getElementById(id);
+function addMessage(text,who){const d=document.createElement("div");d.className="msg "+who;d.textContent=text;$("messages").appendChild(d);$("messages").scrollTop=$("messages").scrollHeight}
+async function api(path,body){const r=await fetch(API+path,{method:body?"POST":"GET",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Serviço temporariamente indisponível.");return d}
+async function boot(){
+ if(!slug){$("businessMeta").textContent="Identificador do negócio ausente";return}
+ try{const d=await api("/api/public/webchat/"+encodeURIComponent(slug));$("businessName").textContent=d.workspace.name;$("businessMeta").textContent=d.workspace.business_type+" · "+d.workspace.timezone+" · Assistente virtual";$("service").innerHTML='<option value="">Seleccione um serviço</option>'+(d.services||[]).map(s=>'<option value="'+s.id+'">'+s.name+' · '+s.duration_minutes+' min</option>').join("");if(!d.services?.length)$("bookingMeta").textContent="Ainda não existem serviços configurados para marcação."}
+ catch(e){$("businessMeta").textContent=e.message;$("chatForm").hidden=true;$("bookingForm").hidden=true}
+}
+$("chatForm").addEventListener("submit",async e=>{
+ e.preventDefault();$("send").disabled=true;$("chatError").textContent="";
+ const message=$("message").value.trim();addMessage(message,"customer");$("message").value="";
+ try{const d=await api("/api/public/webchat/"+encodeURIComponent(slug)+"/messages",{session_id:sessionId,name:$("name").value.trim(),contact:$("contact").value.trim(),message,consent:$("consent").checked});addMessage(d.answer,"agent")}
+ catch(err){$("chatError").textContent=err.message}
+ finally{$("send").disabled=false}
+});
+$("bookingForm").addEventListener("submit",async e=>{
+ e.preventDefault();$("book").disabled=true;$("bookingNotice").textContent="A enviar pedido...";
+ try{const d=await api("/api/public/webchat/"+encodeURIComponent(slug)+"/appointments",{service_id:$("service").value,starts_at:$("bookingStart").value,customer_name:$("bookingName").value.trim(),customer_contact:$("bookingContact").value.trim(),consent:$("bookingConsent").checked});$("bookingNotice").textContent=d.notice+" Referência: "+d.reference;$("bookingForm").reset()}
+ catch(err){$("bookingNotice").textContent=err.message}
+ finally{$("book").disabled=false}
+});
+boot();
+</script></body></html>
