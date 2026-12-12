@@ -25,7 +25,7 @@ Não há criação de utilizadores nem emissão de sessões para `operator` ou `
 
 A tabela `role_permissions` contém permissões explícitas. Cada rota administrativa tem uma permissão própria; rota não mapeada é recusada. O papel `founder` recebe todas as permissões da lista. `operator` recebe apenas capacidades operacionais limitadas. `auditor` recebe leitura.
 
-A autorização é validada no Worker em cada pedido, nunca no frontend. A interface apenas apresenta a informação; não é uma fronteira de segurança.
+A autorização é validada no Worker em cada pedido, nunca no frontend. A interface apenas apresenta a informação; não é uma fronteira de segurança. O Fundador pode activar/desactivar permissões dos papéis Operador e Auditor no painel; o papel Fundador permanece protegido. Como ainda não existe gestão de contas individuais, esses papéis não podem ser atribuídos a pessoas nesta fase.
 
 ## 4. Agentes e ferramentas
 
