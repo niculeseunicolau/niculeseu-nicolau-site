@@ -5,13 +5,68 @@ function json(data,status=200,extraHeaders={}){return new Response(JSON.stringif
 function cookieValue(request,name){const raw=request.headers.get("Cookie")||"";for(const part of raw.split(";")){const p=part.trim();if(p.startsWith(name+"="))return p.slice(name.length+1)}return ""}
 function constantEqual(a,b){if(!a||!b||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
 async function tokenHash(value){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("")}
+
+function hexBytes(bytes){return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")}
+function fromHex(hex){return new Uint8Array((hex.match(/.{1,2}/g)||[]).map(x=>parseInt(x,16)))}
+function randomToken(bytes=32){return hexBytes(crypto.getRandomValues(new Uint8Array(bytes)))}
+async function passwordDigest(password,salt,iterations=310000){
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:fromHex(salt),iterations,hash:"SHA-256"},key,256);
+ return hexBytes(new Uint8Array(bits));
+}
+function base32Encode(bytes){
+ const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";let bits=0,value=0,out="";
+ for(const b of bytes){value=(value<<8)|b;bits+=8;while(bits>=5){out+=alphabet[(value>>>(bits-5))&31];bits-=5}}
+ if(bits)out+=alphabet[(value<<(5-bits))&31];return out;
+}
+function base32Decode(text){
+ const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";let bits=0,value=0,out=[];
+ for(const ch of String(text).replace(/=+$/,"").toUpperCase()){const n=alphabet.indexOf(ch);if(n<0)throw new Error("Invalid base32 secret");value=(value<<5)|n;bits+=5;if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8}}
+ return new Uint8Array(out);
+}
+async function totpCode(secret,at=Date.now()){
+ const counter=Math.floor(at/30000),msg=new Uint8Array(8);
+ let n=counter;for(let i=7;i>=0;i--){msg[i]=n&255;n=Math.floor(n/256)}
+ const key=await crypto.subtle.importKey("raw",base32Decode(secret),{name:"HMAC",hash:"SHA-1"},false,["sign"]);
+ const mac=new Uint8Array(await crypto.subtle.sign("HMAC",key,msg)),offset=mac[mac.length-1]&15;
+ const bin=((mac[offset]&127)<<24)|(mac[offset+1]<<16)|(mac[offset+2]<<8)|mac[offset+3];
+ return String(bin%1000000).padStart(6,"0");
+}
+async function verifyTotp(secret,code){
+ if(!/^\d{6}$/.test(String(code||"")))return false;
+ for(const drift of [-30000,0,30000])if(constantEqual(await totpCode(secret,Date.now()+drift),String(code)))return true;
+ return false;
+}
+async function encryptMfaSecret(secret,env){
+ if(!env.ADMIN_TOKEN)throw new Error("MFA encryption master is unavailable");
+ const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("pechoty-mfa-encryption:"+env.ADMIN_TOKEN));
+ const key=await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt"]);
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(secret));
+ return {ciphertext:hexBytes(new Uint8Array(cipher)),iv:hexBytes(iv)};
+}
+async function decryptMfaSecret(ciphertext,ivHex,env){
+ const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("pechoty-mfa-encryption:"+env.ADMIN_TOKEN));
+ const key=await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["decrypt"]);
+ const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromHex(ivHex)},key,fromHex(ciphertext));
+ return new TextDecoder().decode(plain);
+}
+async function createAdminSession(env,role,actorId,userId=null,mfaVerified=false){
+ const session=randomToken(32),hash=await tokenHash(session),expires=new Date(Date.now()+14*24*60*60*1000).toISOString();
+ await env.DB.prepare("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)").bind(hash,expires).run();
+ try{
+  await env.DB.prepare("INSERT INTO admin_session_controls(token_hash,role) VALUES(?,?)").bind(hash,role).run();
+  if(userId)await env.DB.prepare("INSERT INTO admin_session_identities(token_hash,user_id,mfa_verified) VALUES(?,?,?)").bind(hash,userId,mfaVerified?1:0).run();
+ }catch(e){await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash=?").bind(hash).run().catch(()=>{});throw e}
+ return {session,hash,expires};
+}
 async function getSession(request,env){
  const token=cookieValue(request,"pechoty_session");if(!token)return null;
  const hash=await tokenHash(token);
- const row=await env.DB.prepare("SELECT s.token_hash,s.last_seen_at,c.role FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash WHERE s.token_hash=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").bind(hash).first();
+ const row=await env.DB.prepare("SELECT s.token_hash,s.last_seen_at,c.role,i.user_id,i.mfa_verified,u.status AS user_status FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash LEFT JOIN admin_session_identities i ON i.token_hash=s.token_hash LEFT JOIN admin_users u ON u.id=i.user_id WHERE s.token_hash=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").bind(hash).first();
  if(!row)return null;
  await env.DB.prepare("UPDATE admin_sessions SET last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND last_seen_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(hash).run();
- return {token_hash:hash,role:row.role,actor_id:"founder"};
+ if(row.user_id&&(row.user_status!=="active"||Number(row.mfa_verified)!==1))return null;\n return {token_hash:hash,role:row.role,actor_id:row.user_id||"founder",user_id:row.user_id||null};
 }
 async function hasPermission(env,role,permission){
  const row=await env.DB.prepare("SELECT enabled FROM role_permissions WHERE role=? AND permission_key=?").bind(role,permission).first();
@@ -49,6 +104,9 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/leads")return "leads.read";
  if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
+ if(m==="GET"&&path==="/api/admin/users")return "security.read";
+ if(m==="POST"&&path==="/api/admin/users/invitations")return "security.manage";
+ if(m==="POST"&&/^\\/api\\/admin\\/users\\/[0-9a-f-]{36}\\/recovery$/.test(path))return "security.manage";
  if(m==="GET"&&path.startsWith("/api/admin/security/"))return "security.read";
  if(m==="POST"&&path==="/api/admin/security/sessions/revoke-others")return "security.manage";
  if(m==="PATCH"&&/^\/api\/admin\/security\/roles\/(operator|auditor)\/permissions$/i.test(path))return "security.manage";
@@ -135,7 +193,91 @@ export default {async fetch(request,env){
   if(url.pathname==="/api/contact"&&actual>12000)return json({error:"Request too large."},413);
  }
 
+
+ if(url.pathname==="/api/auth/invitations/accept"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const token=String(body.token||""),email=String(body.email||"").trim().toLowerCase(),password=String(body.password||"");
+  if(token.length<32||!/^\S+@\S+\.\S+$/.test(email)||password.length<12||password.length>256)return json({error:"Token, email válido e palavra-passe com pelo menos 12 caracteres são obrigatórios."},422);
+  try{
+   const tokenHashValue=await tokenHash("invite:"+token);
+   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.email FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited'").bind(tokenHashValue,email).first();
+   if(!invite)return json({error:"Convite inválido, expirado ou já utilizado."},404);
+   const salt=randomToken(16),digest=await passwordDigest(password,salt);
+   const secret=base32Encode(crypto.getRandomValues(new Uint8Array(20)));
+   const encrypted=await encryptMfaSecret(secret,env);
+   await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=310000,mfa_secret_ciphertext=?,mfa_secret_iv=?,must_change_password=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(digest,salt,encrypted.ciphertext,encrypted.iv,invite.user_id).run();
+   await logSecurity(env,{type:"auth.invitation_password_set",actor_type:"user",actor_id:invite.user_id,outcome:"success",resource_type:"admin_user",resource_id:invite.user_id});
+   return json({ok:true,mfa_setup_required:true,secret,otpauth_url:"otpauth://totp/PECHOTY:"+encodeURIComponent(email)+"?secret="+secret+"&issuer=PECHOTY&algorithm=SHA1&digits=6&period=30"},200);
+  }catch(e){return json({error:"Não foi possível preparar a conta.",detail:String(e.message||e).slice(0,180)},503)}
+ }
+ if(url.pathname==="/api/auth/mfa/activate"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const token=String(body.token||""),email=String(body.email||"").trim().toLowerCase(),code=String(body.code||"");
+  try{
+   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.mfa_secret_ciphertext,u.mfa_secret_iv FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited'").bind(await tokenHash("invite:"+token),email).first();
+   if(!invite||!invite.mfa_secret_ciphertext)return json({error:"Convite inválido ou configuração MFA incompleta."},404);
+   const secret=await decryptMfaSecret(invite.mfa_secret_ciphertext,invite.mfa_secret_iv,env);
+   if(!await verifyTotp(secret,code))return json({error:"Código MFA inválido."},401);
+   const recovery=Array.from({length:10},()=>randomToken(5).toUpperCase());
+   for(const item of recovery)await env.DB.prepare("INSERT INTO admin_mfa_recovery_codes(id,user_id,code_hash) VALUES(?,?,?)").bind(uuid(),invite.user_id,await tokenHash("recovery:"+item)).run();
+   await env.DB.prepare("UPDATE admin_users SET mfa_enabled=1,status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(invite.user_id).run();
+   await env.DB.prepare("UPDATE admin_user_invites SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(invite.id).run();
+   await logSecurity(env,{type:"auth.mfa_activated",actor_type:"user",actor_id:invite.user_id,outcome:"success",resource_type:"admin_user",resource_id:invite.user_id});
+   return json({ok:true,recovery_codes:recovery,notice:"Guarde estes códigos agora. Cada código só pode ser usado uma vez."});
+  }catch(e){return json({error:"Não foi possível activar MFA.",detail:String(e.message||e).slice(0,180)},503)}
+ }
+ if(url.pathname==="/api/auth/password/recover"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const token=String(body.token||""),password=String(body.password||"");
+  if(token.length<32||password.length<12||password.length>256)return json({error:"Token inválido ou palavra-passe fraca."},422);
+  try{
+   const recovery=await env.DB.prepare("SELECT id,user_id FROM admin_password_recovery WHERE token_hash=? AND consumed_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(await tokenHash("password-recovery:"+token)).first();
+   if(!recovery)return json({error:"Link de recuperação inválido ou expirado."},404);
+   const salt=randomToken(16),digest=await passwordDigest(password,salt);
+   await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=310000,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(digest,salt,recovery.user_id).run();
+   await env.DB.prepare("UPDATE admin_password_recovery SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(recovery.id).run();
+   await env.DB.prepare("UPDATE admin_sessions SET last_seen_at='1970-01-01T00:00:00.000Z' WHERE token_hash IN (SELECT token_hash FROM admin_session_identities WHERE user_id=?)").bind(recovery.user_id).run();
+   await logSecurity(env,{type:"auth.password_recovered",actor_type:"user",actor_id:recovery.user_id,outcome:"success",resource_type:"admin_user",resource_id:recovery.user_id});
+   return json({ok:true,notice:"Palavra-passe alterada. MFA continua obrigatório."});
+  }catch(e){return json({error:"Falha na recuperação."},503)}
+ }
  if(url.pathname==="/api/auth/login"&&request.method==="POST"){
+  let loginBody;try{loginBody=await request.clone().json()}catch{loginBody={}}
+  if(loginBody.email){
+   const email=String(loginBody.email).trim().toLowerCase(),password=String(loginBody.password||""),code=String(loginBody.code||"");
+   const ipHash=await tokenHash("login:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
+   const requestId=request.headers.get("CF-Ray")||uuid();
+   try{
+    const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM login_attempts WHERE ip_hash=? AND succeeded=0 AND attempted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(ipHash).first();
+    if(Number(recent.total||0)>=5)return json({error:"Demasiadas tentativas. Aguarde 15 minutos."},429);
+    const user=await env.DB.prepare("SELECT id,email,role,password_hash,password_salt,password_iterations,mfa_secret_ciphertext,mfa_secret_iv,mfa_enabled,status FROM admin_users WHERE email=? AND status='active'").bind(email).first();
+    if(!user||!constantEqual(await passwordDigest(password,user.password_salt,Number(user.password_iterations||310000)),user.password_hash)){
+     await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
+     await logSecurity(env,{type:"auth.account_login_failed",outcome:"denied",reason:"invalid_credentials",request_id:requestId});
+     return json({error:"Credenciais inválidas."},401);
+    }
+    if(Number(user.mfa_enabled)!==1||!user.mfa_secret_ciphertext)return json({error:"MFA não configurado. Conclua o convite antes de iniciar sessão."},403);
+    let mfaOk=false;
+    if(/^\d{6}$/.test(code)){
+     const secret=await decryptMfaSecret(user.mfa_secret_ciphertext,user.mfa_secret_iv,env);
+     mfaOk=await verifyTotp(secret,code);
+    }else if(code.length>=8){
+     const recovery=await env.DB.prepare("SELECT id FROM admin_mfa_recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL").bind(user.id,await tokenHash("recovery:"+code.toUpperCase())).first();
+     if(recovery){await env.DB.prepare("UPDATE admin_mfa_recovery_codes SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND used_at IS NULL").bind(recovery.id).run();mfaOk=true}
+    }
+    if(!mfaOk){
+     await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
+     await logSecurity(env,{type:"auth.account_mfa_failed",actor_type:"user",actor_id:user.id,outcome:"denied",reason:"invalid_mfa",request_id:requestId});
+     return json({error:"Código MFA inválido."},401);
+    }
+    const created=await createAdminSession(env,user.role,user.id,user.id,true);
+    await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,1,?)").bind(uuid(),ipHash,requestId).run();
+    await env.DB.prepare("UPDATE admin_users SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(user.id).run();
+    await logSecurity(env,{type:"auth.account_login_succeeded",actor_type:"user",actor_id:user.id,role:user.role,outcome:"success",request_id:requestId});
+    return json({ok:true,expires_at:created.expires,role:user.role},200,{"Set-Cookie":"pechoty_session="+created.session+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=1209600"});
+   }catch(e){return json({error:"Não foi possível validar a conta.",detail:String(e.message||e).slice(0,180)},503)}
+  }
+
   if(!env.ADMIN_TOKEN)return json({error:"Credencial administrativa não configurada no Worker."},503);
   const requestId=request.headers.get("CF-Ray")||uuid();
   const ipHash=await tokenHash("login:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
@@ -251,6 +393,34 @@ export default {async fetch(request,env){
    await logSecurity(env,{type:"auth.other_sessions_revoked",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",reason:"founder_requested_revocation",resource_type:"session",request_id:request.headers.get("CF-Ray")||null,metadata:{revoked:Number(r.meta?.changes||0)}});
    return json({ok:true,revoked:Number(r.meta?.changes||0)});
   }catch{return json({error:"Unable to revoke other sessions"},503)}
+ }
+
+ if(url.pathname==="/api/admin/users"&&request.method==="GET"){
+  const r=await env.DB.prepare("SELECT id,email,display_name,role,status,mfa_enabled,created_at,last_login_at FROM admin_users ORDER BY created_at DESC").all();
+  return json({users:r.results||[]});
+ }
+ if(url.pathname==="/api/admin/users/invitations"&&request.method==="POST"){
+  if(session.role!=="founder")return json({error:"Only founder can invite users."},403);
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const email=String(body.email||"").trim().toLowerCase(),name=String(body.display_name||"").trim().slice(0,120),role=String(body.role||"");
+  if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||!["operator","auditor"].includes(role))return json({error:"Email, nome e papel Operador/Auditor são obrigatórios."},422);
+  try{
+   const id=uuid(),salt=randomToken(16),placeholder=await passwordDigest(randomToken(32),salt),token=randomToken(32);
+   await env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,created_by,status) VALUES(?,?,?,?,?,?,?,'invited')").bind(id,email,name,role,placeholder,salt,session.actor_id).run();
+   await env.DB.prepare("INSERT INTO admin_user_invites(id,user_id,token_hash,expires_at,created_by) VALUES(?,?,?,?,?)").bind(uuid(),id,await tokenHash("invite:"+token),new Date(Date.now()+48*60*60*1000).toISOString(),session.actor_id).run();
+   await logSecurity(env,{type:"auth.user_invited",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:id});
+   return json({ok:true,user_id:id,invite_url:new URL("/admin/invite?token="+token+"&email="+encodeURIComponent(email),url.origin).toString(),expires_in_hours:48,delivery:"manual_secure_share"},201);
+  }catch(e){return json({error:"Não foi possível criar o convite. O email pode já existir."},409)}
+ }
+ const recoveryMatch=url.pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})\/recovery$/);
+ if(recoveryMatch&&request.method==="POST"){
+  if(session.role!=="founder")return json({error:"Only founder can issue recovery links."},403);
+  const user=await env.DB.prepare("SELECT id,email,status FROM admin_users WHERE id=? AND status='active'").bind(recoveryMatch[1]).first();
+  if(!user)return json({error:"Active user not found."},404);
+  const token=randomToken(32),id=uuid();
+  await env.DB.prepare("INSERT INTO admin_password_recovery(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(id,user.id,await tokenHash("password-recovery:"+token),new Date(Date.now()+30*60*1000).toISOString()).run();
+  await logSecurity(env,{type:"auth.password_recovery_issued",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:user.id});
+  return json({ok:true,email:user.email,recovery_url:new URL("/admin/recover?token="+token,url.origin).toString(),expires_in_minutes:30,delivery:"manual_secure_share"},201);
  }
  if(url.pathname==="/api/admin/training"&&request.method==="GET"){
   try{
