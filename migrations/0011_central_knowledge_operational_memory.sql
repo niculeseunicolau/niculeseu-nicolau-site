@@ -54,6 +54,19 @@ CREATE TABLE IF NOT EXISTS operational_memory (
 CREATE INDEX IF NOT EXISTS idx_operational_memory_status_scope ON operational_memory(status,access_level,department,updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_operational_memory_expiry ON operational_memory(status,expires_at);
 
+CREATE TABLE IF NOT EXISTS operational_memory_versions (
+ id TEXT PRIMARY KEY,
+ memory_id TEXT NOT NULL REFERENCES operational_memory(id) ON DELETE RESTRICT,
+ version INTEGER NOT NULL,
+ title TEXT NOT NULL,
+ content TEXT NOT NULL,
+ metadata_json TEXT NOT NULL DEFAULT '{}',
+ created_by TEXT NOT NULL,
+ change_note TEXT NOT NULL DEFAULT '',
+ created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ UNIQUE(memory_id,version)
+);
+
 -- Version records are append-only. Corrections create a new version.
 CREATE TRIGGER IF NOT EXISTS knowledge_item_versions_no_update
 BEFORE UPDATE ON knowledge_item_versions
@@ -67,19 +80,6 @@ BEGIN SELECT RAISE(ABORT,'Operational memory versions are immutable'); END;
 CREATE TRIGGER IF NOT EXISTS operational_memory_versions_no_delete
 BEFORE DELETE ON operational_memory_versions
 BEGIN SELECT RAISE(ABORT,'Operational memory versions are immutable'); END;
-
-CREATE TABLE IF NOT EXISTS operational_memory_versions (
- id TEXT PRIMARY KEY,
- memory_id TEXT NOT NULL REFERENCES operational_memory(id) ON DELETE RESTRICT,
- version INTEGER NOT NULL,
- title TEXT NOT NULL,
- content TEXT NOT NULL,
- metadata_json TEXT NOT NULL DEFAULT '{}',
- created_by TEXT NOT NULL,
- change_note TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
- UNIQUE(memory_id,version)
-);
 
 -- Approval is deliberately Founder-only.
 INSERT OR IGNORE INTO role_permissions(role,permission_key,enabled) VALUES
