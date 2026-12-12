@@ -19,3 +19,16 @@ binding = "AI"
 # wrangler secret put ADMIN_TOKEN
 # wrangler secret put GEMINI_API_KEY
 # wrangler secret put GROQ_API_KEY
+
+# Isolated preview bindings. Never point previews at production D1.
+[previews.vars]
+GEMINI_MODEL = "gemini-3.8-flash"
+GROQ_MODEL = "llama-3.3-70b-versatile"
+
+[[previews.d1_databases]]
+binding = "DB"
+database_name = "niculeseu-company-crm-restore-test-20261212"
+database_id = "857d6fb1-6e61-47db-afb2-6e778678a6f8"
+
+[previews.ai]
+binding = "AI"
