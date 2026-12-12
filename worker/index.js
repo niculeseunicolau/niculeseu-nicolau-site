@@ -116,6 +116,7 @@ function permissionFor(method,path){
  if(m==="POST"&&/^\/api\/admin\/knowledge\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
  if(m==="GET"&&path==="/api/admin/memory")return "knowledge.read";
  if(m==="POST"&&path==="/api/admin/memory")return "knowledge.write";
+ if(m==="PATCH"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
  if(m==="POST"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
  if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
@@ -897,7 +898,7 @@ export default {async fetch(request,env){
   if(status){if(!["draft","approved","rejected","archived"].includes(status))return json({error:"Invalid status"},400);clauses.push("status=?");params.push(status);}
   if(type){clauses.push("knowledge_type=?");params.push(type);}
   if(q){clauses.push("(title LIKE ? OR content LIKE ? OR tags_json LIKE ?)");params.push("%"+q+"%","%"+q+"%","%"+q+"%");}
-  try{let sql="SELECT id,title,content,department,knowledge_type,status,source_type,source_reference,access_level,valid_from,valid_until,version,tags_json,created_by,reviewed_by,reviewed_at,created_at,updated_at FROM knowledge_items";if(clauses.length)sql+=" WHERE "+clauses.join(" AND ");sql+=" ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'rejected' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END,updated_at DESC LIMIT ?";params.push(limit);const r=await env.DB.prepare(sql).bind(...params).all();return json({items:r.results||[],can_review:session.role==="founder"});}catch{return json({error:"Knowledge migration 0011 not applied"},503)}
+  try{let sql="SELECT id,title,content,department,knowledge_type,status,source_type,source_reference,access_level,valid_from,valid_until,version,tags_json,created_by,reviewed_by,reviewed_at,created_at,updated_at FROM knowledge_items";if(clauses.length)sql+=" WHERE "+clauses.join(" AND ");sql+=" ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'rejected' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END,updated_at DESC LIMIT ?";params.push(limit);const r=await env.DB.prepare(sql).bind(...params).all();return json({items:r.results||[],can_review:session.role==="founder",can_write:session.role==="founder"||session.role==="operator"});}catch{return json({error:"Knowledge migration 0011 not applied"},503)}
  }
  if(url.pathname==="/api/admin/knowledge"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -907,7 +908,7 @@ export default {async fetch(request,env){
   if(title.length<3||content.length<10)return json({error:"Título e conteúdo são obrigatórios"},422);
   if(!["company","department","restricted"].includes(access)||!allowedTypes.includes(type))return json({error:"Tipo ou âmbito de acesso inválido"},422);
   if(session.role!=="founder"&&access!=="company")return json({error:"Only Founder can create department or restricted knowledge"},403);
-  if((validFrom&&Number.isNaN(Date.parse(validFrom)))||(validUntil&&Number.isNaN(Date.parse(validUntil)))||(validFrom&&validUntil&&validUntil<=validFrom))return json({error:"Datas de validade inválidas"},422);
+  if((validFrom&&Number.isNaN(Date.parse(validFrom)))||(validUntil&&Number.isNaN(Date.parse(validUntil)))||(validFrom&&validUntil&&Date.parse(validUntil)<=Date.parse(validFrom)))return json({error:"Datas de validade inválidas"},422);
   try{
    const id=uuid(),hash=await tokenHash(title+String.fromCharCode(10)+content),metadata={knowledge_type:type,department,access_level:access,source_type:session.role,source_reference:sourceReference||null,valid_from:validFrom,valid_until:validUntil,tags};
    const results=await env.DB.batch([
@@ -929,6 +930,7 @@ export default {async fetch(request,env){
   try{
    const current=await env.DB.prepare("SELECT id,version,access_level FROM knowledge_items WHERE id=?").bind(knowledgeMatch[1]).first();
    if(!current||(session.role!=="founder"&&current.access_level!=="company"))return json({error:"Knowledge item not found"},404);
+   if(session.role!=="founder"&&access!=="company")return json({error:"Only Founder can change knowledge access scope"},403);
    if(Number(current.version)!==expected)return json({error:"Knowledge item changed; reload before editing"},409);
    const next=expected+1,id=knowledgeMatch[1],hash=await tokenHash(title+String.fromCharCode(10)+content),metadata={knowledge_type:type,department,access_level:access,source_reference:sourceReference||null,valid_from:validFrom,valid_until:validUntil,tags};
    const results=await env.DB.batch([
@@ -946,7 +948,7 @@ export default {async fetch(request,env){
   const status=String(body.status||"");if(!["approved","rejected","archived"].includes(status))return json({error:"Review status inválido"},422);
   if(session.role!=="founder")return json({error:"Founder approval required"},403);
   try{const item=await env.DB.prepare("SELECT id,title,content,version,content_hash,status FROM knowledge_items WHERE id=?").bind(knowledgeReview[1]).first();if(!item)return json({error:"Knowledge item not found"},404);if(item.status==="archived")return json({error:"Archived knowledge cannot be reviewed again"},409);if(status==="approved"&&(!item.content_hash||!constantEqual(await tokenHash(item.title+String.fromCharCode(10)+item.content),item.content_hash)))return json({error:"Knowledge content integrity check failed"},409);
-   await env.DB.prepare("UPDATE knowledge_items SET status=?,reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,session.actor_id,item.id).run();
+   const changed=await env.DB.prepare("UPDATE knowledge_items SET status=?,reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND version=? AND content_hash IS ? AND status=?").bind(status,session.actor_id,item.id,item.version,item.content_hash,item.status).run();if(Number(changed.meta.changes)!==1)return json({error:"Knowledge changed during review; reload and retry"},409);
    await logEvent(env,{type:"knowledge.reviewed",actor_type:"founder",actor_id:session.actor_id,entity_type:"knowledge",entity_id:item.id,message:"Conhecimento "+status+": "+item.title,payload:{version:item.version}});
    return json({ok:true,id:item.id,status,version:item.version});
   }catch{return json({error:"Unable to review knowledge"},503)}
@@ -956,11 +958,11 @@ export default {async fetch(request,env){
   if(session.role!=="founder")clauses.push("access_level='company'");
   else if(department){clauses.push("(access_level='company' OR (access_level='department' AND department=?) OR access_level='restricted')");params.push(department);}
   if(status){if(!["draft","approved","rejected","archived"].includes(status))return json({error:"Invalid status"},400);clauses.push("status=?");params.push(status);}
-  try{let sql="SELECT id,memory_type,title,content,department,access_level,status,source_type,source_id,source_reference,confidence,tags_json,version,expires_at,created_by,reviewed_by,reviewed_at,created_at,updated_at FROM operational_memory";if(clauses.length)sql+=" WHERE "+clauses.join(" AND ");sql+=" ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'rejected' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END,updated_at DESC LIMIT 100";const r=await env.DB.prepare(sql).bind(...params).all();return json({items:r.results||[],can_review:session.role==="founder"});}catch{return json({error:"Operational memory migration 0011 not applied"},503)}
+  try{let sql="SELECT id,memory_type,title,content,department,access_level,status,source_type,source_id,source_reference,confidence,tags_json,version,expires_at,content_hash,created_by,reviewed_by,reviewed_at,created_at,updated_at FROM operational_memory";if(clauses.length)sql+=" WHERE "+clauses.join(" AND ");sql+=" ORDER BY CASE status WHEN 'draft' THEN 0 WHEN 'rejected' THEN 1 WHEN 'approved' THEN 2 ELSE 3 END,updated_at DESC LIMIT 100";const r=await env.DB.prepare(sql).bind(...params).all();return json({items:r.results||[],can_review:session.role==="founder",can_write:session.role==="founder"||session.role==="operator"});}catch{return json({error:"Operational memory migration 0011 not applied"},503)}
  }
  if(url.pathname==="/api/admin/memory"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const title=String(body.title||"").trim().slice(0,180),content=String(body.content||"").trim().slice(0,8000),department=String(body.department||"Geral").trim().slice(0,100),access=String(body.access_level||"company"),kind=String(body.memory_type||"lesson"),sourceReference=String(body.source_reference||"").trim().slice(0,1000),expires=body.expires_at?String(body.expires_at).slice(0,40):null,tags=Array.isArray(body.tags)?body.tags.map(x=>String(x).trim().slice(0,40)).filter(Boolean).slice(0,20):[];
+  const title=String(body.title||"").trim().slice(0,180),content=String(body.content||"").trim().slice(0,8000),department=String(body.department||"Geral").trim().slice(0,100),access=String(body.access_level||"company"),kind=String(body.memory_type||"lesson"),sourceReference=String(body.source_reference||"").trim().slice(0,1000),expiresRaw=body.expires_at?String(body.expires_at).slice(0,40):null,expires=expiresRaw?(expiresRaw.length===10?expiresRaw+"T23:59:59.999Z":expiresRaw):null,tags=Array.isArray(body.tags)?body.tags.map(x=>String(x).trim().slice(0,40)).filter(Boolean).slice(0,20):[];
   if(title.length<3||content.length<10||!["decision","lesson","task_outcome","preference","process"].includes(kind)||!["company","department","restricted"].includes(access))return json({error:"Tipo, âmbito, título ou conteúdo inválido"},422);
   if(session.role!=="founder"&&access!=="company")return json({error:"Only Founder can create department or restricted memory"},403);
   if(expires&&Number.isNaN(Date.parse(expires)))return json({error:"Data de expiração inválida"},422);
@@ -974,13 +976,36 @@ export default {async fetch(request,env){
    return json({ok:true,id,status:"draft",version:1},201);
   }catch(e){return json({error:"Unable to save operational memory",detail:String(e.message).slice(0,200)},503)}
  }
+
+ const memoryMatch=url.pathname.match(/^\/api\/admin\/memory\/([0-9a-f-]{36})$/i);
+ if(memoryMatch&&request.method==="PATCH"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const expected=Number(body.version),title=String(body.title||"").trim().slice(0,180),content=String(body.content||"").trim().slice(0,8000),department=String(body.department||"Geral").trim().slice(0,100),access=String(body.access_level||"company"),kind=String(body.memory_type||"lesson"),sourceReference=String(body.source_reference||"").trim().slice(0,1000),expiresRaw=body.expires_at?String(body.expires_at).slice(0,40):null,expires=expiresRaw?(expiresRaw.length===10?expiresRaw+"T23:59:59.999Z":expiresRaw):null,tags=Array.isArray(body.tags)?body.tags.map(x=>String(x).trim().slice(0,40)).filter(Boolean).slice(0,20):[];
+  if(!Number.isInteger(expected)||title.length<3||content.length<10||!["decision","lesson","task_outcome","preference","process"].includes(kind)||!["company","department","restricted"].includes(access))return json({error:"Versão, tipo, âmbito, título ou conteúdo inválido"},422);
+  if(expires&&Number.isNaN(Date.parse(expires)))return json({error:"Data de expiração inválida"},422);
+  try{
+   const current=await env.DB.prepare("SELECT id,version,access_level FROM operational_memory WHERE id=?").bind(memoryMatch[1]).first();
+   if(!current||(session.role!=="founder"&&current.access_level!=="company"))return json({error:"Memory item not found"},404);
+   if(session.role!=="founder"&&access!=="company")return json({error:"Only Founder can change memory access scope"},403);
+   if(Number(current.version)!==expected)return json({error:"Memory item changed; reload before editing"},409);
+   const next=expected+1,id=memoryMatch[1],hash=await tokenHash(title+String.fromCharCode(10)+content),metadata={memory_type:kind,department,access_level:access,source_reference:sourceReference||null,expires_at:expires,tags};
+   const results=await env.DB.batch([
+    env.DB.prepare("UPDATE operational_memory SET memory_type=?,title=?,content=?,department=?,access_level=?,source_reference=?,tags_json=?,content_hash=?,expires_at=?,version=?,status='draft',reviewed_by=NULL,reviewed_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND version=?").bind(kind,title,content,department,access,sourceReference||null,JSON.stringify(tags),hash,expires,next,id,expected),
+    env.DB.prepare("INSERT INTO operational_memory_versions(id,memory_id,version,title,content,metadata_json,created_by,change_note) SELECT ?,id,version,title,content,?,?,? FROM operational_memory WHERE id=? AND version=?").bind(uuid(),JSON.stringify(metadata),session.actor_id,String(body.change_note||"Actualização").slice(0,300),id,next)
+   ]);
+   if(Number(results[0]?.meta?.changes)!==1||Number(results[1]?.meta?.changes)!==1)return json({error:"Memory item changed; reload before editing"},409);
+   await logEvent(env,{type:"memory.updated",actor_type:session.role,actor_id:session.actor_id,entity_type:"memory",entity_id:id,message:"Memória operacional actualizada e devolvida a rascunho: "+title});
+   return json({ok:true,id,version:next,status:"draft"});
+  }catch{return json({error:"Unable to update operational memory"},503)}
+ }
+
  const memoryReview=url.pathname.match(/^\/api\/admin\/memory\/([0-9a-f-]{36})\/review$/i);
  if(memoryReview&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=String(body.status||"");if(!["approved","rejected","archived"].includes(status))return json({error:"Review status inválido"},422);
   if(session.role!=="founder")return json({error:"Founder approval required"},403);
   try{const item=await env.DB.prepare("SELECT id,title,content,version,content_hash,status FROM operational_memory WHERE id=?").bind(memoryReview[1]).first();if(!item)return json({error:"Memory item not found"},404);if(item.status==="archived")return json({error:"Archived memory cannot be reviewed again"},409);if(status==="approved"&&(!item.content_hash||!constantEqual(await tokenHash(item.title+String.fromCharCode(10)+item.content),item.content_hash)))return json({error:"Memory content integrity check failed"},409);
-   await env.DB.prepare("UPDATE operational_memory SET status=?,reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,session.actor_id,item.id).run();
+   const changed=await env.DB.prepare("UPDATE operational_memory SET status=?,reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND version=? AND content_hash IS ? AND status=?").bind(status,session.actor_id,item.id,item.version,item.content_hash,item.status).run();if(Number(changed.meta.changes)!==1)return json({error:"Memory changed during review; reload and retry"},409);
    await logEvent(env,{type:"memory.reviewed",actor_type:"founder",actor_id:session.actor_id,entity_type:"memory",entity_id:item.id,message:"Memória operacional "+status+": "+item.title,payload:{version:item.version}});
    return json({ok:true,id:item.id,status,version:item.version});
   }catch{return json({error:"Unable to review operational memory"},503)}
