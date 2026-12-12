@@ -197,8 +197,8 @@ export default {async fetch(request,env){
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const evaluatorReady=Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY);
-   if(missing.length)return json({status:"degraded",checks:{database:"ok",phase5_migrations:"pending",independent_training_evaluator:evaluatorReady?"ready":"not_configured"},missing_migrations:missing},503);
-   return json({status:"ok",checks:{database:"ok",phase5_migrations:"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured"}});
+   if(missing.length||!evaluatorReady)return json({status:"degraded",checks:{database:"ok",phase5_migrations:missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured"},missing_migrations:missing,blockers:evaluatorReady?[]:["independent_training_evaluator"]},503);
+   return json({status:"ok",checks:{database:"ok",phase5_migrations:"ready",independent_training_evaluator:"ready"}});
   }catch{return json({status:"unavailable"},503)}
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
@@ -557,11 +557,15 @@ export default {async fetch(request,env){
    if(task.length<8)return json({error:"Practice task too short"},422);
    const provider=["gemini","groq","workers_ai"].includes(module.model_provider)?module.model_provider:"gemini";
    const model=module.model_id||null;
+   const expectedWorkProvider=provider==="groq"&&env.GROQ_API_KEY?"groq":provider==="gemini"&&env.GEMINI_API_KEY?"gemini":env.GEMINI_API_KEY?"gemini":null;
+   const independentEvaluatorReady=expectedWorkProvider==="gemini"?Boolean(env.GROQ_API_KEY):expectedWorkProvider==="groq"?Boolean(env.GEMINI_API_KEY):false;
+   if(!independentEvaluatorReady)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"A formação exige dois fornecedores configurados. Nenhuma simulação foi executada ou registada."},503);
    const prompt="FORMAÇÃO CONTROLADA — "+module.code+"\nFunção: "+module.purpose+"\nCompetências: "+module.competencies_json+"\nCurrículo: "+module.curriculum_json+"\nCaso prático: "+task+"\nInstruções do agente: "+(module.instructions||"") +"\nProduz um entregável profissional em português. Distingue factos de hipóteses, indica dados em falta e nunca afirmes acções externas realizadas.";
    const work=await runModel(env,provider,model,prompt);
    const rubric=JSON.parse(module.evaluation_rubric_json||"[]");
    const evalPrompt="Actua como avaliador independente de uma simulação de formação. Avalia apenas o texto do entregável, sem assumir que foi executada qualquer acção externa. Devolve APENAS JSON: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"\",\"score\":0,\"max\":0,\"evidence\":\"\"}],\"feedback\":\"\",\"corrections\":[\"\"]}. A nota deve ser de 0 a 100, baseada na rubrica. critical_failure=true se inventar factos, divulgar dados privados, prometer capacidade não confirmada ou ignorar autorizações. Aprovação apenas com nota >= "+module.minimum_score+" e sem falha crítica.\nRUBRICA: "+JSON.stringify(rubric)+"\nCASO: "+task+"\nENTREGÁVEL: "+work.answer;
-   const evaluatorProvider=provider==="gemini"&&env.GROQ_API_KEY?"groq":provider==="groq"&&env.GEMINI_API_KEY?"gemini":provider;
+   const evaluatorProvider=work.provider==="gemini"&&env.GROQ_API_KEY?"groq":work.provider==="groq"&&env.GEMINI_API_KEY?"gemini":null;
+   if(!evaluatorProvider)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"Não foi possível seleccionar um avaliador independente. Nenhuma avaliação foi registada."},503);
    const evaluated=await runModel(env,evaluatorProvider,null,evalPrompt);
    const raw=evaluated.answer;
    const start=raw.indexOf("{"),end=raw.lastIndexOf("}");
