@@ -95,7 +95,7 @@ Tasks are recorded in D1. An assigned task can be executed explicitly by its age
 - [Phase 4B — Security, permissions and operational control](docs/operating-model/phase-4b-security-access-control.md)
 - [Phase 5 — Agent training and customer operations](docs/operating-model/phase-5-agent-training-customer-operations.md)
 
-Phase 5 migration 0006 is in draft review only; it has been tested on an isolated restored D1 database and has not been applied to production.
+Phase 5 migrations 0006–0007 and runtime changes are under draft review. Schema and curriculum seeds have been tested on an isolated restored D1 database; no Phase 5 migration has been applied to production.
 
 ## Deployment
 
