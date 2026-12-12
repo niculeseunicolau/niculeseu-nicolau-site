@@ -93,6 +93,9 @@ Tasks are recorded in D1. An assigned task can be executed explicitly by its age
 - [Phase 3 — Technical execution blueprint](docs/operating-model/phase-3-technical-blueprint.md)
 - [Phase 4A — Safe baseline and legacy-agent reconciliation](docs/operating-model/phase-4a-safe-baseline-agent-reconciliation.md)
 - [Phase 4B — Security, permissions and operational control](docs/operating-model/phase-4b-security-access-control.md)
+- [Phase 5 — Agent training and customer operations](docs/operating-model/phase-5-agent-training-customer-operations.md)
+
+Phase 5 migrations 0006–0009 and runtime changes are under draft review. Schema, curricula and webchat rate-limit migration have been tested on an isolated restored D1 database; no Phase 5 migration has been applied to production. Preview builds and authenticated end-to-end tests remain separate release gates.
 
 ## Deployment
 

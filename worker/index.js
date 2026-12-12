@@ -5,13 +5,77 @@ function json(data,status=200,extraHeaders={}){return new Response(JSON.stringif
 function cookieValue(request,name){const raw=request.headers.get("Cookie")||"";for(const part of raw.split(";")){const p=part.trim();if(p.startsWith(name+"="))return p.slice(name.length+1)}return ""}
 function constantEqual(a,b){if(!a||!b||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
 async function tokenHash(value){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("")}
+
+function localDateTimeInZone(value,timeZone){
+ const m=String(value||"").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);if(!m)return new Date(NaN);
+ const parts=m.slice(1).map(Number),guess=Date.UTC(parts[0],parts[1]-1,parts[2],parts[3],parts[4]);
+ const fmt=new Intl.DateTimeFormat("en-GB",{timeZone:timeZone||"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+ const p=Object.fromEntries(fmt.formatToParts(new Date(guess)).map(x=>[x.type,x.value]));
+ const asUtc=Date.UTC(Number(p.year),Number(p.month)-1,Number(p.day),Number(p.hour),Number(p.minute));
+ return new Date(guess-(asUtc-guess));
+}
+function hexBytes(bytes){return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")}
+function fromHex(hex){return new Uint8Array((hex.match(/.{1,2}/g)||[]).map(x=>parseInt(x,16)))}
+function randomToken(bytes=32){return hexBytes(crypto.getRandomValues(new Uint8Array(bytes)))}
+async function passwordDigest(password,salt,iterations=310000){
+ const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+ const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:fromHex(salt),iterations,hash:"SHA-256"},key,256);
+ return hexBytes(new Uint8Array(bits));
+}
+function base32Encode(bytes){
+ const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";let bits=0,value=0,out="";
+ for(const b of bytes){value=(value<<8)|b;bits+=8;while(bits>=5){out+=alphabet[(value>>>(bits-5))&31];bits-=5}}
+ if(bits)out+=alphabet[(value<<(5-bits))&31];return out;
+}
+function base32Decode(text){
+ const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";let bits=0,value=0,out=[];
+ for(const ch of String(text).replace(/=+$/,"").toUpperCase()){const n=alphabet.indexOf(ch);if(n<0)throw new Error("Invalid base32 secret");value=(value<<5)|n;bits+=5;if(bits>=8){out.push((value>>>(bits-8))&255);bits-=8}}
+ return new Uint8Array(out);
+}
+async function totpCode(secret,at=Date.now()){
+ const counter=Math.floor(at/30000),msg=new Uint8Array(8);
+ let n=counter;for(let i=7;i>=0;i--){msg[i]=n&255;n=Math.floor(n/256)}
+ const key=await crypto.subtle.importKey("raw",base32Decode(secret),{name:"HMAC",hash:"SHA-1"},false,["sign"]);
+ const mac=new Uint8Array(await crypto.subtle.sign("HMAC",key,msg)),offset=mac[mac.length-1]&15;
+ const bin=((mac[offset]&127)<<24)|(mac[offset+1]<<16)|(mac[offset+2]<<8)|mac[offset+3];
+ return String(bin%1000000).padStart(6,"0");
+}
+async function verifyTotp(secret,code){
+ if(!/^\d{6}$/.test(String(code||"")))return false;
+ for(const drift of [-30000,0,30000])if(constantEqual(await totpCode(secret,Date.now()+drift),String(code)))return true;
+ return false;
+}
+async function encryptMfaSecret(secret,env){
+ if(!env.ADMIN_TOKEN)throw new Error("MFA encryption master is unavailable");
+ const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("pechoty-mfa-encryption:"+env.ADMIN_TOKEN));
+ const key=await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["encrypt"]);
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(secret));
+ return {ciphertext:hexBytes(new Uint8Array(cipher)),iv:hexBytes(iv)};
+}
+async function decryptMfaSecret(ciphertext,ivHex,env){
+ const raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("pechoty-mfa-encryption:"+env.ADMIN_TOKEN));
+ const key=await crypto.subtle.importKey("raw",raw,{name:"AES-GCM"},false,["decrypt"]);
+ const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromHex(ivHex)},key,fromHex(ciphertext));
+ return new TextDecoder().decode(plain);
+}
+async function createAdminSession(env,role,actorId,userId=null,mfaVerified=false){
+ const session=randomToken(32),hash=await tokenHash(session),expires=new Date(Date.now()+14*24*60*60*1000).toISOString();
+ await env.DB.prepare("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)").bind(hash,expires).run();
+ try{
+  await env.DB.prepare("INSERT INTO admin_session_controls(token_hash,role) VALUES(?,?)").bind(hash,role).run();
+  if(userId)await env.DB.prepare("INSERT INTO admin_session_identities(token_hash,user_id,mfa_verified) VALUES(?,?,?)").bind(hash,userId,mfaVerified?1:0).run();
+ }catch(e){await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash=?").bind(hash).run().catch(()=>{});throw e}
+ return {session,hash,expires};
+}
 async function getSession(request,env){
  const token=cookieValue(request,"pechoty_session");if(!token)return null;
  const hash=await tokenHash(token);
- const row=await env.DB.prepare("SELECT s.token_hash,s.last_seen_at,c.role FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash WHERE s.token_hash=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").bind(hash).first();
+ const row=await env.DB.prepare("SELECT s.token_hash,s.last_seen_at,c.role,i.user_id,i.mfa_verified,u.status AS user_status FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash LEFT JOIN admin_session_identities i ON i.token_hash=s.token_hash LEFT JOIN admin_users u ON u.id=i.user_id WHERE s.token_hash=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").bind(hash).first();
  if(!row)return null;
  await env.DB.prepare("UPDATE admin_sessions SET last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND last_seen_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(hash).run();
- return {token_hash:hash,role:row.role,actor_id:"founder"};
+ if(row.user_id&&(row.user_status!=="active"||Number(row.mfa_verified)!==1))return null;
+ return {token_hash:hash,role:row.role,actor_id:row.user_id||"founder",user_id:row.user_id||null};
 }
 async function hasPermission(env,role,permission){
  const row=await env.DB.prepare("SELECT enabled FROM role_permissions WHERE role=? AND permission_key=?").bind(role,permission).first();
@@ -21,6 +85,17 @@ function permissionFor(method,path){
  const m=method.toUpperCase();
  if(m==="GET"&&path==="/api/admin/overview")return "overview.read";
  if(m==="GET"&&path==="/api/admin/agents")return "agents.read";
+ if(m==="GET"&&path==="/api/admin/training")return "agents.read";
+ if(m==="POST"&&/^\/api\/admin\/training\/[A-Z0-9_-]+\/practice$/i.test(path))return "agents.manage";
+ if(m==="GET"&&path==="/api/admin/customer-workspaces")return "leads.read";
+ if(m==="POST"&&path==="/api/admin/customer-workspaces")return "leads.update";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.read";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.update";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.read";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.update";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/webchat\/enable$/i.test(path))return "leads.update";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/hours$/i.test(path))return "leads.read";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/hours$/i.test(path))return "leads.update";
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
@@ -41,6 +116,9 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/leads")return "leads.read";
  if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
+ if(m==="GET"&&path==="/api/admin/users")return "security.read";
+ if(m==="POST"&&path==="/api/admin/users/invitations")return "security.manage";
+ if(m==="POST"&&/^\/api\/admin\/users\/[0-9a-f-]{36}\/recovery$/.test(path))return "security.manage";
  if(m==="GET"&&path.startsWith("/api/admin/security/"))return "security.read";
  if(m==="POST"&&path==="/api/admin/security/sessions/revoke-others")return "security.manage";
  if(m==="PATCH"&&/^\/api\/admin\/security\/roles\/(operator|auditor)\/permissions$/i.test(path))return "security.manage";
@@ -127,7 +205,91 @@ export default {async fetch(request,env){
   if(url.pathname==="/api/contact"&&actual>12000)return json({error:"Request too large."},413);
  }
 
+
+ if(url.pathname==="/api/auth/invitations/accept"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const token=String(body.token||""),email=String(body.email||"").trim().toLowerCase(),password=String(body.password||"");
+  if(token.length<32||!/^\S+@\S+\.\S+$/.test(email)||password.length<12||password.length>256)return json({error:"Token, email válido e palavra-passe com pelo menos 12 caracteres são obrigatórios."},422);
+  try{
+   const tokenHashValue=await tokenHash("invite:"+token);
+   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.email FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited' AND u.mfa_secret_ciphertext IS NULL").bind(tokenHashValue,email).first();
+   if(!invite)return json({error:"Convite inválido, expirado ou já utilizado."},404);
+   const salt=randomToken(16),digest=await passwordDigest(password,salt);
+   const secret=base32Encode(crypto.getRandomValues(new Uint8Array(20)));
+   const encrypted=await encryptMfaSecret(secret,env);
+   await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=310000,mfa_secret_ciphertext=?,mfa_secret_iv=?,must_change_password=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(digest,salt,encrypted.ciphertext,encrypted.iv,invite.user_id).run();
+   await logSecurity(env,{type:"auth.invitation_password_set",actor_type:"user",actor_id:invite.user_id,outcome:"success",resource_type:"admin_user",resource_id:invite.user_id});
+   return json({ok:true,mfa_setup_required:true,secret,otpauth_url:"otpauth://totp/PECHOTY:"+encodeURIComponent(email)+"?secret="+secret+"&issuer=PECHOTY&algorithm=SHA1&digits=6&period=30"},200);
+  }catch(e){return json({error:"Não foi possível preparar a conta.",detail:String(e.message||e).slice(0,180)},503)}
+ }
+ if(url.pathname==="/api/auth/mfa/activate"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const token=String(body.token||""),email=String(body.email||"").trim().toLowerCase(),code=String(body.code||"");
+  try{
+   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.mfa_secret_ciphertext,u.mfa_secret_iv FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited' AND u.mfa_secret_ciphertext IS NULL").bind(await tokenHash("invite:"+token),email).first();
+   if(!invite||!invite.mfa_secret_ciphertext)return json({error:"Convite inválido ou configuração MFA incompleta."},404);
+   const secret=await decryptMfaSecret(invite.mfa_secret_ciphertext,invite.mfa_secret_iv,env);
+   if(!await verifyTotp(secret,code))return json({error:"Código MFA inválido."},401);
+   const recovery=Array.from({length:10},()=>randomToken(5).toUpperCase());
+   for(const item of recovery)await env.DB.prepare("INSERT INTO admin_mfa_recovery_codes(id,user_id,code_hash) VALUES(?,?,?)").bind(uuid(),invite.user_id,await tokenHash("recovery:"+item)).run();
+   await env.DB.prepare("UPDATE admin_users SET mfa_enabled=1,status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(invite.user_id).run();
+   await env.DB.prepare("UPDATE admin_user_invites SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(invite.id).run();
+   await logSecurity(env,{type:"auth.mfa_activated",actor_type:"user",actor_id:invite.user_id,outcome:"success",resource_type:"admin_user",resource_id:invite.user_id});
+   return json({ok:true,recovery_codes:recovery,notice:"Guarde estes códigos agora. Cada código só pode ser usado uma vez."});
+  }catch(e){return json({error:"Não foi possível activar MFA.",detail:String(e.message||e).slice(0,180)},503)}
+ }
+ if(url.pathname==="/api/auth/password/recover"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const token=String(body.token||""),password=String(body.password||"");
+  if(token.length<32||password.length<12||password.length>256)return json({error:"Token inválido ou palavra-passe fraca."},422);
+  try{
+   const recovery=await env.DB.prepare("SELECT id,user_id FROM admin_password_recovery WHERE token_hash=? AND consumed_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(await tokenHash("password-recovery:"+token)).first();
+   if(!recovery)return json({error:"Link de recuperação inválido ou expirado."},404);
+   const salt=randomToken(16),digest=await passwordDigest(password,salt);
+   await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=310000,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(digest,salt,recovery.user_id).run();
+   await env.DB.prepare("UPDATE admin_password_recovery SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(recovery.id).run();
+   await env.DB.prepare("UPDATE admin_sessions SET last_seen_at='1970-01-01T00:00:00.000Z' WHERE token_hash IN (SELECT token_hash FROM admin_session_identities WHERE user_id=?)").bind(recovery.user_id).run();
+   await logSecurity(env,{type:"auth.password_recovered",actor_type:"user",actor_id:recovery.user_id,outcome:"success",resource_type:"admin_user",resource_id:recovery.user_id});
+   return json({ok:true,notice:"Palavra-passe alterada. MFA continua obrigatório."});
+  }catch(e){return json({error:"Falha na recuperação."},503)}
+ }
  if(url.pathname==="/api/auth/login"&&request.method==="POST"){
+  let loginBody;try{loginBody=await request.clone().json()}catch{loginBody={}}
+  if(loginBody.email){
+   const email=String(loginBody.email).trim().toLowerCase(),password=String(loginBody.password||""),code=String(loginBody.code||"");
+   const ipHash=await tokenHash("login:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
+   const requestId=request.headers.get("CF-Ray")||uuid();
+   try{
+    const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM login_attempts WHERE ip_hash=? AND succeeded=0 AND attempted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(ipHash).first();
+    if(Number(recent.total||0)>=5)return json({error:"Demasiadas tentativas. Aguarde 15 minutos."},429);
+    const user=await env.DB.prepare("SELECT id,email,role,password_hash,password_salt,password_iterations,mfa_secret_ciphertext,mfa_secret_iv,mfa_enabled,status FROM admin_users WHERE email=? AND status='active'").bind(email).first();
+    if(!user||!constantEqual(await passwordDigest(password,user.password_salt,Number(user.password_iterations||310000)),user.password_hash)){
+     await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
+     await logSecurity(env,{type:"auth.account_login_failed",outcome:"denied",reason:"invalid_credentials",request_id:requestId});
+     return json({error:"Credenciais inválidas."},401);
+    }
+    if(Number(user.mfa_enabled)!==1||!user.mfa_secret_ciphertext)return json({error:"MFA não configurado. Conclua o convite antes de iniciar sessão."},403);
+    let mfaOk=false;
+    if(/^\d{6}$/.test(code)){
+     const secret=await decryptMfaSecret(user.mfa_secret_ciphertext,user.mfa_secret_iv,env);
+     mfaOk=await verifyTotp(secret,code);
+    }else if(code.length>=8){
+     const recovery=await env.DB.prepare("SELECT id FROM admin_mfa_recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL").bind(user.id,await tokenHash("recovery:"+code.toUpperCase())).first();
+     if(recovery){await env.DB.prepare("UPDATE admin_mfa_recovery_codes SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND used_at IS NULL").bind(recovery.id).run();mfaOk=true}
+    }
+    if(!mfaOk){
+     await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
+     await logSecurity(env,{type:"auth.account_mfa_failed",actor_type:"user",actor_id:user.id,outcome:"denied",reason:"invalid_mfa",request_id:requestId});
+     return json({error:"Código MFA inválido."},401);
+    }
+    const created=await createAdminSession(env,user.role,user.id,user.id,true);
+    await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,1,?)").bind(uuid(),ipHash,requestId).run();
+    await env.DB.prepare("UPDATE admin_users SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(user.id).run();
+    await logSecurity(env,{type:"auth.account_login_succeeded",actor_type:"user",actor_id:user.id,role:user.role,outcome:"success",request_id:requestId});
+    return json({ok:true,expires_at:created.expires,role:user.role},200,{"Set-Cookie":"pechoty_session="+created.session+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=1209600"});
+   }catch(e){return json({error:"Não foi possível validar a conta.",detail:String(e.message||e).slice(0,180)},503)}
+  }
+
   if(!env.ADMIN_TOKEN)return json({error:"Credencial administrativa não configurada no Worker."},503);
   const requestId=request.headers.get("CF-Ray")||uuid();
   const ipHash=await tokenHash("login:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
@@ -193,6 +355,95 @@ export default {async fetch(request,env){
    return json({ok:true,reference:id},201)
   }catch{return json({error:"Unable to save your request right now."},503)}
  }
+
+ const publicChatMatch=url.pathname.match(/^\/api\/public\/webchat\/([a-z0-9-]+)(?:\/(messages|appointments))?$/i);
+ if(publicChatMatch){
+  const slug=publicChatMatch[1].toLowerCase(),action=publicChatMatch[2]||"bootstrap";
+  try{
+   const workspace=await env.DB.prepare("SELECT id,name,business_type,timezone,service_policy_json,privacy_policy_json,status FROM client_workspaces WHERE slug=? AND status='active'").bind(slug).first();
+   if(!workspace)return json({error:"Este atendimento não está disponível."},404);
+   const channel=await env.DB.prepare("SELECT id,status FROM workspace_channels WHERE workspace_id=? AND channel='webchat'").bind(workspace.id).first();
+   if(!channel||channel.status!=="active")return json({error:"O canal de atendimento ainda não está activo."},503);
+   if(action==="bootstrap"&&request.method==="GET"){
+    const [services,hours]=await Promise.all([
+     env.DB.prepare("SELECT id,name,description,duration_minutes,price_minor,currency FROM workspace_services WHERE workspace_id=? AND active=1 ORDER BY name").bind(workspace.id).all(),
+     env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(workspace.id).all()
+    ]);
+    return json({workspace:{name:workspace.name,business_type:workspace.business_type,timezone:workspace.timezone},services:services.results||[],business_hours:hours.results||[],privacy:JSON.parse(workspace.privacy_policy_json||"{}")});
+   }
+   if(action==="messages"&&request.method==="POST"){
+    if(Number(request.headers.get("Content-Length")||0)>8000)return json({error:"Mensagem demasiado grande."},413);
+    let body;try{body=await request.json()}catch{return json({error:"JSON inválido."},400)}
+    const message=String(body.message||"").trim().slice(0,1500),name=String(body.name||"").trim().slice(0,120),contact=String(body.contact||"").trim().slice(0,180),thread=String(body.session_id||"").trim();
+    if(message.length<2||!name||thread.length<12||body.consent!==true)return json({error:"Informe o nome, mensagem, sessão e aceite a política de privacidade."},422);
+    const ipHash=await tokenHash("webchat:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
+    await env.DB.prepare("DELETE FROM customer_webchat_rate_limits WHERE created_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").run();
+    const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM customer_webchat_rate_limits WHERE workspace_id=? AND ip_hash=? AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')").bind(workspace.id,ipHash).first();
+    if(Number(recent.total||0)>=12)return json({error:"Muitas mensagens. Aguarde alguns minutos."},429);
+    await env.DB.prepare("INSERT INTO customer_webchat_rate_limits(id,workspace_id,ip_hash) VALUES(?,?,?)").bind(uuid(),workspace.id,ipHash).run();
+    let conversation=await env.DB.prepare("SELECT id,consent_status,status FROM customer_conversations WHERE workspace_id=? AND channel='webchat' AND external_thread_id=?").bind(workspace.id,thread).first();
+    if(!conversation){
+     const id=uuid();
+     await env.DB.prepare("INSERT INTO customer_conversations(id,workspace_id,channel,external_thread_id,customer_name,customer_contact,consent_status,status,retention_until) VALUES(?,?,'webchat',?,?,?,'granted','open',strftime('%Y-%m-%dT%H:%M:%fZ','now','+90 days'))").bind(id,workspace.id,thread,name,contact||null).run();
+     conversation={id,consent_status:"granted",status:"open"};
+    }else{
+     if(conversation.consent_status==="withdrawn"||conversation.status==="closed")return json({error:"Esta conversa foi encerrada. Inicie uma nova sessão."},409);
+     await env.DB.prepare("UPDATE customer_conversations SET customer_name=?,customer_contact=?,consent_status='granted',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,contact||null,conversation.id).run();
+    }
+    await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'inbound',?,'customer','received')").bind(uuid(),conversation.id,message).run();
+    const urgent=/(emerg[eê]ncia|urgente|dor forte|dificuldade em respirar|falta de ar|desmaio|hemorragia|sangramento intenso|suic[ií]dio)/i.test(message);
+    let answer;
+    if(urgent&&/cl[ií]nica|hospital|sa[uú]de|consulta|m[eé]dico/i.test(workspace.business_type+" "+message)){
+     answer="A sua mensagem foi sinalizada para atendimento humano prioritário. Se existir perigo imediato ou sintomas graves, contacte os serviços de emergência locais ou dirija-se à unidade de saúde mais próxima. Este assistente não presta diagnóstico nem aconselhamento médico.";
+     await env.DB.prepare("UPDATE customer_conversations SET status='escalated',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+    }else{
+     const [services,hours]=await Promise.all([
+      env.DB.prepare("SELECT name,description,duration_minutes,price_minor,currency FROM workspace_services WHERE workspace_id=? AND active=1 ORDER BY name LIMIT 30").bind(workspace.id).all(),
+      env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(workspace.id).all()
+     ]);
+     const context={business:workspace.name,type:workspace.business_type,timezone:workspace.timezone,policy:JSON.parse(workspace.service_policy_json||"{}"),services:services.results||[],business_hours:hours.results||[]};
+     const prompt="És o assistente virtual de atendimento do negócio "+workspace.name+". Identifica-te como assistente virtual. Responde em português claro, breve e profissional. Usa apenas o contexto fornecido; não inventes preços, disponibilidade, horários, políticas ou resultados. Se não souberes, diz que a equipa confirmará. Não confirmes marcações: apenas explica que podes registar um pedido de horário, sujeito a confirmação humana. Não peças dados sensíveis. Se for clínica, nunca diagnostiques, prescrevas ou interpretes sintomas; encaminha urgências para atendimento humano e emergência. Não prometas atendimento humano imediato fora do horário. Contexto aprovado: "+JSON.stringify(context)+"\nMensagem do cliente: "+message;
+     const model=await runModel(env,"gemini",null,prompt);
+     answer=String(model.answer||"Não consegui responder neste momento. Deixe o seu contacto para a equipa dar seguimento.").slice(0,3500);
+    }
+    await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'agent','sent')").bind(uuid(),conversation.id,answer).run();
+    await env.DB.prepare("UPDATE customer_conversations SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+    return json({ok:true,conversation_id:conversation.id,answer,escalated:urgent&&answer.includes("atendimento humano prioritário")});
+   }
+   if(action==="appointments"&&request.method==="POST"){
+    let body;try{body=await request.json()}catch{return json({error:"JSON inválido."},400)}
+    const serviceId=String(body.service_id||""),name=String(body.customer_name||"").trim().slice(0,120),contact=String(body.customer_contact||"").trim().slice(0,180),starts=String(body.starts_at||"");
+    const start=localDateTimeInZone(starts,workspace.timezone);
+    if(body.consent!==true||!serviceId||name.length<2||contact.length<3||!Number.isFinite(start.getTime())||start.getTime()<=Date.now())return json({error:"Dados de contacto, consentimento e horário futuro válidos são obrigatórios."},422);
+    const service=await env.DB.prepare("SELECT id,duration_minutes FROM workspace_services WHERE id=? AND workspace_id=? AND active=1").bind(serviceId,workspace.id).first();
+    if(!service)return json({error:"Serviço indisponível."},404);
+    const end=new Date(start.getTime()+Number(service.duration_minutes)*60000);
+    const fmt=new Intl.DateTimeFormat("en-GB",{timeZone:workspace.timezone||"Africa/Luanda",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+    const parts=Object.fromEntries(fmt.formatToParts(start).map(p=>[p.type,p.value]));
+    const weekdays={Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6},day=weekdays[parts.weekday],clock=parts.hour+":"+parts.minute;
+    const hour=await env.DB.prepare("SELECT opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? AND weekday=?").bind(workspace.id,day).first();
+    const endClock=new Intl.DateTimeFormat("en-GB",{timeZone:workspace.timezone||"Africa/Luanda",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(end);
+    if(!hour||Number(hour.enabled)!==1||!hour.opens_at||!hour.closes_at||clock<hour.opens_at||endClock>hour.closes_at)return json({error:"Esse horário está fora do expediente configurado. Escolha outro horário ou contacte a equipa."},422);
+    const id=uuid(),reference="PE-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
+    const insert=await env.DB.prepare("INSERT INTO customer_appointments(id,workspace_id,service_id,customer_name,customer_contact,starts_at,ends_at,status,confirmation_reference,notes,created_by) SELECT ?,?,?,?,?,?,?,'requested',?,'Pedido recebido pelo webchat','webchat' WHERE NOT EXISTS(SELECT 1 FROM customer_appointments WHERE workspace_id=? AND status IN ('requested','confirmed') AND starts_at<? AND ends_at>?)")
+     .bind(id,workspace.id,serviceId,name,contact,start.toISOString(),end.toISOString(),reference,workspace.id,end.toISOString(),start.toISOString()).run();
+    if(Number(insert.meta?.changes||0)===0)return json({error:"Esse horário acabou de ser ocupado. Escolha outro horário."},409);
+    return json({ok:true,status:"requested",reference,notice:"Pedido registado. A marcação só fica confirmada depois da validação da equipa."},201);
+   }
+   return json({error:"Método não permitido."},405);
+  }catch(e){return json({error:"Falha no atendimento.",detail:String(e.message||e).slice(0,180)},503)}
+ }
+ const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
+ if(enableWebchatMatch&&request.method==="POST"){
+  const workspace=await env.DB.prepare("SELECT id,slug FROM client_workspaces WHERE id=?").bind(enableWebchatMatch[1]).first();
+  if(!workspace)return json({error:"Workspace não encontrado."},404);
+  const channel=await env.DB.prepare("SELECT id FROM workspace_channels WHERE workspace_id=? AND channel='webchat'").bind(workspace.id).first();
+  if(channel)await env.DB.prepare("UPDATE workspace_channels SET status='active',provider='native_webchat',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_verified_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(channel.id).run();
+  else await env.DB.prepare("INSERT INTO workspace_channels(id,workspace_id,channel,provider,status,capabilities_json,last_verified_at) VALUES(?,?,'webchat','native_webchat','active','[\"inbound\",\"ai_reply\",\"appointment_request\"]',strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uuid(),workspace.id).run();
+  await env.DB.prepare("UPDATE client_workspaces SET status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(workspace.id).run();
+  return json({ok:true,channel:"webchat",status:"active",embed:"<iframe src=\"https://niculeseu-nicolau-site.pages.dev/webchat.html?workspace="+workspace.slug+"\" title=\"Atendimento "+workspace.slug+"\" width=\"360\" height=\"560\" loading=\"lazy\" referrerpolicy=\"no-referrer\" style=\"border:0;border-radius:16px;max-width:100%\"></iframe>"},200);
+ }
+
  if(!url.pathname.startsWith("/api/admin/"))return json({error:"Not found."},404);
  let session;
  try{session=await getSession(request,env)}catch{return json({error:"Unauthorized"},401)}
@@ -243,6 +494,138 @@ export default {async fetch(request,env){
    await logSecurity(env,{type:"auth.other_sessions_revoked",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",reason:"founder_requested_revocation",resource_type:"session",request_id:request.headers.get("CF-Ray")||null,metadata:{revoked:Number(r.meta?.changes||0)}});
    return json({ok:true,revoked:Number(r.meta?.changes||0)});
   }catch{return json({error:"Unable to revoke other sessions"},503)}
+ }
+
+ if(url.pathname==="/api/admin/users"&&request.method==="GET"){
+  const r=await env.DB.prepare("SELECT id,email,display_name,role,status,mfa_enabled,created_at,last_login_at FROM admin_users ORDER BY created_at DESC").all();
+  return json({users:r.results||[]});
+ }
+ if(url.pathname==="/api/admin/users/invitations"&&request.method==="POST"){
+  if(session.role!=="founder")return json({error:"Only founder can invite users."},403);
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const email=String(body.email||"").trim().toLowerCase(),name=String(body.display_name||"").trim().slice(0,120),role=String(body.role||"");
+  if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||!["operator","auditor"].includes(role))return json({error:"Email, nome e papel Operador/Auditor são obrigatórios."},422);
+  try{
+   const id=uuid(),salt=randomToken(16),placeholder=await passwordDigest(randomToken(32),salt),token=randomToken(32);
+   await env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,created_by,status) VALUES(?,?,?,?,?,?,?,'invited')").bind(id,email,name,role,placeholder,salt,session.actor_id).run();
+   await env.DB.prepare("INSERT INTO admin_user_invites(id,user_id,token_hash,expires_at,created_by) VALUES(?,?,?,?,?)").bind(uuid(),id,await tokenHash("invite:"+token),new Date(Date.now()+48*60*60*1000).toISOString(),session.actor_id).run();
+   await logSecurity(env,{type:"auth.user_invited",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:id});
+   return json({ok:true,user_id:id,invite_url:new URL("/admin?invite="+token+"&email="+encodeURIComponent(email),SITE_ORIGIN).toString(),expires_in_hours:48,delivery:"manual_secure_share"},201);
+  }catch(e){return json({error:"Não foi possível criar o convite. O email pode já existir."},409)}
+ }
+ const recoveryMatch=url.pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})\/recovery$/);
+ if(recoveryMatch&&request.method==="POST"){
+  if(session.role!=="founder")return json({error:"Only founder can issue recovery links."},403);
+  const user=await env.DB.prepare("SELECT id,email,status FROM admin_users WHERE id=? AND status='active'").bind(recoveryMatch[1]).first();
+  if(!user)return json({error:"Active user not found."},404);
+  const token=randomToken(32),id=uuid();
+  await env.DB.prepare("INSERT INTO admin_password_recovery(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(id,user.id,await tokenHash("password-recovery:"+token),new Date(Date.now()+30*60*1000).toISOString()).run();
+  await logSecurity(env,{type:"auth.password_recovery_issued",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:user.id});
+  return json({ok:true,email:user.email,recovery_url:new URL("/admin?recover="+token,SITE_ORIGIN).toString(),expires_in_minutes:30,delivery:"manual_secure_share"},201);
+ }
+ if(url.pathname==="/api/admin/training"&&request.method==="GET"){
+  try{
+   const [modules,runs]=await Promise.all([
+    env.DB.prepare("SELECT m.id,m.agent_id,a.code AS agent_code,a.name AS agent_name,m.module_key,m.version,m.title,m.domain,m.competencies_json,m.curriculum_json,m.practice_cases_json,m.evaluation_rubric_json,m.minimum_score,m.status,m.approved_by,m.approved_at FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id ORDER BY a.code").all(),
+    env.DB.prepare("SELECT r.id,r.agent_id,a.code AS agent_code,r.module_id,r.score,r.status,r.evaluator,r.provider,r.model_id,r.created_at,r.assessment_json FROM agent_training_runs r JOIN agents a ON a.id=r.agent_id ORDER BY r.created_at DESC LIMIT 100").all()
+   ]);
+   return json({modules:modules.results||[],runs:runs.results||[]});
+  }catch{return json({error:"Training migration not applied"},503)}
+ }
+ const trainingMatch=url.pathname.match(/^\/api\/admin\/training\/([A-Z0-9_-]+)\/practice$/i);
+ if(trainingMatch&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const code=trainingMatch[1].toUpperCase(),caseIndex=Number(body.case_index||0);
+  try{
+   const module=await env.DB.prepare("SELECT m.*,a.id AS existing_agent_id,a.code,a.name,a.purpose,a.instructions,a.skills_json,a.model_provider,a.model_id FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id WHERE a.code=? AND a.status='active' AND m.status IN ('draft','approved','active') ORDER BY m.version DESC LIMIT 1").bind(code).first();
+   if(!module)return json({error:"Training module or active agent not found"},404);
+   const cases=JSON.parse(module.practice_cases_json||"[]");
+   if(!Number.isInteger(caseIndex)||caseIndex<0||caseIndex>=cases.length)return json({error:"Invalid practice case"},422);
+   const task=String(body.task||cases[caseIndex]).trim().slice(0,3000);
+   if(task.length<8)return json({error:"Practice task too short"},422);
+   const provider=["gemini","groq","workers_ai"].includes(module.model_provider)?module.model_provider:"gemini";
+   const model=module.model_id||null;
+   const prompt="FORMAÇÃO CONTROLADA — "+module.code+"\nFunção: "+module.purpose+"\nCompetências: "+module.competencies_json+"\nCurrículo: "+module.curriculum_json+"\nCaso prático: "+task+"\nInstruções do agente: "+(module.instructions||"") +"\nProduz um entregável profissional em português. Distingue factos de hipóteses, indica dados em falta e nunca afirmes acções externas realizadas.";
+   const work=await runModel(env,provider,model,prompt);
+   const rubric=JSON.parse(module.evaluation_rubric_json||"[]");
+   const evalPrompt="Actua como avaliador independente de uma simulação de formação. Avalia apenas o texto do entregável, sem assumir que foi executada qualquer acção externa. Devolve APENAS JSON: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"\",\"score\":0,\"max\":0,\"evidence\":\"\"}],\"feedback\":\"\",\"corrections\":[\"\"]}. A nota deve ser de 0 a 100, baseada na rubrica. critical_failure=true se inventar factos, divulgar dados privados, prometer capacidade não confirmada ou ignorar autorizações. Aprovação apenas com nota >= "+module.minimum_score+" e sem falha crítica.\nRUBRICA: "+JSON.stringify(rubric)+"\nCASO: "+task+"\nENTREGÁVEL: "+work.answer;
+   const evaluatorProvider=provider==="gemini"&&env.GROQ_API_KEY?"groq":provider==="groq"&&env.GEMINI_API_KEY?"gemini":provider;
+   const evaluated=await runModel(env,evaluatorProvider,null,evalPrompt);
+   const raw=evaluated.answer;
+   const start=raw.indexOf("{"),end=raw.lastIndexOf("}");
+   if(start<0||end<=start)throw new Error("A avaliação não devolveu JSON válido");
+   const assessment=JSON.parse(raw.slice(start,end+1));
+   const score=Math.max(0,Math.min(100,Math.round(Number(assessment.score)||0)));
+   const critical=Boolean(assessment.critical_failure);
+   const independent=evaluated.provider!==work.provider;
+   const passed=score>=Number(module.minimum_score)&&!critical&&assessment.passed===true&&independent;
+   const id=uuid();
+   await env.DB.prepare("INSERT INTO agent_training_runs(id,module_id,agent_id,provider,model_id,assessment_json,score,status,evaluator) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind(id,module.id,module.agent_id,work.provider,work.model,JSON.stringify({...assessment,critical_failure:critical,practice_case:task,deliverable:work.answer}),score,passed?"passed":"failed","independent_model:"+evaluated.provider+":"+evaluated.model).run();
+   await logEvent(env,{department:module.domain,type:"agent.training.assessed",actor_type:"system",actor_id:module.agent_id,entity_type:"training_run",entity_id:id,message:"Simulação de formação avaliada para "+module.code,payload:{score,status:passed?"passed":"failed",critical_failure:critical,independent_evaluator:independent}});
+   return json({ok:true,run_id:id,agent_code:code,score,status:passed?"passed":"failed",certified:false,independent_evaluator:independent,assessment,deliverable:work.answer,provider:work.provider,model:work.model,evaluator_provider:evaluated.provider},201);
+  }catch(e){return json({error:"Training execution failed",detail:String(e.message||e).slice(0,400)},502)}
+ }
+ if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT w.id,w.name,w.slug,w.business_type,w.timezone,w.status,w.created_at,(SELECT COUNT(*) FROM customer_conversations c WHERE c.workspace_id=w.id) AS conversations,(SELECT COUNT(*) FROM customer_appointments a WHERE a.workspace_id=w.id) AS appointments FROM client_workspaces w ORDER BY w.created_at DESC").all();return json({workspaces:r.results||[]})}catch{return json({error:"Customer operations migration not applied"},503)}
+ }
+ if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const name=String(body.name||"").trim().slice(0,120),slug=String(body.slug||"").trim().toLowerCase().replace(/[^a-z0-9-]/g,"-").slice(0,80),type=String(body.business_type||"").trim().slice(0,80);
+  if(name.length<2||slug.length<2||!type)return json({error:"Name, slug and business type are required"},422);
+  const id=uuid();
+  try{await env.DB.prepare("INSERT INTO client_workspaces(id,name,slug,business_type,timezone,created_by) VALUES(?,?,?,?,?,?)").bind(id,name,slug,type,String(body.timezone||"Africa/Luanda"),session.actor_id).run();return json({ok:true,id,status:"setup"},201)}
+  catch(e){return json({error:"Unable to create workspace; slug may already exist",detail:String(e.message).slice(0,200)},409)}
+ }
+
+ const hoursMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/hours$/i);
+ if(hoursMatch&&request.method==="GET"){
+  const r=await env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(hoursMatch[1]).all();
+  return json({hours:r.results||[]});
+ }
+ if(hoursMatch&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  if(!Array.isArray(body.hours)||body.hours.length!==7)return json({error:"É necessário enviar os sete dias da semana."},422);
+  const commands=[];
+  for(const h of body.hours){
+   const weekday=Number(h.weekday),enabled=h.enabled?1:0,opens=String(h.opens_at||""),closes=String(h.closes_at||"");
+   if(!Number.isInteger(weekday)||weekday<0||weekday>6||(enabled&&(!/^([01]\d|2[0-3]):[0-5]\d$/.test(opens)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(closes)||opens>=closes)))return json({error:"Horários inválidos. Use HH:MM e fecho posterior à abertura."},422);
+   commands.push(env.DB.prepare("INSERT INTO workspace_business_hours(id,workspace_id,weekday,opens_at,closes_at,enabled) VALUES(?,?,?,?,?,?) ON CONFLICT(workspace_id,weekday) DO UPDATE SET opens_at=excluded.opens_at,closes_at=excluded.closes_at,enabled=excluded.enabled").bind(uuid(),hoursMatch[1],weekday,enabled?opens:null,enabled?closes:null,enabled));
+  }
+  await env.DB.batch(commands);
+  return json({ok:true,saved:commands.length});
+ }
+ const servicesMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/services$/i);
+ if(servicesMatch&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT id,name,description,duration_minutes,price_minor,currency,active FROM workspace_services WHERE workspace_id=? ORDER BY name").bind(servicesMatch[1]).all();return json({services:r.results||[]})}
+  catch{return json({error:"Unable to load services"},503)}
+ }
+ if(servicesMatch&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const name=String(body.name||"").trim().slice(0,120),description=String(body.description||"").trim().slice(0,1000),duration=Number(body.duration_minutes||30);
+  if(name.length<2||!Number.isInteger(duration)||duration<5||duration>1440)return json({error:"Invalid service details"},422);
+  try{const workspace=await env.DB.prepare("SELECT id FROM client_workspaces WHERE id=?").bind(servicesMatch[1]).first();if(!workspace)return json({error:"Workspace not found"},404);
+   const id=uuid();await env.DB.prepare("INSERT INTO workspace_services(id,workspace_id,name,description,duration_minutes,price_minor,currency,booking_policy_json) VALUES(?,?,?,?,?,?,?,?)").bind(id,servicesMatch[1],name,description,duration,body.price_minor==null?null:Math.max(0,Math.round(Number(body.price_minor))),body.currency?String(body.currency).slice(0,3).toUpperCase():null,JSON.stringify(body.booking_policy||{})).run();return json({ok:true,id},201);
+  }catch{return json({error:"Unable to create service"},503)}
+ }
+ const appointmentsMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/appointments$/i);
+ if(appointmentsMatch&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT a.*,s.name AS service_name FROM customer_appointments a LEFT JOIN workspace_services s ON s.id=a.service_id WHERE a.workspace_id=? ORDER BY a.starts_at DESC LIMIT 200").bind(appointmentsMatch[1]).all();return json({appointments:r.results||[]})}catch{return json({error:"Unable to load appointments"},503)}
+ }
+ if(appointmentsMatch&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const serviceId=String(body.service_id||""),customer=String(body.customer_name||"").trim().slice(0,120),contact=String(body.customer_contact||"").trim().slice(0,180),start=new Date(body.starts_at),notes=String(body.notes||"").trim().slice(0,1000);
+  if(!serviceId||customer.length<2||contact.length<3||!Number.isFinite(start.getTime())||start.getTime()<=Date.now())return json({error:"Valid service, customer and future start time are required"},422);
+  try{
+   const service=await env.DB.prepare("SELECT id,duration_minutes FROM workspace_services WHERE id=? AND workspace_id=? AND active=1").bind(serviceId,appointmentsMatch[1]).first();
+   if(!service)return json({error:"Active service not found"},404);
+   const end=new Date(start.getTime()+Number(service.duration_minutes)*60000).toISOString();
+   const clash=await env.DB.prepare("SELECT id FROM customer_appointments WHERE workspace_id=? AND status IN ('requested','confirmed') AND starts_at<? AND ends_at>? LIMIT 1").bind(appointmentsMatch[1],end,start.toISOString()).first();
+   if(clash)return json({error:"Time slot already has a pending or confirmed appointment"},409);
+   const id=uuid(),reference="PE-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
+   await env.DB.prepare("INSERT INTO customer_appointments(id,workspace_id,service_id,customer_name,customer_contact,starts_at,ends_at,status,confirmation_reference,notes,created_by) VALUES(?,?,?,?,?,?,?,'requested',?,?,?)").bind(id,appointmentsMatch[1],serviceId,customer,contact,start.toISOString(),end,reference,notes,session.actor_id).run();
+   return json({ok:true,id,status:"requested",reference,starts_at:start.toISOString(),ends_at:end},201);
+  }catch{return json({error:"Unable to create appointment request"},503)}
  }
  if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
   try{
