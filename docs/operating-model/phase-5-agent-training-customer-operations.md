@@ -1,7 +1,6 @@
 # Fase 5 — Formação, ferramentas e execução comercial
 
-**Estado em 12-12-2026:** migrações 0006/0007, 12 currículos, catálogo de ferramentas, API de treino e painel administrativo estão na branch de revisão. As migrações foram aplicadas numa D1 isolada de restauração; 12 módulos e 6 ferramentas foram confirmados. O build Cloudflare Preview terminou com sucesso. A Fase 5 NÃO está concluída nem activada em produção: faltam identidade individual/MFA, testes HTTP autenticados, execução real das simulações, integração de canais externos e validação de disponibilidade/agendamento.  
-**Base:** fases 1–4B integradas.  
+**Estado em 12-12-2026:** implementação avançada na branch de revisão. Migrações 0006–0009 aplicadas e reexecutadas na D1 isolada; 12 currículos, 6 ferramentas desactivadas e a tabela de protecção do webchat confirmados. Worker inclui contas individuais com convite, palavra-passe, TOTP, códigos de recuperação e recuperação emitida pelo fundador; inclui API de treino, workspaces, horários, pedidos de marcação e webchat público. Painel inclui formação, gestão de negócios, horários e activação do webchat. Build Preview mais recente ainda aguarda conclusão. Não aplicado nem publicado em produção. WhatsApp não está integrado; webchat é o primeiro canal implementado.\n**Base:** fases 1–4B integradas.  
 **Regra:** evoluir o Worker, D1 e painel existentes. Não criar segundo CRM, Worker, executor ou agentes duplicados.
 
 ## 1. Método de formação
@@ -205,7 +204,7 @@ Nenhum segredo de fornecedor vai para D1. credential_reference é apenas referê
 
 ### Validado
 - Build de pré-visualização do Worker concluído com sucesso no Cloudflare.
-- Migrações 0006 e 0007 aplicadas na base D1 isolada de restauração, sem tocar na D1 de produção.
+- A D1 de produção permanece sem as migrações 0006–0009.
 - Verificados 12 módulos de formação ligados aos 12 agentes existentes.
 - Currículo SALES detalhado e verificado: 4 segmentos ICP, 12 perguntas de descoberta, 6 casos práticos, 8 critérios de avaliação e nota mínima de 85/100.
 - Verificadas 6 entradas no catálogo de ferramentas; todas permanecem desactivadas.
