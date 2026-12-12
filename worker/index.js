@@ -190,8 +190,16 @@ async function runModel(env,provider,model,prompt){
 export default {async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
  if(url.pathname==="/health"&&request.method==="GET"){
-  try{await env.DB.prepare("SELECT 1 AS ok").first();return json({status:"ok"})}
-  catch{return json({status:"unavailable"},503)}
+  try{
+   await env.DB.prepare("SELECT 1 AS ok").first();
+   const required=["0006_identity_training_customer_operations","0007_agent_curricula_and_tool_catalog","0008_sales_complete_playbook","0009_webchat_runtime_guardrails"];
+   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN (?,?,?,?)").bind(...required).all();
+   const present=new Set((applied.results||[]).map(row=>row.migration_id));
+   const missing=required.filter(id=>!present.has(id));
+   const evaluatorReady=Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY);
+   if(missing.length)return json({status:"degraded",checks:{database:"ok",phase5_migrations:"pending",independent_training_evaluator:evaluatorReady?"ready":"not_configured"},missing_migrations:missing},503);
+   return json({status:"ok",checks:{database:"ok",phase5_migrations:"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured"}});
+  }catch{return json({status:"unavailable"},503)}
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...securityHeaders,...cors}});
