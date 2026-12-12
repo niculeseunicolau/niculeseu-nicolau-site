@@ -409,7 +409,7 @@ export default {async fetch(request,env){
    await env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,created_by,status) VALUES(?,?,?,?,?,?,?,'invited')").bind(id,email,name,role,placeholder,salt,session.actor_id).run();
    await env.DB.prepare("INSERT INTO admin_user_invites(id,user_id,token_hash,expires_at,created_by) VALUES(?,?,?,?,?)").bind(uuid(),id,await tokenHash("invite:"+token),new Date(Date.now()+48*60*60*1000).toISOString(),session.actor_id).run();
    await logSecurity(env,{type:"auth.user_invited",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:id});
-   return json({ok:true,user_id:id,invite_url:new URL("/admin/invite?token="+token+"&email="+encodeURIComponent(email),url.origin).toString(),expires_in_hours:48,delivery:"manual_secure_share"},201);
+   return json({ok:true,user_id:id,invite_url:new URL("/admin?invite="+token+"&email="+encodeURIComponent(email),url.origin).toString(),expires_in_hours:48,delivery:"manual_secure_share"},201);
   }catch(e){return json({error:"Não foi possível criar o convite. O email pode já existir."},409)}
  }
  const recoveryMatch=url.pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})\/recovery$/);
@@ -420,7 +420,7 @@ export default {async fetch(request,env){
   const token=randomToken(32),id=uuid();
   await env.DB.prepare("INSERT INTO admin_password_recovery(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(id,user.id,await tokenHash("password-recovery:"+token),new Date(Date.now()+30*60*1000).toISOString()).run();
   await logSecurity(env,{type:"auth.password_recovery_issued",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:user.id});
-  return json({ok:true,email:user.email,recovery_url:new URL("/admin/recover?token="+token,url.origin).toString(),expires_in_minutes:30,delivery:"manual_secure_share"},201);
+  return json({ok:true,email:user.email,recovery_url:new URL("/admin?recover="+token,url.origin).toString(),expires_in_minutes:30,delivery:"manual_secure_share"},201);
  }
  if(url.pathname==="/api/admin/training"&&request.method==="GET"){
   try{
