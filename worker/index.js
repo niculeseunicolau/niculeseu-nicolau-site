@@ -43,7 +43,7 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
  if(m==="GET"&&path.startsWith("/api/admin/security/"))return "security.read";
  if(m==="POST"&&path==="/api/admin/security/sessions/revoke-others")return "security.manage";
- if(m==="PATCH"&&/^\\/api\\/admin\\/security\\/roles\\/(operator|auditor)\\/permissions$/i.test(path))return "security.manage";
+ if(m==="PATCH"&&/^\/api\/admin\/security\/roles\/(operator|auditor)\\/permissions$/i.test(path))return "security.manage";
  return null;
 }
 async function logSecurity(env,event){
@@ -212,7 +212,7 @@ export default {async fetch(request,env){
   try{const r=await env.DB.prepare("SELECT a.id,a.code,a.name,COUNT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN 1 END) AS active_grants,GROUP_CONCAT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN p.tool_key END) AS tools FROM agents a LEFT JOIN agent_tool_permissions p ON p.agent_id=a.id GROUP BY a.id,a.code,a.name ORDER BY a.code").all();return json({agents:r.results||[],default_policy:"deny",tool_execution_available:false})}
   catch{return json({error:"Agent permissions unavailable"},503)}
  }
- const rolePermissionMatch=url.pathname.match(/^\\/api\\/admin\\/security\\/roles\\/(operator|auditor)\\/permissions$/i);
+ const rolePermissionMatch=url.pathname.match(/^\/api\/admin\/security\/roles\/(operator|auditor)\\/permissions$/i);
  if(rolePermissionMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const role=rolePermissionMatch[1].toLowerCase(),permission=String(body.permission_key||"").trim(),enabled=body.enabled===true?1:body.enabled===false?0:null;
