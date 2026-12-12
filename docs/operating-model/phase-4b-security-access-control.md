@@ -54,7 +54,7 @@ O proxy Pages actual define a origem apenas quando o pedido chega sem cabeçalho
 ## 6. Aprovações com integridade
 
 A tabela `approval_integrity` associa cada aprovação a:
-- hash SHA-256 do JSON exacto guardado;
+- hash SHA-256 do tipo de acção, título e JSON exacto guardado;
 - validade de 24 horas;
 - referência à sessão que decidiu;
 - campo de consumo reservado para o futuro executor.
