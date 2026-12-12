@@ -25,6 +25,7 @@ function permissionFor(method,path){
  if(m==="POST"&&/^\/api\/admin\/training\/[A-Z0-9_-]+\/practice$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/customer-workspaces")return "leads.read";
  if(m==="POST"&&path==="/api/admin/customer-workspaces")return "leads.update";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.read";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.update";
  if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.read";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.update";
