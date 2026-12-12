@@ -41,7 +41,8 @@ A activação de ferramentas requer a Fase 5: catálogo de ferramentas, contrato
 
 - Máximo de cinco tentativas falhadas por IP em 15 minutos.
 - A tabela guarda apenas o hash do IP observado por Cloudflare, nunca o endereço em claro.
-- Registos antigos de tentativas são limpos durante o fluxo de login.
+- Registos antigos de tentativas são limpos durante o fluxo de login; eventos de segurança têm retenção operacional de 180 dias.
+- O formulário público limita a cinco pedidos por IP e três por email em 10 minutos, guardando apenas hashes de IP/email durante até 24 horas.
 - Pedidos de escrita exigem origem exacta do site e JSON.
 - Corpo máximo global de 64 KiB; formulário público mantém o limite mais restrito de 12 KiB.
 - Cookie continua `HttpOnly`, `Secure` e `SameSite=Lax`.
