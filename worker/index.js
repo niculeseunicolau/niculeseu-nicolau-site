@@ -212,7 +212,7 @@ export default {async fetch(request,env){
   if(token.length<32||!/^\S+@\S+\.\S+$/.test(email)||password.length<12||password.length>256)return json({error:"Token, email válido e palavra-passe com pelo menos 12 caracteres são obrigatórios."},422);
   try{
    const tokenHashValue=await tokenHash("invite:"+token);
-   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.email FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited'").bind(tokenHashValue,email).first();
+   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.email FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') undefined").bind(tokenHashValue,email).first();
    if(!invite)return json({error:"Convite inválido, expirado ou já utilizado."},404);
    const salt=randomToken(16),digest=await passwordDigest(password,salt);
    const secret=base32Encode(crypto.getRandomValues(new Uint8Array(20)));
@@ -226,7 +226,7 @@ export default {async fetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const token=String(body.token||""),email=String(body.email||"").trim().toLowerCase(),code=String(body.code||"");
   try{
-   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.mfa_secret_ciphertext,u.mfa_secret_iv FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited'").bind(await tokenHash("invite:"+token),email).first();
+   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.mfa_secret_ciphertext,u.mfa_secret_iv FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited' AND u.mfa_secret_ciphertext IS NULL").bind(await tokenHash("invite:"+token),email).first();
    if(!invite||!invite.mfa_secret_ciphertext)return json({error:"Convite inválido ou configuração MFA incompleta."},404);
    const secret=await decryptMfaSecret(invite.mfa_secret_ciphertext,invite.mfa_secret_iv,env);
    if(!await verifyTotp(secret,code))return json({error:"Código MFA inválido."},401);
@@ -397,12 +397,11 @@ export default {async fetch(request,env){
      answer="A sua mensagem foi sinalizada para atendimento humano prioritário. Se existir perigo imediato ou sintomas graves, contacte os serviços de emergência locais ou dirija-se à unidade de saúde mais próxima. Este assistente não presta diagnóstico nem aconselhamento médico.";
      await env.DB.prepare("UPDATE customer_conversations SET status='escalated',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
     }else{
-     const [services,knowledge,hours]=await Promise.all([
+     const [services,hours]=await Promise.all([
       env.DB.prepare("SELECT name,description,duration_minutes,price_minor,currency FROM workspace_services WHERE workspace_id=? AND active=1 ORDER BY name LIMIT 30").bind(workspace.id).all(),
-      env.DB.prepare("SELECT title,content FROM knowledge_items WHERE access_level='company' ORDER BY updated_at DESC LIMIT 20").all(),
       env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(workspace.id).all()
      ]);
-     const context={business:workspace.name,type:workspace.business_type,timezone:workspace.timezone,policy:JSON.parse(workspace.service_policy_json||"{}"),services:services.results||[],business_hours:hours.results||[],approved_company_knowledge:knowledge.results||[]};
+     const context={business:workspace.name,type:workspace.business_type,timezone:workspace.timezone,policy:JSON.parse(workspace.service_policy_json||"{}"),services:services.results||[],business_hours:hours.results||[]};
      const prompt="És o assistente virtual de atendimento do negócio "+workspace.name+". Identifica-te como assistente virtual. Responde em português claro, breve e profissional. Usa apenas o contexto fornecido; não inventes preços, disponibilidade, horários, políticas ou resultados. Se não souberes, diz que a equipa confirmará. Não confirmes marcações: apenas explica que podes registar um pedido de horário, sujeito a confirmação humana. Não peças dados sensíveis. Se for clínica, nunca diagnostiques, prescrevas ou interpretes sintomas; encaminha urgências para atendimento humano e emergência. Não prometas atendimento humano imediato fora do horário. Contexto aprovado: "+JSON.stringify(context)+"\nMensagem do cliente: "+message;
      const model=await runModel(env,"gemini",null,prompt);
      answer=String(model.answer||"Não consegui responder neste momento. Deixe o seu contacto para a equipa dar seguimento.").slice(0,3500);
@@ -511,7 +510,7 @@ export default {async fetch(request,env){
    await env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,created_by,status) VALUES(?,?,?,?,?,?,?,'invited')").bind(id,email,name,role,placeholder,salt,session.actor_id).run();
    await env.DB.prepare("INSERT INTO admin_user_invites(id,user_id,token_hash,expires_at,created_by) VALUES(?,?,?,?,?)").bind(uuid(),id,await tokenHash("invite:"+token),new Date(Date.now()+48*60*60*1000).toISOString(),session.actor_id).run();
    await logSecurity(env,{type:"auth.user_invited",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:id});
-   return json({ok:true,user_id:id,invite_url:new URL("/admin?invite="+token+"&email="+encodeURIComponent(email),url.origin).toString(),expires_in_hours:48,delivery:"manual_secure_share"},201);
+   return json({ok:true,user_id:id,invite_url:new URL("/admin?invite="+token+"&email="+encodeURIComponent(email),SITE_ORIGIN).toString(),expires_in_hours:48,delivery:"manual_secure_share"},201);
   }catch(e){return json({error:"Não foi possível criar o convite. O email pode já existir."},409)}
  }
  const recoveryMatch=url.pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})\/recovery$/);
@@ -522,7 +521,7 @@ export default {async fetch(request,env){
   const token=randomToken(32),id=uuid();
   await env.DB.prepare("INSERT INTO admin_password_recovery(id,user_id,token_hash,expires_at) VALUES(?,?,?,?)").bind(id,user.id,await tokenHash("password-recovery:"+token),new Date(Date.now()+30*60*1000).toISOString()).run();
   await logSecurity(env,{type:"auth.password_recovery_issued",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:user.id});
-  return json({ok:true,email:user.email,recovery_url:new URL("/admin?recover="+token,url.origin).toString(),expires_in_minutes:30,delivery:"manual_secure_share"},201);
+  return json({ok:true,email:user.email,recovery_url:new URL("/admin?recover="+token,SITE_ORIGIN).toString(),expires_in_minutes:30,delivery:"manual_secure_share"},201);
  }
  if(url.pathname==="/api/admin/training"&&request.method==="GET"){
   try{
