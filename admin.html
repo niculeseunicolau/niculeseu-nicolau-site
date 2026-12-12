@@ -76,8 +76,10 @@ async function loadSecurity(){
   $("securitySessions").textContent=overview.active_sessions??"—";
   $("securityFailedLogins").textContent=overview.failed_logins_24h??"—";
   $("securityAgentGrants").textContent=overview.active_agent_tool_grants??"—";
+  const isFounder=overview.role==="founder";
+  $("revokeOtherSessions").classList.toggle("hidden",!isFounder);
   const permissions=roles.permissions||[];
-  $("securityRoleRows").innerHTML=permissions.length?permissions.map(p=>'<tr><td>'+esc(p.role)+'</td><td>'+esc(p.permission_key)+'</td><td><span class="pill '+(p.enabled?'green':'amber')+'">'+(p.enabled?'Activada':'Desactivada')+'</span></td><td>'+(p.role==="founder"?'<span class="muted">Protegida</span>':'<button class="btn ghost" data-role-permission data-role="'+esc(p.role)+'" data-permission="'+esc(p.permission_key)+'" data-enabled="'+(p.enabled?0:1)+'">'+(p.enabled?'Desactivar':'Activar')+'</button>')+'</td></tr>').join(""):'<tr><td colspan="4">Sem permissões registadas.</td></tr>';
+  $("securityRoleRows").innerHTML=permissions.length?permissions.map(p=>'<tr><td>'+esc(p.role)+'</td><td>'+esc(p.permission_key)+'</td><td><span class="pill '+(p.enabled?'green':'amber')+'">'+(p.enabled?'Activada':'Desactivada')+'</span></td><td>'+(p.role==="founder"?'<span class="muted">Protegida</span>':isFounder?'<button class="btn ghost" data-role-permission data-role="'+esc(p.role)+'" data-permission="'+esc(p.permission_key)+'" data-enabled="'+(p.enabled?0:1)+'">'+(p.enabled?'Desactivar':'Activar')+'</button>':'<span class="muted">Só leitura</span>')+'</td></tr>').join(""):'<tr><td colspan="4">Sem permissões registadas.</td></tr>';
   const agentRows=agents.agents||[];
   $("securityAgentRows").innerHTML=agentRows.length?agentRows.map(a=>'<tr><td>'+esc(a.name)+'</td><td>'+esc(a.code)+'</td><td>'+esc(a.active_grants||0)+'</td><td>'+esc(a.tools||"Negado por omissão")+'</td></tr>').join(""):'<tr><td colspan="4">Sem agentes registados.</td></tr>';
   const events=audit.events||[];
