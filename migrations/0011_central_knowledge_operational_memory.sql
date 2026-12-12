@@ -26,6 +26,18 @@ CREATE TABLE IF NOT EXISTS knowledge_item_versions (
  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
  UNIQUE(knowledge_item_id,version)
 );
+-- Preserve the pre-Phase-6 state of every legacy knowledge row as version 1.
+-- Legacy entries remain drafts until the Founder revalidates their content.
+INSERT OR IGNORE INTO knowledge_item_versions
+ (id,knowledge_item_id,version,title,content,metadata_json,created_by,change_note)
+SELECT
+ 'legacy-'||id,id,version,title,content,
+ json_object('knowledge_type',knowledge_type,'department',department,
+             'access_level',access_level,'source_type',source_type,
+             'source_reference',source_reference,'valid_from',valid_from,
+             'valid_until',valid_until,'tags_json',tags_json),
+ created_by,'Snapshot histórico importado na migração 0011'
+FROM knowledge_items;
 CREATE INDEX IF NOT EXISTS idx_knowledge_status_scope ON knowledge_items(status,access_level,department,updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_knowledge_validity ON knowledge_items(status,valid_from,valid_until);
 
