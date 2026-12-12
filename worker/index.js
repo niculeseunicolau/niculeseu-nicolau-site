@@ -1,5 +1,5 @@
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
-const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Vary":"Origin"};
+const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Vary":"Origin"};
 function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors,...extraHeaders}})}
 function cookieValue(request,name){const raw=request.headers.get("Cookie")||"";for(const part of raw.split(";")){const p=part.trim();if(p.startsWith(name+"="))return p.slice(name.length+1)}return ""}
 function constantEqual(a,b){if(!a||!b||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
@@ -77,7 +77,7 @@ export default {async fetch(request,env){
   const password=String(body.password||"");
   if(!constantEqual(password,env.ADMIN_TOKEN))return json({error:"Credenciais inválidas."},401);
   try{
-   const bytes=crypto.getRandomValues(new Uint8Array(32));let binary="";for(const b of bytes)binary+=String.fromCharCode(b);
+   const bytes=crypto.getRandomValues(new Uint8Array(32));
    const session=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
    const hash=await tokenHash(session),expires=new Date(Date.now()+14*24*60*60*1000).toISOString();
    await env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')").run();
