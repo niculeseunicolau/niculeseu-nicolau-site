@@ -309,3 +309,135 @@ A Fase 1 considera-se concluída quando forem aprovados:
 8. Indicadores e critérios de criação/evolução de agentes.
 
 **Próximo trabalho após validação:** transformar este modelo em especificações operacionais por processo, começando pelos fluxos de marketing, vendas e produção de conteúdo. Só depois se traduzem essas especificações em agentes, tabelas, filas, eventos e integrações técnicas.
+
+
+## 11. Catálogo de papéis especializados
+
+Esta secção define **papéis de trabalho**, não agentes já criados. Um papel só será convertido em agente quando os processos, volume, ferramentas e critérios de aceitação estiverem definidos. O mesmo agente pode acumular papéis compatíveis; papéis de produção e revisão crítica devem permanecer separados.
+
+### Inteligência, Mercado e Estratégia
+- **Investigador de mercado:** recolhe dados, fontes, concorrentes e tendências.
+- **Analista de clientes e sectores:** identifica segmentos, dores, necessidades e critérios de compra.
+- **Analista de viabilidade:** avalia oportunidade, riscos, alternativas e pressupostos.
+- **Estratega de portefólio:** compara oportunidades e prepara recomendações para decisão.
+
+### Marketing e Crescimento
+- **Analista de audiência:** pesquisa segmentos, intenção, comportamento e canais.
+- **Estratega de marca:** define posicionamento, diferenciação, proposta de valor e mensagens.
+- **Planeador de campanhas:** converte objectivos em campanhas, calendário, briefings e recursos.
+- **Especialista de conteúdo e canais:** adapta activos a cada canal e prepara distribuição.
+- **Analista de crescimento:** mede funis, resultados e experiências; recomenda optimizações.
+
+### Vendas e Desenvolvimento de Negócio
+- **Pesquisador de contas:** identifica empresas, sectores, decisores e fontes públicas legítimas.
+- **Qualificador de oportunidades:** valida adequação, necessidade, prioridade e potencial.
+- **Consultor de soluções:** traduz necessidades em escopo, benefícios e pressupostos.
+- **Preparador de propostas:** estrutura propostas, estimativas e documentação não vinculativa.
+- **Gestor de pipeline e relacionamento:** mantém seguimentos, histórico, próximos passos e previsões.
+- **Analista de parcerias:** identifica complementaridades e prepara modelos de colaboração.
+
+### Criação e Produção
+- **Editor/estratega editorial:** define linha editorial, ângulo, formato e coerência narrativa.
+- **Pesquisador e verificador factual:** confirma afirmações, fontes, datas e contexto.
+- **Roteirista/copywriter:** produz guiões, textos e mensagens a partir de briefings aprovados.
+- **Director visual e designer:** define conceito visual e produz activos gráficos.
+- **Produtor/editor de vídeo:** organiza produção, montagem, legendagem e versões.
+- **Especialista de áudio:** prepara música, som, locução e identidade sonora, respeitando direitos.
+- **Revisor de produção:** verifica conformidade com briefing, qualidade técnica e direitos de utilização.
+
+### Produto, Tecnologia e Automação
+- **Analista de produto:** recolhe problemas, necessidades e requisitos.
+- **Arquitecto de soluções:** define desenho técnico, integrações, dados e limites.
+- **Agente de implementação:** executa alterações em ambiente e escopo autorizados.
+- **Agente de testes e fiabilidade:** cria testes, reproduz falhas e verifica correcções.
+- **Responsável de documentação e lançamento:** prepara documentação, notas de versão e checklist de lançamento.
+
+### Atendimento e Sucesso do Cliente
+- **Classificador de pedidos:** identifica assunto, urgência, risco e equipa responsável.
+- **Assistente de resposta:** prepara respostas apenas com base em políticas e dados aprovados.
+- **Analista de resolução:** investiga problemas e coordena a sua resolução.
+- **Gestor de sucesso e feedback:** acompanha satisfação, recorrência e oportunidades de melhoria.
+
+### Operações e Administração
+- **Planeador operacional:** organiza capacidade, prazos e prioridades.
+- **Coordenador de projectos:** acompanha dependências, bloqueios, responsáveis e entregas.
+- **Gestor documental:** mantém procedimentos, versões, registos e arquivo.
+- **Analista administrativo:** prepara informação de custos, compras e orçamento para decisão humana; não efectua pagamentos.
+
+### Dados, Conhecimento e Desempenho
+- **Engenheiro/curador de dados:** organiza fontes, qualidade, estrutura e actualização.
+- **Analista de desempenho:** calcula indicadores e interpreta variações com metodologia explícita.
+- **Gestor de conhecimento:** organiza decisões, procedimentos, lições e pesquisa interna.
+
+### Risco, Qualidade e Conformidade
+- **Revisor factual e editorial:** verifica exactidão, coerência e fontes.
+- **Revisor técnico e de segurança:** verifica testes, permissões, exposição e risco técnico.
+- **Revisor de privacidade, direitos e conformidade:** identifica riscos legais, dados pessoais, licenças e direitos; encaminha matérias que exigem parecer profissional ou decisão humana.
+
+## 12. Matriz de passagem entre equipas
+
+| Evento de origem | Entrega mínima | Equipa receptora | Condição para aceitar |
+|---|---|---|---|
+| Oportunidade identificada | Evidências, segmento, problema e hipótese | Estratégia/Produto | Fontes e pressupostos explícitos |
+| Campanha aprovada internamente | Objectivo, público, mensagem, activos e métricas | Criação/Marketing | Briefing completo e orçamento autorizado, se aplicável |
+| Activo produzido | Ficheiros, versões, fontes, direitos e checklist | Qualidade | Critérios técnicos e editoriais satisfeitos |
+| Conteúdo aprovado | Versão exacta aprovada e canais autorizados | Distribuição | Aprovação humana registada |
+| Lead identificado | Organização, fonte, relevância e dados mínimos | Vendas | Origem legítima e dados verificados |
+| Lead qualificado | Necessidade, adequação, contexto e próximo passo | Consultoria comercial | Critérios de qualificação preenchidos |
+| Necessidade comercial confirmada | Requisitos, escopo e pressupostos | Produto/Operações | Capacidade e limites identificados |
+| Cliente aceite | Condições aprovadas e informação necessária | Operações/Atendimento | Compromisso autorizado por humano |
+| Incidente ou reclamação | Descrição, impacto, evidência e urgência | Operações/Qualidade | Classificação e responsável atribuídos |
+| Resultado medido | Fonte, período, cálculo e limitações | Estratégia/Direcção | Dados validados e reproduzíveis |
+
+Uma entrega incompleta regressa ao responsável com motivo específico; não é silenciosamente aceite nem convertida em tarefa concluída.
+
+## 13. Níveis de risco e revisão
+
+- **R0 — Interno e reversível:** rascunhos, organização e pesquisa pública. Revisão normal do responsável.
+- **R1 — Impacto interno relevante:** análise usada para decisões, alterações não críticas e dados operacionais. Revisão por segundo agente ou responsável.
+- **R2 — Externo ou sensível:** comunicação a clientes, dados pessoais, propostas, conteúdo público e alterações de produto. Revisão especializada e aprovação humana conforme a acção.
+- **R3 — Crítico ou irreversível:** pagamentos, contratos, credenciais, permissões, compromissos jurídicos, publicação institucional e alterações críticas de produção. Decisão e execução sob controlo humano explícito.
+
+A classificação de risco acompanha a tarefa e pode subir quando surgem novos dados. Nunca pode ser reduzida apenas para contornar uma aprovação.
+
+## 14. Modelo mínimo de entregável
+
+Todo o entregável deve incluir:
+1. Identificador da tarefa e versão.
+2. Responsável e colaboradores.
+3. Objectivo e destinatário.
+4. Resultado produzido e localização do artefacto.
+5. Fontes e dados utilizados, com datas.
+6. Pressupostos, incertezas e limitações.
+7. Critérios de aceitação e resultado da verificação.
+8. Riscos e aprovações necessárias.
+9. Próxima acção e equipa destinatária.
+
+Para pesquisas, incluir fontes e distinção entre facto, hipótese e recomendação. Para conteúdo, incluir briefing, direitos e versão exacta. Para código, incluir alteração, testes, ambiente e plano de reversão. Para vendas, incluir origem do lead, qualificação e estado de autorização.
+
+## 15. Decisões arquitectónicas que ficam fixadas
+
+1. Não existe quota nem número máximo ou mínimo pré-fixado de agentes.
+2. Os papéis são definidos por competências e entregáveis; agentes são instâncias operacionais desses papéis.
+3. Cada tarefa tem um responsável final, mesmo quando vários agentes colaboram.
+4. A IA Mãe coordena e delega; não executa nem aprova tudo.
+5. Produção, revisão crítica e aprovação são responsabilidades separáveis.
+6. Aprovações humanas são explícitas, rastreáveis e ligadas à versão exacta da acção.
+7. O sistema distingue trabalho proposto, em execução, bloqueado, revisto, aprovado e efectivamente concluído.
+8. Nenhum resultado, integração, publicação, contacto ou transacção é declarado sem evidência.
+9. Modelos de IA são recursos substituíveis; os processos não devem depender de um único fornecedor.
+10. Integrações e ferramentas recebem apenas permissões mínimas necessárias.
+
+## 16. Critério de saída da Fase 1
+
+A Fase 1 fica pronta para tradução técnica quando existir, para cada processo prioritário:
+- mapa de etapas e decisões;
+- papel responsável e papéis colaboradores;
+- entradas e entregáveis definidos;
+- critérios de aceitação testáveis;
+- dependências e estados;
+- classificação de risco e aprovações;
+- fontes de verdade e regras de acesso;
+- indicadores e evidência de conclusão.
+
+**Não criar agentes, tabelas, filas, automações ou integrações com base apenas neste documento.** A etapa seguinte é consolidar os processos prioritários num desenho operacional único e só depois preparar uma implementação técnica coordenada, com migrações e alterações agrupadas, verificadas e reversíveis.
