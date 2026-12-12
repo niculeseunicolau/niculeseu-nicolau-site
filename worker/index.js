@@ -125,6 +125,58 @@ export default {async fetch(request,env){
   }catch{return json({error:"Não foi possível guardar ou processar a conversa."},503)}
  }
 
+
+ if(url.pathname==="/api/admin/orchestrate"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const objective=String(body.objective||"").trim().slice(0,5000);if(objective.length<10)return json({error:"Objectivo demasiado curto"},422);
+  try{
+   const available=await env.DB.prepare("SELECT id,code,name,department,purpose FROM agents WHERE status='active' ORDER BY department,name").all();
+   const roster=available.results||[];if(!roster.length)return json({error:"Não existem agentes activos"},409);
+   const prompt="És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve APENAS JSON válido no formato {\"tasks\":[{\"title\":\"...\",\"description\":\"...\",\"agent_code\":\"...\",\"priority\":\"normal\"}]}. Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
+   const result=await runModel(env,"gemini",env.GEMINI_MODEL||"gemini-3.8-flash",prompt);
+   const raw=result.answer.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
+   const jsonText=raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1);const plan=JSON.parse(jsonText);
+   if(!Array.isArray(plan.tasks)||!plan.tasks.length||plan.tasks.length>8)throw new Error("Plano inválido ou fora do limite");
+   const created=[];
+   for(const item of plan.tasks){
+    const agent=roster.find(a=>a.code===String(item.agent_code||"").toUpperCase());if(!agent)continue;
+    const title=String(item.title||"").trim().slice(0,160),description=String(item.description||"").trim().slice(0,4000),priority=["low","normal","high","urgent"].includes(item.priority)?item.priority:"normal";
+    if(title.length<3)continue;
+    const id=uuid();await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by) VALUES(?,?,?,?,?,'pending','ia_mother')").bind(id,title,description,agent.id,priority).run();
+    await logEvent(env,{department:agent.department,type:"task.delegated",actor_type:"mother",actor_id:"agent-mother",entity_type:"task",entity_id:id,message:"IA Mãe atribuiu a tarefa a "+agent.name+": "+title,payload:{objective}});
+    created.push({id,title,agent_id:agent.id,agent_name:agent.name,department:agent.department,priority,status:"pending"});
+   }
+   if(!created.length)throw new Error("O plano não produziu tarefas atribuíveis a agentes activos");
+   await logEvent(env,{department:"Direcção",type:"objective.orchestrated",actor_type:"mother",actor_id:"agent-mother",entity_type:"objective",message:"IA Mãe distribuiu "+created.length+" tarefas para o objectivo.",payload:{objective,tasks:created.map(t=>t.id)}});
+   return json({ok:true,objective,plan:created,provider:result.provider,model:result.model},201);
+  }catch(e){await logEvent(env,{type:"objective.orchestration_failed",message:"Falha ao orquestrar objectivo",payload:{error:String(e.message).slice(0,400)}}).catch(()=>{});return json({error:"Não foi possível distribuir o objectivo",detail:String(e.message).slice(0,500)},502)}
+ }
+ if(url.pathname==="/api/admin/agents"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const code=String(body.code||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"").slice(0,32),name=String(body.name||"").trim().slice(0,100),department=String(body.department||"").trim().slice(0,100),purpose=String(body.purpose||"").trim().slice(0,500),brain=String(body.brain||"fourth"),provider=String(body.model_provider||"gemini"),model=String(body.model_id||"gemini-3.8-flash"),skills=Array.isArray(body.skills)?body.skills.slice(0,30):[],instructions=String(body.instructions||"").slice(0,4000);
+  if(!code||name.length<2||!department||purpose.length<10)return json({error:"Identidade, departamento e finalidade são obrigatórios"},422);
+  if(!["mother","third","fourth"].includes(brain)||!["gemini","groq","workers_ai"].includes(provider))return json({error:"Brain ou provider inválido"},422);
+  try{const id=uuid();await env.DB.prepare("INSERT INTO agents(id,code,name,department,purpose,brain,model_provider,model_id,skills_json,instructions) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id,code,name,department,purpose,brain,provider,model,JSON.stringify(skills),instructions).run();await logEvent(env,{department,type:"agent.created",actor_type:"founder",entity_type:"agent",entity_id:id,message:"Novo agente criado: "+name});return json({ok:true,id},201)}catch(e){return json({error:"Não foi possível criar o agente. Verifique se o código já existe.",detail:String(e.message).slice(0,250)},409)}
+ }
+ if(url.pathname==="/api/admin/approvals"&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT id,action_type,title,payload_json,status,requested_by,decided_by,decision_note,created_at,decided_at FROM human_approvals ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,created_at DESC LIMIT 100").all();return json({approvals:r.results||[]})}catch{return json({error:"Approvals migration not applied"},503)}
+ }
+ if(url.pathname==="/api/admin/approvals"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const type=String(body.action_type||"sensitive"),title=String(body.title||"").trim().slice(0,180),payload=body.payload||{};
+  if(!["publish","payment","contract","bulk_contact","commercial_commitment","sensitive"].includes(type)||title.length<3)return json({error:"Tipo ou título de aprovação inválido"},422);
+  try{const id=uuid();await env.DB.prepare("INSERT INTO human_approvals(id,action_type,title,payload_json,requested_by) VALUES(?,?,?,?,?)").bind(id,type,title,JSON.stringify(payload),"founder").run();await logEvent(env,{type:"approval.requested",actor_type:"founder",entity_type:"approval",entity_id:id,message:"Aprovação solicitada: "+title});return json({ok:true,id,status:"pending"},201)}catch{return json({error:"Unable to create approval"},503)}
+ }
+ const approvalMatch=url.pathname.match(/^\/api\/admin\/approvals\/([0-9a-f-]{36})$/i);
+ if(approvalMatch&&request.method==="PATCH"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const status=String(body.status||""),note=String(body.note||"").slice(0,1000);if(!["approved","rejected"].includes(status))return json({error:"Decision must be approved or rejected"},422);
+  try{const r=await env.DB.prepare("UPDATE human_approvals SET status=?,decided_by='founder',decision_note=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'").bind(status,note,approvalMatch[1]).run();if(!r.meta.changes)return json({error:"Approval not found or already decided"},404);await logEvent(env,{type:"approval.decided",actor_type:"founder",entity_type:"approval",entity_id:approvalMatch[1],message:"Fundador "+status+" a aprovação"});return json({ok:true,status})}catch{return json({error:"Unable to record decision"},503)}
+ }
+ if(url.pathname==="/api/admin/department-messages"&&request.method==="GET"){
+  const department=url.searchParams.get("department")||"";try{const r=department?await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id WHERE m.department=? ORDER BY m.created_at DESC LIMIT 100").bind(department).all():await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id ORDER BY m.created_at DESC LIMIT 100").all();return json({messages:r.results||[]})}catch{return json({error:"Department messaging migration not applied"},503)}
+ }
+
  if(url.pathname==="/api/admin/events"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,created_at FROM operational_events ORDER BY created_at DESC LIMIT 60").all();return json({events:r.results||[]})}catch{return json({error:"Operational migration 0003 not applied"},503)}
  }
