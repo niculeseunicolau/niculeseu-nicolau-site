@@ -29,6 +29,7 @@ A arquitectura já contém `knowledge_items`, a página Memória Empresarial, pe
 - `POST /api/admin/knowledge/:id/review`: aprova, rejeita ou arquiva; apenas Founder.
 - `GET /api/admin/memory`: consulta a memória operacional.
 - `POST /api/admin/memory`: cria memória como rascunho.
+- `PATCH /api/admin/memory/:id`: cria nova versão, invalida a aprovação anterior e exige nova revisão.
 - `POST /api/admin/memory/:id/review`: revisão apenas Founder.
 
 ## Migração
@@ -36,7 +37,7 @@ A arquitectura já contém `knowledge_items`, a página Memória Empresarial, pe
 Nova migração aditiva: `0011_central_knowledge_operational_memory.sql`.
 
 - Não altera nem elimina registos históricos.
-- Registos antigos ficam em `draft` por omissão; não são promovidos automaticamente.
+- Registos antigos ficam em `draft` por omissão; não são promovidos automaticamente. A versão histórica existente é preservada como snapshot de versão 1; a aprovação exige que o Fundador reveja e grave uma versão com hash de integridade.
 - Cria tabelas de versões e memória operacional.
 - Acrescenta `knowledge.approve`, concedida apenas ao Founder.
 - A verificação `/health` passa a exigir o marcador da migração 0011.
@@ -47,14 +48,15 @@ A migração deve ser testada numa cópia isolada da D1 e aplicada em produção
 
 1. Criar conhecimento: registo em `draft`, versão 1, hash e snapshot criados.
 2. Operator não consegue aprovar; Founder consegue aprovar, rejeitar e arquivar.
-3. Alterar conteúdo aprovado incrementa versão, grava snapshot e regressa a `draft`.
+3. Editar conhecimento ou memória cria uma nova versão, preserva a anterior e devolve o registo a `draft`.
 4. Versão esperada desactualizada é recusada com HTTP 409.
 5. Registos expirados, rejeitados, arquivados ou restritos não são injectados.
 6. Agente não recebe conhecimento de outro departamento.
 7. IA Mãe, orquestrador e executor recebem contexto aprovado e limitado.
 8. Sem registos relevantes, o sistema declara ausência de fonte aprovada.
 9. Conteúdo histórico não é automaticamente tratado como verdade aprovada.
-10. Testar permissões, integridade, idempotência, limites de contexto e regressão das rotas.
+10. A revisão confirma versão, hash e estado no mesmo UPDATE condicional para impedir aprovações concorrentes desactualizadas.
+11. Testar permissões, integridade, idempotência, limites de contexto e regressão das rotas.
 
 ## Estado
 
