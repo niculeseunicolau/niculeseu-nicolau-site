@@ -514,16 +514,38 @@ export default {async fetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const email=String(body.email||"").trim().toLowerCase(),name=String(body.display_name||"").trim().slice(0,120),role=String(body.role||"");
   if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||!["founder","operator","auditor"].includes(role))return json({error:"Email, nome e papel Founder/Operador/Auditor são obrigatórios."},422);
+  const requestId=request.headers.get("CF-Ray")||uuid();
   try{
-   const id=uuid(),inviteId=uuid(),salt=randomToken(16),placeholder=await passwordDigest(randomToken(32),salt),token=randomToken(32),inviteHash=await tokenHash("invite:"+token),expires=new Date(Date.now()+48*60*60*1000).toISOString();
+   const existing=await env.DB.prepare("SELECT id FROM admin_users WHERE email=? LIMIT 1").bind(email).first();
+   if(existing){
+    await logSecurity(env,{type:"auth.user_invitation_rejected",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:"email_already_exists",resource_type:"admin_user",resource_id:existing.id,request_id:requestId});
+    return json({error:"Este email já está associado a uma conta.",code:"EMAIL_ALREADY_EXISTS"},409);
+   }
+   const id=uuid(),inviteId=uuid(),auditId=uuid(),salt=randomToken(16),placeholder=await passwordDigest(randomToken(32),salt),token=randomToken(32),inviteHash=await tokenHash("invite:"+token),expires=new Date(Date.now()+48*60*60*1000).toISOString();
    const results=await env.DB.batch([
     env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,created_by,status) SELECT ?,?,?,?,?,?,?,'invited' WHERE ?!='founder' OR NOT EXISTS(SELECT 1 FROM admin_users WHERE role='founder')").bind(id,email,name,role,placeholder,salt,session.actor_id,role),
-    env.DB.prepare("INSERT INTO admin_user_invites(id,user_id,token_hash,expires_at,created_by) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM admin_users WHERE id=? AND email=? AND role=? AND status='invited')").bind(inviteId,id,inviteHash,expires,session.actor_id,id,email,role)
+    env.DB.prepare("INSERT INTO admin_user_invites(id,user_id,token_hash,expires_at,created_by) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM admin_users WHERE id=? AND email=? AND role=? AND status='invited')").bind(inviteId,id,inviteHash,expires,session.actor_id,id,email,role),
+    env.DB.prepare("INSERT INTO security_audit_log(id,event_type,actor_type,actor_id,role,resource_type,resource_id,outcome,request_id,metadata_json) SELECT ?,'auth.user_invited','founder',?,?,'admin_user',?,'success',?,'{}' WHERE EXISTS(SELECT 1 FROM admin_user_invites WHERE id=? AND user_id=?)").bind(auditId,session.actor_id,session.role,id,requestId,inviteId,id)
    ]);
-   if(!Number(results[0]?.meta?.changes||0)||!Number(results[1]?.meta?.changes||0))return json({error:"A identidade individual do Fundador já foi criada ou convidada."},409);
-   await logSecurity(env,{type:"auth.user_invited",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:id});
+   if(!Number(results[0]?.meta?.changes||0)){
+    await logSecurity(env,{type:"auth.user_invitation_rejected",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:"founder_identity_already_exists",resource_type:"admin_user",request_id:requestId}).catch(()=>{});
+    return json({error:"A identidade individual Founder já foi criada ou convidada.",code:"FOUNDER_IDENTITY_ALREADY_EXISTS"},409);
+   }
+   if(!Number(results[1]?.meta?.changes||0)||!Number(results[2]?.meta?.changes||0)){
+    await env.DB.batch([
+     env.DB.prepare("DELETE FROM admin_user_invites WHERE id=? AND user_id=?").bind(inviteId,id),
+     env.DB.prepare("DELETE FROM admin_users WHERE id=? AND status='invited' AND NOT EXISTS(SELECT 1 FROM admin_user_invites WHERE user_id=?)").bind(id,id)
+    ]).catch(()=>{});
+    throw new Error("INVITATION_TRANSACTION_INCOMPLETE");
+   }
    return json({ok:true,user_id:id,invite_url:new URL("/admin?invite="+token+"&email="+encodeURIComponent(email),SITE_ORIGIN).toString(),expires_in_hours:48,delivery:"manual_secure_share"},201);
-  }catch(e){return json({error:"Não foi possível criar o convite. O email pode já existir."},409)}
+  }catch(e){
+   const detail=String(e?.message||e);
+   const duplicateEmail=/UNIQUE constraint failed:\s*admin_users\.email/i.test(detail);
+   await logSecurity(env,{type:"auth.user_invitation_failed",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"failure",reason:duplicateEmail?"email_already_exists":"invitation_creation_failed",request_id:requestId,metadata:{error:detail.slice(0,500)}}).catch(()=>{});
+   if(duplicateEmail)return json({error:"Este email já está associado a uma conta.",code:"EMAIL_ALREADY_EXISTS"},409);
+   return json({error:"Não foi possível criar o convite devido a uma falha interna. Consulte a auditoria de segurança.",code:"INVITATION_CREATE_FAILED"},503);
+  }
  }
  const recoveryMatch=url.pathname.match(/^\/api\/admin\/users\/([0-9a-f-]{36})\/recovery$/);
  if(recoveryMatch&&request.method==="POST"){
