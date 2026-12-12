@@ -225,7 +225,8 @@ export default {async fetch(request,env){
    const salt=randomToken(16),digest=await passwordDigest(password,salt);
    const secret=base32Encode(crypto.getRandomValues(new Uint8Array(20)));
    const encrypted=await encryptMfaSecret(secret,env);
-   await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=310000,mfa_secret_ciphertext=?,mfa_secret_iv=?,must_change_password=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(digest,salt,encrypted.ciphertext,encrypted.iv,invite.user_id).run();
+   const updated=await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=310000,mfa_secret_ciphertext=?,mfa_secret_iv=?,must_change_password=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='invited' AND mfa_secret_ciphertext IS NULL").bind(digest,salt,encrypted.ciphertext,encrypted.iv,invite.user_id).run();
+   if(Number(updated.meta.changes)!==1)return json({error:"Convite já utilizado ou configuração já iniciada."},409);
    await logSecurity(env,{type:"auth.invitation_password_set",actor_type:"user",actor_id:invite.user_id,outcome:"success",resource_type:"admin_user",resource_id:invite.user_id});
    return json({ok:true,mfa_setup_required:true,secret,otpauth_url:"otpauth://totp/PECHOTY:"+encodeURIComponent(email)+"?secret="+secret+"&issuer=PECHOTY&algorithm=SHA1&digits=6&period=30"},200);
   }catch(e){return json({error:"Não foi possível preparar a conta.",detail:String(e.message||e).slice(0,180)},503)}
@@ -234,7 +235,7 @@ export default {async fetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const token=String(body.token||""),email=String(body.email||"").trim().toLowerCase(),code=String(body.code||"");
   try{
-   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.mfa_secret_ciphertext,u.mfa_secret_iv FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited' AND u.mfa_secret_ciphertext IS NULL").bind(await tokenHash("invite:"+token),email).first();
+   const invite=await env.DB.prepare("SELECT i.id,i.user_id,u.mfa_secret_ciphertext,u.mfa_secret_iv FROM admin_user_invites i JOIN admin_users u ON u.id=i.user_id WHERE i.token_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND u.email=? AND u.status='invited' AND u.mfa_secret_ciphertext IS NOT NULL AND u.mfa_enabled=0").bind(await tokenHash("invite:"+token),email).first();
    if(!invite||!invite.mfa_secret_ciphertext)return json({error:"Convite inválido ou configuração MFA incompleta."},404);
    const secret=await decryptMfaSecret(invite.mfa_secret_ciphertext,invite.mfa_secret_iv,env);
    if(!await verifyTotp(secret,code))return json({error:"Código MFA inválido."},401);
@@ -282,8 +283,8 @@ export default {async fetch(request,env){
      const secret=await decryptMfaSecret(user.mfa_secret_ciphertext,user.mfa_secret_iv,env);
      mfaOk=await verifyTotp(secret,code);
     }else if(code.length>=8){
-     const recovery=await env.DB.prepare("SELECT id FROM admin_mfa_recovery_codes WHERE user_id=? AND code_hash=? AND used_at IS NULL").bind(user.id,await tokenHash("recovery:"+code.toUpperCase())).first();
-     if(recovery){await env.DB.prepare("UPDATE admin_mfa_recovery_codes SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND used_at IS NULL").bind(recovery.id).run();mfaOk=true}
+     const recovery=await env.DB.prepare("UPDATE admin_mfa_recovery_codes SET used_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE user_id=? AND code_hash=? AND used_at IS NULL").bind(user.id,await tokenHash("recovery:"+code.toUpperCase())).run();
+     mfaOk=Number(recovery.meta.changes)===1;
     }
     if(!mfaOk){
      await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
