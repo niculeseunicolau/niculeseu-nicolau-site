@@ -93,7 +93,7 @@ function permissionFor(method,path){
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.update";
  if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.read";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.update";
- if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/webchat\/enable$/i.test(path))return "leads.update";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/webchat\/enable$/i.test(path))return "customer_operations.manage";
  if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/hours$/i.test(path))return "leads.read";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/hours$/i.test(path))return "leads.update";
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
@@ -441,6 +441,15 @@ export default {async fetch(request,env){
    return json({error:"Método não permitido."},405);
   }catch(e){return json({error:"Falha no atendimento.",detail:String(e.message||e).slice(0,180)},503)}
  }
+ if(!url.pathname.startsWith("/api/admin/"))return json({error:"Not found."},404);
+ let session;
+ try{session=await getSession(request,env)}catch{return json({error:"Unauthorized"},401)}
+ if(!session)return json({error:"Unauthorized"},401);
+ const requiredPermission=permissionFor(request.method,url.pathname);
+ if(!requiredPermission||!await hasPermission(env,session.role,requiredPermission)){
+  await logSecurity(env,{type:"auth.permission_denied",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:requiredPermission||"route_not_registered",resource_type:"route",resource_id:request.method+" "+url.pathname,request_id:request.headers.get("CF-Ray")||null}).catch(()=>{});
+  return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);
+ }
  const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
  if(enableWebchatMatch&&request.method==="POST"){
   const workspace=await env.DB.prepare("SELECT id,slug FROM client_workspaces WHERE id=?").bind(enableWebchatMatch[1]).first();
@@ -452,15 +461,6 @@ export default {async fetch(request,env){
   return json({ok:true,channel:"webchat",status:"active",embed:"<iframe src=\"https://niculeseu-nicolau-site.pages.dev/webchat.html?workspace="+workspace.slug+"\" title=\"Atendimento "+workspace.slug+"\" width=\"360\" height=\"560\" loading=\"lazy\" referrerpolicy=\"no-referrer\" style=\"border:0;border-radius:16px;max-width:100%\"></iframe>"},200);
  }
 
- if(!url.pathname.startsWith("/api/admin/"))return json({error:"Not found."},404);
- let session;
- try{session=await getSession(request,env)}catch{return json({error:"Unauthorized"},401)}
- if(!session)return json({error:"Unauthorized"},401);
- const requiredPermission=permissionFor(request.method,url.pathname);
- if(!requiredPermission||!await hasPermission(env,session.role,requiredPermission)){
-  await logSecurity(env,{type:"auth.permission_denied",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:requiredPermission||"route_not_registered",resource_type:"route",resource_id:request.method+" "+url.pathname,request_id:request.headers.get("CF-Ray")||null}).catch(()=>{});
-  return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);
- }
  if(url.pathname==="/api/admin/security/overview"&&request.method==="GET"){
   try{
    const [sessions,failed,events,grants]=await Promise.all([
