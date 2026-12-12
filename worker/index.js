@@ -177,6 +177,14 @@ export default {async fetch(request,env){
   const department=url.searchParams.get("department")||"";try{const r=department?await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id WHERE m.department=? ORDER BY m.created_at DESC LIMIT 100").bind(department).all():await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id ORDER BY m.created_at DESC LIMIT 100").all();return json({messages:r.results||[]})}catch{return json({error:"Department messaging migration not applied"},503)}
  }
 
+
+ if(url.pathname==="/api/admin/department-messages"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const department=String(body.department||"").trim().slice(0,100),message=String(body.message||"").trim().slice(0,5000),taskId=String(body.task_id||"").trim();
+  if(department.length<2||message.length<2)return json({error:"Departamento e mensagem são obrigatórios"},422);
+  try{const id=uuid();await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,NULL,?,?)").bind(id,department,taskId||null,"Fundador: "+message).run();await logEvent(env,{department,type:"department.message_sent",actor_type:"founder",entity_type:"message",entity_id:id,message:"Fundador enviou uma mensagem para "+department});return json({ok:true,id},201)}catch{return json({error:"Unable to save department message"},503)}
+ }
+
  if(url.pathname==="/api/admin/events"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,created_at FROM operational_events ORDER BY created_at DESC LIMIT 60").all();return json({events:r.results||[]})}catch{return json({error:"Operational migration 0003 not applied"},503)}
  }
