@@ -22,12 +22,12 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/overview")return "overview.read";
  if(m==="GET"&&path==="/api/admin/agents")return "agents.read";
  if(m==="GET"&&path==="/api/admin/training")return "agents.read";
- if(m==="POST"&&/^\\/api\\/admin\\/training\\/[A-Z0-9_-]+\\/practice$/i.test(path))return "agents.manage";
+ if(m==="POST"&&/^\/api\/admin\/training\/[A-Z0-9_-]+\/practice$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/customer-workspaces")return "leads.read";
  if(m==="POST"&&path==="/api/admin/customer-workspaces")return "leads.update";
- if(m==="POST"&&/^\\/api\\/admin\\/customer-workspaces\\/[0-9a-f-]{36}\\/services$/i.test(path))return "leads.update";
- if(m==="GET"&&/^\\/api\\/admin\\/customer-workspaces\\/[0-9a-f-]{36}\\/appointments$/i.test(path))return "leads.read";
- if(m==="POST"&&/^\\/api\\/admin\\/customer-workspaces\\/[0-9a-f-]{36}\\/appointments$/i.test(path))return "leads.update";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.update";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.read";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.update";
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
@@ -260,7 +260,7 @@ export default {async fetch(request,env){
    return json({modules:modules.results||[],runs:runs.results||[]});
   }catch{return json({error:"Training migration not applied"},503)}
  }
- const trainingMatch=url.pathname.match(/^\\/api\\/admin\\/training\\/([A-Z0-9_-]+)\\/practice$/i);
+ const trainingMatch=url.pathname.match(/^\/api\/admin\/training\/([A-Z0-9_-]+)\/practice$/i);
  if(trainingMatch&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const code=trainingMatch[1].toUpperCase(),caseIndex=Number(body.case_index||0);
@@ -278,7 +278,7 @@ export default {async fetch(request,env){
    const rubric=JSON.parse(module.evaluation_rubric_json||"[]");
    const evalPrompt="Actua como avaliador independente de uma simulação de formação. Avalia apenas o texto do entregável, sem assumir que foi executada qualquer acção externa. Devolve APENAS JSON: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"\",\"score\":0,\"max\":0,\"evidence\":\"\"}],\"feedback\":\"\",\"corrections\":[\"\"]}. A nota deve ser de 0 a 100, baseada na rubrica. critical_failure=true se inventar factos, divulgar dados privados, prometer capacidade não confirmada ou ignorar autorizações. Aprovação apenas com nota >= "+module.minimum_score+" e sem falha crítica.\nRUBRICA: "+JSON.stringify(rubric)+"\nCASO: "+task+"\nENTREGÁVEL: "+work.answer;
    const evaluated=await runModel(env,provider,model,evalPrompt);
-   const raw=evaluated.answer.replace(/^\`\`\`(?:json)?\\s*/i,"").replace(/\\s*\`\`\`$/,"");
+   const raw=evaluated.answer;
    const start=raw.indexOf("{"),end=raw.lastIndexOf("}");
    if(start<0||end<=start)throw new Error("A avaliação não devolveu JSON válido");
    const assessment=JSON.parse(raw.slice(start,end+1));
@@ -303,7 +303,7 @@ export default {async fetch(request,env){
   try{await env.DB.prepare("INSERT INTO client_workspaces(id,name,slug,business_type,timezone,created_by) VALUES(?,?,?,?,?,?)").bind(id,name,slug,type,String(body.timezone||"Africa/Luanda"),session.actor_id).run();return json({ok:true,id,status:"setup"},201)}
   catch(e){return json({error:"Unable to create workspace; slug may already exist",detail:String(e.message).slice(0,200)},409)}
  }
- const servicesMatch=url.pathname.match(/^\\/api\\/admin\\/customer-workspaces\\/([0-9a-f-]{36})\\/services$/i);
+ const servicesMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/services$/i);
  if(servicesMatch&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const name=String(body.name||"").trim().slice(0,120),description=String(body.description||"").trim().slice(0,1000),duration=Number(body.duration_minutes||30);
@@ -312,7 +312,7 @@ export default {async fetch(request,env){
    const id=uuid();await env.DB.prepare("INSERT INTO workspace_services(id,workspace_id,name,description,duration_minutes,price_minor,currency,booking_policy_json) VALUES(?,?,?,?,?,?,?,?)").bind(id,servicesMatch[1],name,description,duration,body.price_minor==null?null:Math.max(0,Math.round(Number(body.price_minor))),body.currency?String(body.currency).slice(0,3).toUpperCase():null,JSON.stringify(body.booking_policy||{})).run();return json({ok:true,id},201);
   }catch{return json({error:"Unable to create service"},503)}
  }
- const appointmentsMatch=url.pathname.match(/^\\/api\\/admin\\/customer-workspaces\\/([0-9a-f-]{36})\\/appointments$/i);
+ const appointmentsMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/appointments$/i);
  if(appointmentsMatch&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT a.*,s.name AS service_name FROM customer_appointments a LEFT JOIN workspace_services s ON s.id=a.service_id WHERE a.workspace_id=? ORDER BY a.starts_at DESC LIMIT 200").bind(appointmentsMatch[1]).all();return json({appointments:r.results||[]})}catch{return json({error:"Unable to load appointments"},503)}
  }
