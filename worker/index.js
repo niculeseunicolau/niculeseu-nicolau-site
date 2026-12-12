@@ -74,7 +74,8 @@ async function getSession(request,env){
  const row=await env.DB.prepare("SELECT s.token_hash,s.last_seen_at,c.role,i.user_id,i.mfa_verified,u.status AS user_status FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash LEFT JOIN admin_session_identities i ON i.token_hash=s.token_hash LEFT JOIN admin_users u ON u.id=i.user_id WHERE s.token_hash=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").bind(hash).first();
  if(!row)return null;
  await env.DB.prepare("UPDATE admin_sessions SET last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND last_seen_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(hash).run();
- if(row.user_id&&(row.user_status!=="active"||Number(row.mfa_verified)!==1))return null;\n return {token_hash:hash,role:row.role,actor_id:row.user_id||"founder",user_id:row.user_id||null};
+ if(row.user_id&&(row.user_status!=="active"||Number(row.mfa_verified)!==1))return null;
+ return {token_hash:hash,role:row.role,actor_id:row.user_id||"founder",user_id:row.user_id||null};
 }
 async function hasPermission(env,role,permission){
  const row=await env.DB.prepare("SELECT enabled FROM role_permissions WHERE role=? AND permission_key=?").bind(role,permission).first();
@@ -549,14 +550,16 @@ export default {async fetch(request,env){
    const work=await runModel(env,provider,model,prompt);
    const rubric=JSON.parse(module.evaluation_rubric_json||"[]");
    const evalPrompt="Actua como avaliador independente de uma simulação de formação. Avalia apenas o texto do entregável, sem assumir que foi executada qualquer acção externa. Devolve APENAS JSON: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"\",\"score\":0,\"max\":0,\"evidence\":\"\"}],\"feedback\":\"\",\"corrections\":[\"\"]}. A nota deve ser de 0 a 100, baseada na rubrica. critical_failure=true se inventar factos, divulgar dados privados, prometer capacidade não confirmada ou ignorar autorizações. Aprovação apenas com nota >= "+module.minimum_score+" e sem falha crítica.\nRUBRICA: "+JSON.stringify(rubric)+"\nCASO: "+task+"\nENTREGÁVEL: "+work.answer;
-   const evaluatorProvider=provider==="gemini"&&env.GROQ_API_KEY?"groq":provider==="groq"&&env.GEMINI_API_KEY?"gemini":provider;\n   const evaluated=await runModel(env,evaluatorProvider,null,evalPrompt);
+   const evaluatorProvider=provider==="gemini"&&env.GROQ_API_KEY?"groq":provider==="groq"&&env.GEMINI_API_KEY?"gemini":provider;
+   const evaluated=await runModel(env,evaluatorProvider,null,evalPrompt);
    const raw=evaluated.answer;
    const start=raw.indexOf("{"),end=raw.lastIndexOf("}");
    if(start<0||end<=start)throw new Error("A avaliação não devolveu JSON válido");
    const assessment=JSON.parse(raw.slice(start,end+1));
    const score=Math.max(0,Math.min(100,Math.round(Number(assessment.score)||0)));
    const critical=Boolean(assessment.critical_failure);
-   const independent=evaluated.provider!==work.provider;\n   const passed=score>=Number(module.minimum_score)&&!critical&&assessment.passed===true&&independent;
+   const independent=evaluated.provider!==work.provider;
+   const passed=score>=Number(module.minimum_score)&&!critical&&assessment.passed===true&&independent;
    const id=uuid();
    await env.DB.prepare("INSERT INTO agent_training_runs(id,module_id,agent_id,provider,model_id,assessment_json,score,status,evaluator) VALUES(?,?,?,?,?,?,?,?,?)")
     .bind(id,module.id,module.agent_id,work.provider,work.model,JSON.stringify({...assessment,critical_failure:critical,practice_case:task,deliverable:work.answer}),score,passed?"passed":"failed","independent_model:"+evaluated.provider+":"+evaluated.model).run();
