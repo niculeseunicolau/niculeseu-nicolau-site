@@ -22,16 +22,16 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/overview")return "overview.read";
  if(m==="GET"&&path==="/api/admin/agents")return "agents.read";
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
- if(m==="PATCH"&&/^\\/api\\/admin\\/agents\\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
+ if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
- if(m==="PATCH"&&/^\\/api\\/admin\\/tasks\\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
- if(m==="POST"&&/^\\/api\\/admin\\/tasks\\/[0-9a-f-]{36}\\/run$/i.test(path))return "tasks.execute";
+ if(m==="PATCH"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
+ if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/run$/i.test(path))return "tasks.execute";
  if(m==="POST"&&path==="/api/admin/ai/chat")return "ai.use";
  if(m==="POST"&&path==="/api/admin/orchestrate")return "tasks.orchestrate";
  if(m==="GET"&&path==="/api/admin/approvals")return "approvals.read";
  if(m==="POST"&&path==="/api/admin/approvals")return "approvals.request";
- if(m==="PATCH"&&/^\\/api\\/admin\\/approvals\\/[0-9a-f-]{36}$/i.test(path))return "approvals.decide";
+ if(m==="PATCH"&&/^\/api\/admin\/approvals\/[0-9a-f-]{36}$/i.test(path))return "approvals.decide";
  if(m==="GET"&&path==="/api/admin/department-messages")return "messages.read";
  if(m==="POST"&&path==="/api/admin/department-messages")return "messages.write";
  if(m==="GET"&&path==="/api/admin/events")return "events.read";
@@ -40,9 +40,10 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
  if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/leads")return "leads.read";
- if(m==="PATCH"&&/^\\/api\\/admin\\/leads\\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
+ if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
  if(m==="GET"&&path.startsWith("/api/admin/security/"))return "security.read";
  if(m==="POST"&&path==="/api/admin/security/sessions/revoke-others")return "security.manage";
+ if(m==="PATCH"&&/^\\/api\\/admin\\/security\\/roles\\/(operator|auditor)\\/permissions$/i.test(path))return "security.manage";
  return null;
 }
 async function logSecurity(env,event){
@@ -139,7 +140,11 @@ export default {async fetch(request,env){
    }
    let body;try{body=await request.json()}catch{return json({error:"Pedido inválido."},400)}
    const password=String(body.password||"");
-   if(password.length>1024)return json({error:"Credenciais inválidas."},401);
+   if(password.length>1024){
+    await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
+    await logSecurity(env,{type:"auth.login_failed",outcome:"denied",reason:"credential_length_exceeded",request_id:requestId});
+    return json({error:"Credenciais inválidas."},401);
+   }
    if(!constantEqual(password,env.ADMIN_TOKEN)){
     await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
     await logSecurity(env,{type:"auth.login_failed",outcome:"denied",reason:"invalid_credentials",request_id:requestId});
@@ -206,6 +211,18 @@ export default {async fetch(request,env){
  if(url.pathname==="/api/admin/security/agent-permissions"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT a.id,a.code,a.name,COUNT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN 1 END) AS active_grants,GROUP_CONCAT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN p.tool_key END) AS tools FROM agents a LEFT JOIN agent_tool_permissions p ON p.agent_id=a.id GROUP BY a.id,a.code,a.name ORDER BY a.code").all();return json({agents:r.results||[],default_policy:"deny",tool_execution_available:false})}
   catch{return json({error:"Agent permissions unavailable"},503)}
+ }
+ const rolePermissionMatch=url.pathname.match(/^\\/api\\/admin\\/security\\/roles\\/(operator|auditor)\\/permissions$/i);
+ if(rolePermissionMatch&&request.method==="PATCH"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const role=rolePermissionMatch[1].toLowerCase(),permission=String(body.permission_key||"").trim(),enabled=body.enabled===true?1:body.enabled===false?0:null;
+  if(!permission||enabled===null)return json({error:"Permission and boolean enabled are required"},422);
+  try{
+   const result=await env.DB.prepare("UPDATE role_permissions SET enabled=? WHERE role=? AND permission_key=?").bind(enabled,role,permission).run();
+   if(!result.meta.changes)return json({error:"Role or permission not found"},404);
+   await logSecurity(env,{type:"security.role_permission_changed",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"role_permission",resource_id:role+":"+permission,request_id:request.headers.get("CF-Ray")||null,metadata:{enabled:Boolean(enabled)}});
+   return json({ok:true,role,permission_key:permission,enabled:Boolean(enabled)});
+  }catch{return json({error:"Unable to update role permission"},503)}
  }
  if(url.pathname==="/api/admin/security/sessions/revoke-others"&&request.method==="POST"){
   try{
