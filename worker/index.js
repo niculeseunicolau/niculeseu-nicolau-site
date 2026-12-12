@@ -78,7 +78,7 @@ export default {async fetch(request,env){
   if(!constantEqual(password,env.ADMIN_TOKEN))return json({error:"Credenciais inválidas."},401);
   try{
    const bytes=crypto.getRandomValues(new Uint8Array(32));let binary="";for(const b of bytes)binary+=String.fromCharCode(b);
-   const session=btoa(binary).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+   const session=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
    const hash=await tokenHash(session),expires=new Date(Date.now()+14*24*60*60*1000).toISOString();
    await env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')").run();
    await env.DB.prepare("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)").bind(hash,expires).run();
