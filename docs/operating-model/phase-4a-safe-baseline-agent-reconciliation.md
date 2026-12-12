@@ -19,11 +19,11 @@ A leitura da D1 confirmou:
 
 1. Manter os dois ficheiros `0003` como histórico; não os renomear nem executar novamente.
 2. Usar numeração única a partir de `0004`.
-3. O ficheiro `0004_safe_baseline_agent_reconciliation.sql` cria um marcador de baseline separado de um ledger histórico.
+3. O ficheiro `0004_safe_baseline_agent_reconciliation.sql` cria a tabela `d1_migrations` com um marcador `baseline_verified_pre_0004` e regista o próprio `0004` apenas depois de os 12 mapeamentos existirem.
 4. O marcador só é inserido se a D1 apresentar as 12 tabelas esperadas, as 14 colunas de `agents`, exactamente os 12 códigos conhecidos e os 12 registos activos.
-5. O marcador significa apenas que o estado actual foi verificado como ponto de partida. Não afirma qual dos dois ficheiros `0003` foi executado primeiro.
+5. O marcador `baseline_verified_pre_0004` significa apenas que o estado actual foi verificado como ponto de partida. Não cria registos fictícios para `0001`, `0002` ou qualquer dos ficheiros `0003`, nem afirma qual dos dois `0003` foi executado primeiro.
 6. Antes de aplicar: exportar/backup D1, executar preflight read-only, rever o diff e garantir plano de recuperação.
-7. Depois de aplicar: executar as consultas de pós-validação abaixo. Se o baseline não for criado ou o mapa não contiver 12 registos, parar; não improvisar nem executar migrações antigas.
+7. Depois de aplicar: executar as consultas de pós-validação abaixo. Se o marcador de baseline ou o registo `0004` não forem criados, ou o mapa não contiver 12 registos, parar; não improvisar nem executar migrações antigas.
 
 ## 3. Reconciliação dos 12 agentes
 
@@ -51,7 +51,7 @@ A tabela nova `agent_role_mappings` liga cada agente existente ao perfil lógico
 - Não executa `UPDATE` ou `DELETE` sobre `agents`.
 - Não cria registos em `agents`.
 - Não altera tarefas, execuções, aprovações, leads, mensagens ou conhecimento.
-- Usa `INSERT OR IGNORE` e chaves únicas para tornar a criação do baseline e do mapa repetível.
+- Usa `INSERT OR IGNORE` e chaves únicas para tornar a criação do baseline e do mapa repetível; o ledger regista `0004` apenas depois dos 12 mapeamentos.
 - Usa FK para impedir que o mapa aponte para um agente inexistente.
 - Se o baseline não for validado, não insere os mapeamentos.
 
@@ -80,8 +80,8 @@ WHERE type='table' AND name='d1_migrations';
 ## 6. Pós-validação — apenas leitura
 
 ```sql
-SELECT * FROM schema_baselines
-WHERE baseline_id='phase4-pre-0004';
+SELECT * FROM d1_migrations
+WHERE migration_id IN ('baseline_verified_pre_0004','0004_safe_baseline_agent_reconciliation');
 
 SELECT COUNT(*) AS mapped_agents
 FROM agent_role_mappings;
@@ -108,3 +108,6 @@ Não alterar o deploy principal por causa da falha isolada do preview. A configu
 ## 8. Bloqueios antes de produção
 
 Este PR prepara a migração e os controlos, mas não aplica SQL. A aplicação em produção exige confirmação do backup e validação do SQL em cópia isolada da D1. Nenhuma autonomia, agente novo, permissão, cron ou integração é activada nesta etapa.
+
+
+O campo `checksum` do ledger fica `NULL` nesta primeira migração porque o SQL não calcula o hash do próprio ficheiro. O futuro executor de migrações deverá calcular o SHA-256 externamente e validar o checksum antes de aplicar cada nova migração. Os dois ficheiros `0003` não são inseridos no ledger como se a ordem histórica fosse conhecida.
