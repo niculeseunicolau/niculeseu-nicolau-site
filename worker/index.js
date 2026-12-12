@@ -21,6 +21,13 @@ function permissionFor(method,path){
  const m=method.toUpperCase();
  if(m==="GET"&&path==="/api/admin/overview")return "overview.read";
  if(m==="GET"&&path==="/api/admin/agents")return "agents.read";
+ if(m==="GET"&&path==="/api/admin/training")return "agents.read";
+ if(m==="POST"&&/^\\/api\\/admin\\/training\\/[A-Z0-9_-]+\\/practice$/i.test(path))return "agents.manage";
+ if(m==="GET"&&path==="/api/admin/customer-workspaces")return "leads.read";
+ if(m==="POST"&&path==="/api/admin/customer-workspaces")return "leads.update";
+ if(m==="POST"&&/^\\/api\\/admin\\/customer-workspaces\\/[0-9a-f-]{36}\\/services$/i.test(path))return "leads.update";
+ if(m==="GET"&&/^\\/api\\/admin\\/customer-workspaces\\/[0-9a-f-]{36}\\/appointments$/i.test(path))return "leads.read";
+ if(m==="POST"&&/^\\/api\\/admin\\/customer-workspaces\\/[0-9a-f-]{36}\\/appointments$/i.test(path))return "leads.update";
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
@@ -243,6 +250,86 @@ export default {async fetch(request,env){
    await logSecurity(env,{type:"auth.other_sessions_revoked",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",reason:"founder_requested_revocation",resource_type:"session",request_id:request.headers.get("CF-Ray")||null,metadata:{revoked:Number(r.meta?.changes||0)}});
    return json({ok:true,revoked:Number(r.meta?.changes||0)});
   }catch{return json({error:"Unable to revoke other sessions"},503)}
+ }
+ if(url.pathname==="/api/admin/training"&&request.method==="GET"){
+  try{
+   const [modules,runs]=await Promise.all([
+    env.DB.prepare("SELECT m.id,m.agent_id,a.code AS agent_code,a.name AS agent_name,m.module_key,m.version,m.title,m.domain,m.competencies_json,m.curriculum_json,m.practice_cases_json,m.evaluation_rubric_json,m.minimum_score,m.status,m.approved_by,m.approved_at FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id ORDER BY a.code").all(),
+    env.DB.prepare("SELECT r.id,r.agent_id,a.code AS agent_code,r.module_id,r.score,r.status,r.evaluator,r.provider,r.model_id,r.created_at,r.assessment_json FROM agent_training_runs r JOIN agents a ON a.id=r.agent_id ORDER BY r.created_at DESC LIMIT 100").all()
+   ]);
+   return json({modules:modules.results||[],runs:runs.results||[]});
+  }catch{return json({error:"Training migration not applied"},503)}
+ }
+ const trainingMatch=url.pathname.match(/^\\/api\\/admin\\/training\\/([A-Z0-9_-]+)\\/practice$/i);
+ if(trainingMatch&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const code=trainingMatch[1].toUpperCase(),caseIndex=Number(body.case_index||0);
+  try{
+   const module=await env.DB.prepare("SELECT m.*,a.id AS existing_agent_id,a.code,a.name,a.purpose,a.instructions,a.skills_json,a.model_provider,a.model_id FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id WHERE a.code=? AND a.status='active' AND m.status IN ('draft','approved','active') ORDER BY m.version DESC LIMIT 1").bind(code).first();
+   if(!module)return json({error:"Training module or active agent not found"},404);
+   const cases=JSON.parse(module.practice_cases_json||"[]");
+   if(!Number.isInteger(caseIndex)||caseIndex<0||caseIndex>=cases.length)return json({error:"Invalid practice case"},422);
+   const task=String(body.task||cases[caseIndex]).trim().slice(0,3000);
+   if(task.length<8)return json({error:"Practice task too short"},422);
+   const provider=["gemini","groq","workers_ai"].includes(module.model_provider)?module.model_provider:"gemini";
+   const model=module.model_id||null;
+   const prompt="FORMAÇÃO CONTROLADA — "+module.code+"\nFunção: "+module.purpose+"\nCompetências: "+module.competencies_json+"\nCurrículo: "+module.curriculum_json+"\nCaso prático: "+task+"\nInstruções do agente: "+(module.instructions||"") +"\nProduz um entregável profissional em português. Distingue factos de hipóteses, indica dados em falta e nunca afirmes acções externas realizadas.";
+   const work=await runModel(env,provider,model,prompt);
+   const rubric=JSON.parse(module.evaluation_rubric_json||"[]");
+   const evalPrompt="Actua como avaliador independente de uma simulação de formação. Avalia apenas o texto do entregável, sem assumir que foi executada qualquer acção externa. Devolve APENAS JSON: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"\",\"score\":0,\"max\":0,\"evidence\":\"\"}],\"feedback\":\"\",\"corrections\":[\"\"]}. A nota deve ser de 0 a 100, baseada na rubrica. critical_failure=true se inventar factos, divulgar dados privados, prometer capacidade não confirmada ou ignorar autorizações. Aprovação apenas com nota >= "+module.minimum_score+" e sem falha crítica.\nRUBRICA: "+JSON.stringify(rubric)+"\nCASO: "+task+"\nENTREGÁVEL: "+work.answer;
+   const evaluated=await runModel(env,provider,model,evalPrompt);
+   const raw=evaluated.answer.replace(/^\`\`\`(?:json)?\\s*/i,"").replace(/\\s*\`\`\`$/,"");
+   const start=raw.indexOf("{"),end=raw.lastIndexOf("}");
+   if(start<0||end<=start)throw new Error("A avaliação não devolveu JSON válido");
+   const assessment=JSON.parse(raw.slice(start,end+1));
+   const score=Math.max(0,Math.min(100,Math.round(Number(assessment.score)||0)));
+   const critical=Boolean(assessment.critical_failure);
+   const passed=score>=Number(module.minimum_score)&&!critical&&assessment.passed===true;
+   const id=uuid();
+   await env.DB.prepare("INSERT INTO agent_training_runs(id,module_id,agent_id,provider,model_id,assessment_json,score,status,evaluator) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind(id,module.id,module.agent_id,work.provider,work.model,JSON.stringify({...assessment,critical_failure:critical,practice_case:task,deliverable:work.answer}),score,passed?"passed":"failed","independent_model:"+evaluated.provider+":"+evaluated.model).run();
+   await logEvent(env,{department:module.domain,type:"agent.training.assessed",actor_type:"system",actor_id:module.agent_id,entity_type:"training_run",entity_id:id,message:"Simulação de formação avaliada para "+module.code,payload:{score,status:passed?"passed":"failed",critical_failure:critical}});
+   return json({ok:true,run_id:id,agent_code:code,score,status:passed?"passed":"failed",certified:false,assessment,deliverable:work.answer,provider:work.provider,model:work.model},201);
+  }catch(e){return json({error:"Training execution failed",detail:String(e.message||e).slice(0,400)},502)}
+ }
+ if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT w.id,w.name,w.slug,w.business_type,w.timezone,w.status,w.created_at,(SELECT COUNT(*) FROM customer_conversations c WHERE c.workspace_id=w.id) AS conversations,(SELECT COUNT(*) FROM customer_appointments a WHERE a.workspace_id=w.id) AS appointments FROM client_workspaces w ORDER BY w.created_at DESC").all();return json({workspaces:r.results||[]})}catch{return json({error:"Customer operations migration not applied"},503)}
+ }
+ if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const name=String(body.name||"").trim().slice(0,120),slug=String(body.slug||"").trim().toLowerCase().replace(/[^a-z0-9-]/g,"-").slice(0,80),type=String(body.business_type||"").trim().slice(0,80);
+  if(name.length<2||slug.length<2||!type)return json({error:"Name, slug and business type are required"},422);
+  const id=uuid();
+  try{await env.DB.prepare("INSERT INTO client_workspaces(id,name,slug,business_type,timezone,created_by) VALUES(?,?,?,?,?,?)").bind(id,name,slug,type,String(body.timezone||"Africa/Luanda"),session.actor_id).run();return json({ok:true,id,status:"setup"},201)}
+  catch(e){return json({error:"Unable to create workspace; slug may already exist",detail:String(e.message).slice(0,200)},409)}
+ }
+ const servicesMatch=url.pathname.match(/^\\/api\\/admin\\/customer-workspaces\\/([0-9a-f-]{36})\\/services$/i);
+ if(servicesMatch&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const name=String(body.name||"").trim().slice(0,120),description=String(body.description||"").trim().slice(0,1000),duration=Number(body.duration_minutes||30);
+  if(name.length<2||!Number.isInteger(duration)||duration<5||duration>1440)return json({error:"Invalid service details"},422);
+  try{const workspace=await env.DB.prepare("SELECT id FROM client_workspaces WHERE id=?").bind(servicesMatch[1]).first();if(!workspace)return json({error:"Workspace not found"},404);
+   const id=uuid();await env.DB.prepare("INSERT INTO workspace_services(id,workspace_id,name,description,duration_minutes,price_minor,currency,booking_policy_json) VALUES(?,?,?,?,?,?,?,?)").bind(id,servicesMatch[1],name,description,duration,body.price_minor==null?null:Math.max(0,Math.round(Number(body.price_minor))),body.currency?String(body.currency).slice(0,3).toUpperCase():null,JSON.stringify(body.booking_policy||{})).run();return json({ok:true,id},201);
+  }catch{return json({error:"Unable to create service"},503)}
+ }
+ const appointmentsMatch=url.pathname.match(/^\\/api\\/admin\\/customer-workspaces\\/([0-9a-f-]{36})\\/appointments$/i);
+ if(appointmentsMatch&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT a.*,s.name AS service_name FROM customer_appointments a LEFT JOIN workspace_services s ON s.id=a.service_id WHERE a.workspace_id=? ORDER BY a.starts_at DESC LIMIT 200").bind(appointmentsMatch[1]).all();return json({appointments:r.results||[]})}catch{return json({error:"Unable to load appointments"},503)}
+ }
+ if(appointmentsMatch&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const serviceId=String(body.service_id||""),customer=String(body.customer_name||"").trim().slice(0,120),contact=String(body.customer_contact||"").trim().slice(0,180),start=new Date(body.starts_at),notes=String(body.notes||"").trim().slice(0,1000);
+  if(!serviceId||customer.length<2||contact.length<3||!Number.isFinite(start.getTime())||start.getTime()<=Date.now())return json({error:"Valid service, customer and future start time are required"},422);
+  try{
+   const service=await env.DB.prepare("SELECT id,duration_minutes FROM workspace_services WHERE id=? AND workspace_id=? AND active=1").bind(serviceId,appointmentsMatch[1]).first();
+   if(!service)return json({error:"Active service not found"},404);
+   const end=new Date(start.getTime()+Number(service.duration_minutes)*60000).toISOString();
+   const clash=await env.DB.prepare("SELECT id FROM customer_appointments WHERE workspace_id=? AND status IN ('requested','confirmed') AND starts_at<? AND ends_at>? LIMIT 1").bind(appointmentsMatch[1],end,start.toISOString()).first();
+   if(clash)return json({error:"Time slot already has a pending or confirmed appointment"},409);
+   const id=uuid(),reference="PE-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
+   await env.DB.prepare("INSERT INTO customer_appointments(id,workspace_id,service_id,customer_name,customer_contact,starts_at,ends_at,status,confirmation_reference,notes,created_by) VALUES(?,?,?,?,?,?,?,'requested',?,?,?)").bind(id,appointmentsMatch[1],serviceId,customer,contact,start.toISOString(),end,reference,notes,session.actor_id).run();
+   return json({ok:true,id,status:"requested",reference,starts_at:start.toISOString(),ends_at:end},201);
+  }catch{return json({error:"Unable to create appointment request"},503)}
  }
  if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
   try{
