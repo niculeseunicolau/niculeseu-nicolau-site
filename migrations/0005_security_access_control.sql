@@ -65,6 +65,16 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_time ON login_attempts(ip_hash,attempted_at);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_time ON login_attempts(attempted_at);
 
+-- Public contact form throttling stores hashes only, not raw IP addresses or emails.
+CREATE TABLE IF NOT EXISTS contact_rate_limits (
+  id TEXT PRIMARY KEY,
+  ip_hash TEXT NOT NULL,
+  email_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_contact_rate_ip_time ON contact_rate_limits(ip_hash,created_at);
+CREATE INDEX IF NOT EXISTS idx_contact_rate_email_time ON contact_rate_limits(email_hash,created_at);
+
 -- Approval integrity binds a decision to the exact stored payload and an expiry.
 -- Legacy approvals without an integrity row remain visible but cannot be approved.
 CREATE TABLE IF NOT EXISTS approval_integrity (
