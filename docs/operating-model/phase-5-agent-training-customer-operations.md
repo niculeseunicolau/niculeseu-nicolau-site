@@ -1,6 +1,6 @@
 # Fase 5 — Formação, ferramentas e execução comercial
 
-**Estado:** base de dados, currículos, API de treino e painel de formação implementados na branch de revisão; integração de canais externos e identidade individual ainda carecem de implementação/validação.  
+**Estado em 12-12-2026:** migrações 0006/0007, 12 currículos, catálogo de ferramentas, API de treino e painel administrativo estão na branch de revisão. As migrações foram aplicadas numa D1 isolada de restauração; 12 módulos e 6 ferramentas foram confirmados. O build Cloudflare Preview terminou com sucesso. A Fase 5 NÃO está concluída nem activada em produção: faltam identidade individual/MFA, testes HTTP autenticados, execução real das simulações, integração de canais externos e validação de disponibilidade/agendamento.  
 **Base:** fases 1–4B integradas.  
 **Regra:** evoluir o Worker, D1 e painel existentes. Não criar segundo CRM, Worker, executor ou agentes duplicados.
 
@@ -198,3 +198,29 @@ Nenhum segredo de fornecedor vai para D1. credential_reference é apenas referê
 - 0007 cria 12 currículos (um por agente existente) e 6 ferramentas no catálogo, todas `enabled=0`.
 - Não foram concedidas ferramentas, não foram activados canais e não foi aplicada nenhuma migração 0006/0007 em produção.
 - Pendências de conclusão: autenticação individual/MFA real, interface de gestão de clientes/agenda, webchat público, integração de canal externo, testes E2E e validação da execução em Preview.
+
+
+## 9. Evidência de validação e bloqueios remanescentes
+
+### Validado
+- Build de pré-visualização do Worker concluído com sucesso no Cloudflare.
+- Migrações 0006 e 0007 aplicadas na base D1 isolada de restauração, sem tocar na D1 de produção.
+- Verificados 12 módulos de formação ligados aos 12 agentes existentes.
+- Verificadas 6 entradas no catálogo de ferramentas; todas permanecem desactivadas.
+- Verificadas as tabelas de identidade e atendimento criadas pela migração.
+- Corrigida a autorização de leitura dos serviços por workspace.
+
+### Não validado / ainda não implementado
+- Login por contas individuais, convites, MFA TOTP, códigos de recuperação e recuperação de palavra-passe: a migração cria as tabelas, mas o Worker continua a autenticar pelo segredo fundador existente. Não activar contas nem afirmar que MFA está operacional.
+- Teste HTTP autenticado das rotas de formação e atendimento: o endpoint de preview não ficou acessível pelo mecanismo de verificação disponível. Build bem-sucedido não prova execução funcional.
+- Execução de simulações para os 12 agentes, revisão independente dos resultados e certificação: currículos e avaliador estão preparados, mas nenhum agente está certificado.
+- Canais de entrada/saída (WhatsApp, Instagram, Facebook, email e webchat), webhooks, adaptadores de mensagens, consentimento/opt-out operacional e monitorização: apenas o esquema de dados está preparado. Não existe atendimento autónomo 24/7 activo.
+- Horários de funcionamento, disponibilidade real, confirmação/cancelamento, lembretes e integração de agenda: não implementados integralmente. O endpoint actual cria pedidos de marcação, não confirma reservas.
+- Nenhuma ferramenta foi activada ou concedida a agentes; pagamentos permanecem bloqueados.
+
+### Próximos critérios obrigatórios para encerrar
+1. Implementar e testar contas individuais, MFA, recuperação e associação de sessão a identidade, mantendo um caminho de rollback do acesso fundador.
+2. Testar em ambiente isolado todas as rotas e permissões com sessão autenticada; testar criação de workspace, serviço e pedido de marcação, conflitos e limites.
+3. Implementar pelo menos um canal real com webhook validado e consentimento/opt-out, antes de vender atendimento automatizado como serviço disponível.
+4. Executar as simulações de formação, corrigir reprovações e certificar apenas com nota >=85/100 e sem falha crítica.
+5. Só depois de revisão, aprovação e backup, aplicar migrações em produção e publicar Worker/Pages.
