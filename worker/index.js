@@ -112,6 +112,11 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/events")return "events.read";
  if(m==="GET"&&path==="/api/admin/knowledge")return "knowledge.read";
  if(m==="POST"&&path==="/api/admin/knowledge")return "knowledge.write";
+ if(m==="PATCH"&&/^\/api\/admin\/knowledge\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
+ if(m==="POST"&&/^\/api\/admin\/knowledge\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
+ if(m==="GET"&&path==="/api/admin/memory")return "knowledge.read";
+ if(m==="POST"&&path==="/api/admin/memory")return "knowledge.write";
+ if(m==="POST"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
  if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/leads")return "leads.read";
@@ -142,16 +147,38 @@ Para decisões sensíveis, pagamentos, contratos, publicação pública, mensage
 Quando receberes uma tarefa, apresenta objectivo, passos, agente recomendado e resultado esperado. Não afirmes que delegaste uma tarefa: o sistema ainda regista tarefas para execução controlada.`;
 function uuid(){return crypto.randomUUID()}
 async function ensureConversation(env,id){if(id){const row=await env.DB.prepare("SELECT id FROM ai_conversations WHERE id=? AND status='open'").bind(id).first();if(row)return id}const next=uuid();await env.DB.prepare("INSERT INTO ai_conversations(id,title,channel) VALUES(?,?,'internal')").bind(next,"Conversa com a IA Mãe").run();return next}
-async function geminiReply(env,history){
+async function geminiReply(env,history,knowledgeContext=""){
  if(!env.GEMINI_API_KEY)return {error:"GEMINI_NOT_CONFIGURED"};
  const model=env.GEMINI_MODEL||"gemini-3.8-flash";
  const contents=history.filter(x=>x.role==="user"||x.role==="model").map(x=>({role:x.role,parts:[{text:x.content}]}));
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_PROMPT}]},contents,generationConfig:{temperature:0.35,maxOutputTokens:1400}})});
+ const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_PROMPT+"\n\n"+knowledgeContext}]},contents,generationConfig:{temperature:0.35,maxOutputTokens:1400}})});
  const data=await response.json().catch(()=>({}));
  if(!response.ok)return {error:"GEMINI_REQUEST_FAILED",status:response.status,detail:data?.error?.message||"Gemini API request failed"};
  const answer=(data.candidates?.[0]?.content?.parts||[]).map(x=>x.text||"").join("\n").trim();
  if(!answer)return {error:"GEMINI_EMPTY_RESPONSE"};
  return {answer,model};
+}
+
+
+function knowledgeTokens(value){
+ const stop=new Set(["para","com","sem","uma","uns","das","dos","que","por","the","and","for","from","this","that","are","was","como","mais","sobre","entre","pela","pelo","nas","nos","aos"]);
+ return [...new Set((String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").match(/[a-z0-9]{3,}/g)||[]).filter(x=>!stop.has(x)))].slice(0,12);
+}
+function rankKnowledgeRows(rows,query,kind,limit){
+ const tokens=knowledgeTokens(query);
+ return (rows||[]).map(row=>{const title=String(row.title||"").toLowerCase(),content=String(row.content||"").toLowerCase(),tags=String(row.tags_json||"").toLowerCase();let score=0;for(const token of tokens){if(title.includes(token))score+=6;if(tags.includes(token))score+=4;if(content.includes(token))score+=1;}if(kind==="knowledge"&&["company_profile","service","pricing","policy","brand_guideline"].includes(row.knowledge_type))score+=1;return {...row,_score:score};}).sort((a,b)=>b._score-a._score||String(b.updated_at||"").localeCompare(String(a.updated_at||""))).filter(row=>row._score>0).slice(0,limit);
+}
+async function loadApprovedContext(env,department,query){
+ const scope=department||"*";
+ const [knowledgeResult,memoryResult]=await Promise.all([
+  env.DB.prepare("SELECT id,title,content,knowledge_type,department,source_type,source_reference,version,tags_json,valid_until,updated_at FROM knowledge_items WHERE status='approved' AND (valid_from IS NULL OR valid_from<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (valid_until IS NULL OR valid_until>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (access_level='company' OR (access_level='department' AND (?='*' OR department=?))) ORDER BY updated_at DESC LIMIT 50").bind(scope,scope).all().catch(()=>({results:null})),
+  env.DB.prepare("SELECT id,memory_type,title,content,department,source_type,source_reference,source_id,version,tags_json,expires_at,updated_at FROM operational_memory WHERE status='approved' AND (expires_at IS NULL OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (access_level='company' OR (access_level='department' AND (?='*' OR department=?))) ORDER BY updated_at DESC LIMIT 50").bind(scope,scope).all().catch(()=>({results:null}))
+ ]);
+ const knowledge=rankKnowledgeRows(knowledgeResult.results||[],query,"knowledge",8),memory=rankKnowledgeRows(memoryResult.results||[],query,"memory",5),parts=[],references=[];let remaining=15000;
+ for(const item of knowledge){if(remaining<=0)break;const block="[K:"+item.id+"] "+item.title+" | "+item.knowledge_type+" | v"+item.version+" | "+(item.source_reference||item.source_type)+"\n"+String(item.content||"").slice(0,Math.min(4000,remaining));parts.push(block);references.push({id:item.id,kind:"knowledge",title:item.title,version:item.version});remaining-=block.length;}
+ for(const item of memory){if(remaining<=0)break;const block="[M:"+item.id+"] "+item.title+" | "+item.memory_type+" | v"+item.version+" | "+(item.source_reference||item.source_type)+"\n"+String(item.content||"").slice(0,Math.min(2500,remaining));parts.push(block);references.push({id:item.id,kind:"memory",title:item.title,version:item.version});remaining-=block.length;}
+ const unavailable=!knowledgeResult.results||!memoryResult.results;
+ return {prompt:"BASE EMPRESARIAL APROVADA — fonte de verdade; respeita âmbito e validade:\n"+(parts.length?parts.join("\n---\n"):"Não existem registos aprovados e aplicáveis. Não inventes serviços, preços, políticas, decisões ou factos empresariais; declara a lacuna e pede validação ao Fundador.")+(unavailable?"\nA base de conhecimento/memória não está disponível.":""),references,unavailable};
 }
 
 async function logEvent(env,event){
@@ -192,8 +219,8 @@ export default {async fetch(request,env){
  if(url.pathname==="/health"&&request.method==="GET"){
   try{
    await env.DB.prepare("SELECT 1 AS ok").first();
-   const required=["0006_identity_training_customer_operations","0007_agent_curricula_and_tool_catalog","0008_sales_complete_playbook","0009_webchat_runtime_guardrails","0010_customer_operations_permission"];
-   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN (?,?,?,?,?)").bind(...required).all();
+   const required=["0006_identity_training_customer_operations","0007_agent_curricula_and_tool_catalog","0008_sales_complete_playbook","0009_webchat_runtime_guardrails","0010_customer_operations_permission","0011_central_knowledge_operational_memory"];
+   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN (?,?,?,?,?,?)").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const evaluatorReady=Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY);
@@ -706,7 +733,8 @@ export default {async fetch(request,env){
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,'user',?)").bind(uuid(),conversationId,message).run();
    const rows=await env.DB.prepare("SELECT role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 16").bind(conversationId).all();
    const history=(rows.results||[]).reverse();
-   const result=await geminiReply(env,history);
+   const context=await loadApprovedContext(env,"*",message);
+   const result=await geminiReply(env,history,context.prompt);
    if(result.error)return json({error:result.error,detail:result.detail||"Gemini API indisponível"},502);
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content,model) VALUES(?,?,'model',?,?)").bind(uuid(),conversationId,result.answer,result.model).run();
    return json({conversation_id:conversationId,answer:result.answer,model:result.model});
