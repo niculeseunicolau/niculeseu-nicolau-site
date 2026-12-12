@@ -219,13 +219,18 @@ export default {async fetch(request,env){
  if(url.pathname==="/health"&&request.method==="GET"){
   try{
    await env.DB.prepare("SELECT 1 AS ok").first();
-   const required=["0006_identity_training_customer_operations","0007_agent_curricula_and_tool_catalog","0008_sales_complete_playbook","0009_webchat_runtime_guardrails","0010_customer_operations_permission","0011_central_knowledge_operational_memory"];
+   const phase5Required=["0006_identity_training_customer_operations","0007_agent_curricula_and_tool_catalog","0008_sales_complete_playbook","0009_webchat_runtime_guardrails","0010_customer_operations_permission"];
+   const phase6Required=["0011_central_knowledge_operational_memory"];
+   const required=[...phase5Required,...phase6Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN (?,?,?,?,?,?)").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
+   const phase5Missing=missing.filter(id=>phase5Required.includes(id)),phase6Missing=missing.filter(id=>phase6Required.includes(id));
    const evaluatorReady=Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY);
-   if(missing.length||!evaluatorReady)return json({status:"degraded",checks:{database:"ok",phase5_migrations:missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured"},missing_migrations:missing,blockers:evaluatorReady?[]:["independent_training_evaluator"]},503);
-   return json({status:"ok",checks:{database:"ok",phase5_migrations:"ready",independent_training_evaluator:"ready"}});
+   const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured"};
+   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[]),...(!evaluatorReady?["independent_training_evaluator"]:[])];
+   if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,blockers},503);
+   return json({status:"ok",checks});
   }catch{return json({status:"unavailable"},503)}
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
@@ -899,6 +904,7 @@ export default {async fetch(request,env){
   const allowedTypes=["company_profile","service","pricing","policy","sop","decision","market_research","customer_context","brand_guideline","general"];
   if(title.length<3||content.length<10)return json({error:"Título e conteúdo são obrigatórios"},422);
   if(!["company","department","restricted"].includes(access)||!allowedTypes.includes(type))return json({error:"Tipo ou âmbito de acesso inválido"},422);
+  if(session.role!=="founder"&&access!=="company")return json({error:"Only Founder can create department or restricted knowledge"},403);
   if((validFrom&&Number.isNaN(Date.parse(validFrom)))||(validUntil&&Number.isNaN(Date.parse(validUntil)))||(validFrom&&validUntil&&validUntil<=validFrom))return json({error:"Datas de validade inválidas"},422);
   try{
    const id=uuid(),hash=await tokenHash(title+String.fromCharCode(10)+content),metadata={knowledge_type:type,department,access_level:access,source_type:session.role,source_reference:sourceReference||null,valid_from:validFrom,valid_until:validUntil,tags};
@@ -954,6 +960,7 @@ export default {async fetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const title=String(body.title||"").trim().slice(0,180),content=String(body.content||"").trim().slice(0,8000),department=String(body.department||"Geral").trim().slice(0,100),access=String(body.access_level||"company"),kind=String(body.memory_type||"lesson"),sourceReference=String(body.source_reference||"").trim().slice(0,1000),expires=body.expires_at?String(body.expires_at).slice(0,40):null,tags=Array.isArray(body.tags)?body.tags.map(x=>String(x).trim().slice(0,40)).filter(Boolean).slice(0,20):[];
   if(title.length<3||content.length<10||!["decision","lesson","task_outcome","preference","process"].includes(kind)||!["company","department","restricted"].includes(access))return json({error:"Tipo, âmbito, título ou conteúdo inválido"},422);
+  if(session.role!=="founder"&&access!=="company")return json({error:"Only Founder can create department or restricted memory"},403);
   if(expires&&Number.isNaN(Date.parse(expires)))return json({error:"Data de expiração inválida"},422);
   try{const id=uuid(),hash=await tokenHash(title+String.fromCharCode(10)+content),metadata={memory_type:kind,department,access_level:access,source_reference:sourceReference||null,expires_at:expires,tags};
    const results=await env.DB.batch([
