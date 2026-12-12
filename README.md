@@ -1,44 +1,79 @@
-# Niculeseu Nicolau — Personal Website
+# Pechoty Entertainment — AI Office
 
-Bilingual (Portuguese/English), responsive static website for the personal brand **Niculeseu Nicolau**.
+A founder-led digital business workspace for delivering AI services to companies, independent professionals and individuals.
 
-## Files
+## Product direction
 
-- `index.html` — page structure and content
-- `styles.css` — responsive visual system
-- `app.js` — language switch, mobile navigation and contact form
+Pechoty combines:
+- AI marketing research and content production
+- AI-assisted sales and lead qualification
+- CRM and customer follow-up
+- Internal operations and task coordination
+- A founder-controlled AI office led by the "IA Mãe"
 
-## Run locally
+The founder retains approval authority for public publishing, payments, contracts, bulk outreach and other sensitive actions.
 
-Open `index.html` in a browser. No build step, package manager, framework or paid dependency is required.
+## Current architecture
 
-## Deploy with Cloudflare Pages
+- Public website: static HTML/CSS/JavaScript on Cloudflare Pages.
+- Private office: `admin.html` on Cloudflare Pages.
+- API: Cloudflare Worker `niculeseu-company-api`.
+- Database: Cloudflare D1 `niculeseu-company-crm`.
+- AI provider: Gemini API called server-side by the Worker.
+- Credentials: Cloudflare Worker Secrets only.
 
-1. Create a Pages project connected to this GitHub repository.
-2. Select the `main` branch.
-3. Leave the build command empty.
-4. Use the repository root as the output directory.
-5. Deploy.
+## Database migrations
 
-The site is static and does not require environment variables or a server-side runtime.
+Apply migrations in order to the existing D1 database:
 
-## Contact form
+1. `migrations/0001_initial.sql` — original leads table.
+2. `migrations/0002_ai_office.sql` — agents, tasks, AI conversations/messages and automation events.
 
-No public email address has been supplied yet. The form prepares an email using the visitor's default email application and leaves the recipient blank. The visitor must enter the destination and confirm sending. The form does not submit data to a server.
+The second migration is additive and preserves existing leads.
 
-## Portfolio integrity
+## Worker secrets and variables
 
-The three portfolio panels are explicitly labelled as concepts. They are illustrative examples, not claims of completed client work, contracts or measured results.
+Required:
+- `ADMIN_TOKEN` — Secret used to protect all admin API routes.
 
-## Customisation
+For Gemini chat:
+- `GEMINI_API_KEY` — Secret. Never expose it in frontend code.
+- Optional `GEMINI_MODEL` — plain-text variable; defaults to `gemini-2.5-flash`.
 
-- Update the public contact recipient in `app.js` once an address is provided.
-- Update the page metadata in `index.html` if the public positioning changes.
-- The website uses the visual palette: white, `#2563EB`, `#EFF6FF` and `#111827`.
+WhatsApp Cloud API is not active until these are configured and end-to-end tests pass:
+- `WHATSAPP_ACCESS_TOKEN` — Secret.
+- `WHATSAPP_PHONE_NUMBER_ID` — variable.
+- `WHATSAPP_VERIFY_TOKEN` — Secret.
+- Webhook verification and message send/receive flows must be implemented and tested before claiming availability.
 
+## Admin workspace
 
-## Hosting
+Open `/admin.html` and authenticate with `ADMIN_TOKEN`.
 
-Cloudflare Pages project: `niculeseu-nicolau-site` (Git integration, production branch `main`).
+Modules:
+- Overview and CRM pipeline
+- Gemini conversation with the IA Mãe
+- Agent directory
+- Task registration and status tracking
+- Leads CRM
+- Integration readiness
 
-Static site deployment configured through Cloudflare Pages. No build step is required. The production branch is main.
+Tasks are recorded in D1; they are not automatically executed by an agent yet. Gemini chat is only active when `GEMINI_API_KEY` is configured. WhatsApp and Notion remain pending integrations until their complete flows are implemented.
+
+## Security principles
+
+- Admin API requires a server-side bearer token.
+- Gemini credentials stay on the Worker.
+- Inputs are validated and bounded.
+- Sensitive external actions require founder approval.
+- Do not store credentials in GitHub, Pages assets, browser storage or source files.
+
+## Deployment
+
+Cloudflare Pages project: `niculeseu-nicolau-site` (production branch: `main`).
+
+Cloudflare Worker: `niculeseu-company-api`.
+
+D1 database: `niculeseu-company-crm`.
+
+No paid dependency is required by the static frontend. External AI and messaging providers may have their own quotas, eligibility rules or charges; confirm provider terms before enabling them.
