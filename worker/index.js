@@ -513,14 +513,13 @@ export default {async fetch(request,env){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const email=String(body.email||"").trim().toLowerCase(),name=String(body.display_name||"").trim().slice(0,120),role=String(body.role||"");
   if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||!["founder","operator","auditor"].includes(role))return json({error:"Email, nome e papel Founder/Operador/Auditor são obrigatórios."},422);
-  if(role==="founder"){
-   const existingFounder=await env.DB.prepare("SELECT COUNT(*) AS total FROM admin_users WHERE role='founder'").first();
-   if(Number(existingFounder.total||0)>0)return json({error:"A identidade individual do Fundador já foi criada ou convidada."},409);
-  }
   try{
-   const id=uuid(),salt=randomToken(16),placeholder=await passwordDigest(randomToken(32),salt),token=randomToken(32);
-   await env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,created_by,status) VALUES(?,?,?,?,?,?,?,'invited')").bind(id,email,name,role,placeholder,salt,session.actor_id).run();
-   await env.DB.prepare("INSERT INTO admin_user_invites(id,user_id,token_hash,expires_at,created_by) VALUES(?,?,?,?,?)").bind(uuid(),id,await tokenHash("invite:"+token),new Date(Date.now()+48*60*60*1000).toISOString(),session.actor_id).run();
+   const id=uuid(),inviteId=uuid(),salt=randomToken(16),placeholder=await passwordDigest(randomToken(32),salt),token=randomToken(32),inviteHash=await tokenHash("invite:"+token),expires=new Date(Date.now()+48*60*60*1000).toISOString();
+   const results=await env.DB.batch([
+    env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,created_by,status) SELECT ?,?,?,?,?,?,?,'invited' WHERE ?!='founder' OR NOT EXISTS(SELECT 1 FROM admin_users WHERE role='founder')").bind(id,email,name,role,placeholder,salt,session.actor_id,role),
+    env.DB.prepare("INSERT INTO admin_user_invites(id,user_id,token_hash,expires_at,created_by) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM admin_users WHERE id=? AND email=? AND role=? AND status='invited')").bind(inviteId,id,inviteHash,expires,session.actor_id,id,email,role)
+   ]);
+   if(!Number(results[0]?.meta?.changes||0)||!Number(results[1]?.meta?.changes||0))return json({error:"A identidade individual do Fundador já foi criada ou convidada."},409);
    await logSecurity(env,{type:"auth.user_invited",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"admin_user",resource_id:id});
    return json({ok:true,user_id:id,invite_url:new URL("/admin?invite="+token+"&email="+encodeURIComponent(email),SITE_ORIGIN).toString(),expires_in_hours:48,delivery:"manual_secure_share"},201);
   }catch(e){return json({error:"Não foi possível criar o convite. O email pode já existir."},409)}
