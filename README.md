@@ -24,13 +24,18 @@ The founder retains approval authority for public publishing, payments, contract
 
 ## Database migrations
 
-Apply migrations in order to the existing D1 database:
+The production D1 database contains a legacy history with two different files prefixed `0003`. Their historical execution order is not inferred. **Never re-run either legacy 0003 file.**
 
-1. `migrations/0001_initial.sql` — original leads table.
-2. `migrations/0002_ai_office.sql` — agents, tasks, AI conversations/messages and automation events.
-3. `migrations/0003_operational_intelligence.sql` — agent model assignments, execution runs, operational events, department messages, shared knowledge and human approvals.
+| Migration | Purpose | Production state |
+|---|---|---|
+| `0001_initial.sql` | Original leads table | Existing baseline |
+| `0002_ai_office.sql` | Agents, tasks, conversations and messages | Existing baseline |
+| `0003_admin_sessions.sql` | Founder sessions | Existing baseline |
+| `0003_operational_intelligence.sql` | Task runs, events, department messages, knowledge and approvals | Existing baseline |
+| `0004_safe_baseline_agent_reconciliation.sql` | Verified baseline ledger and mapping of the 12 legacy agents | Applied and verified |
+| `0005_security_access_control.sql` | Role permissions, revocable sessions, login/contact throttling, approval integrity and security audit | Prepared and tested in an isolated D1; production application is a separate approved step |
 
-The second migration is additive and preserves existing leads.
+The `0004` and `0005` migrations are additive. Migration `0005` does not alter or delete existing agent, task, lead, message, approval or execution history. Always back up and test against an isolated D1 before applying a new production migration.
 
 ## Worker secrets and variables
 
@@ -63,16 +68,31 @@ Modules:
 - Shared knowledge storage with department access
 - Leads CRM
 - Integration readiness
+- Security and permissions: role matrix, session controls, agent tool grants (deny by default) and security audit
 
 Tasks are recorded in D1. An assigned task can be executed explicitly by its agent from the task queue; the selected provider, model, output and errors are recorded in D1. This is controlled execution, not unattended autonomous scheduling. Gemini chat and agent execution are active only when a supported provider is configured. WhatsApp and Notion remain pending integrations until their complete flows are implemented and tested. The approvals table is reserved for founder decisions; no external publishing, payment, contract or bulk-contact action is executed by an agent.
 
 ## Security principles
 
-- Admin API requires a server-side bearer token.
-- Gemini credentials stay on the Worker.
-- Inputs are validated and bounded.
-- Sensitive external actions require founder approval.
-- Do not store credentials in GitHub, Pages assets, browser storage or source files.
+- `ADMIN_TOKEN` is held only as a Cloudflare Worker Secret and is exchanged for a server-side session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
+- Sessions have a 14-day absolute lifetime and expire after 7 days without activity; logout revokes the session.
+- Admin routes use server-side role/action permissions. Unmapped routes and missing permissions are denied.
+- Login is limited to five failed attempts per IP in 15 minutes. The public contact form is limited to five requests per IP and three per email in 10 minutes.
+- Request bodies are JSON and bounded; API responses include security headers and `Cache-Control: no-store`.
+- Public `/health` reports availability only; it does not expose internal counts.
+- Approval decisions are bound to the action type, title and exact payload hash, and expire after 24 hours. Legacy approvals without integrity metadata cannot be decided.
+- Agent tool permissions default to deny. No external tool executor is active, and no agent has a tool grant.
+- The roles `operator` and `auditor` are defined, but individual user accounts and role assignment are not yet provisioned.
+- Sensitive external actions require founder approval. Approval alone does not execute an external action.
+- Never store credentials in GitHub, Pages assets, browser storage or source files.
+
+## Operating architecture
+
+- [Phase 1 — Organisational architecture](docs/operating-model/phase-1-organizational-architecture.md)
+- [Phase 2 — Agent operating architecture](docs/operating-model/phase-2-agent-operating-architecture.md)
+- [Phase 3 — Technical execution blueprint](docs/operating-model/phase-3-technical-blueprint.md)
+- [Phase 4A — Safe baseline and legacy-agent reconciliation](docs/operating-model/phase-4a-safe-baseline-agent-reconciliation.md)
+- [Phase 4B — Security, permissions and operational control](docs/operating-model/phase-4b-security-access-control.md)
 
 ## Deployment
 

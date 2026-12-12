@@ -1,10 +1,57 @@
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
-const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type","Vary":"Origin"};
-function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors,...extraHeaders}})}
+const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
+const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
+function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...securityHeaders,...cors,...extraHeaders}})}
 function cookieValue(request,name){const raw=request.headers.get("Cookie")||"";for(const part of raw.split(";")){const p=part.trim();if(p.startsWith(name+"="))return p.slice(name.length+1)}return ""}
 function constantEqual(a,b){if(!a||!b||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
 async function tokenHash(value){const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("")}
-async function authorized(request,env){const token=cookieValue(request,"pechoty_session");if(!token)return false;const hash=await tokenHash(token);const row=await env.DB.prepare("SELECT token_hash FROM admin_sessions WHERE token_hash=? AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(hash).first();return Boolean(row)}
+async function getSession(request,env){
+ const token=cookieValue(request,"pechoty_session");if(!token)return null;
+ const hash=await tokenHash(token);
+ const row=await env.DB.prepare("SELECT s.token_hash,s.last_seen_at,c.role FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash WHERE s.token_hash=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").bind(hash).first();
+ if(!row)return null;
+ await env.DB.prepare("UPDATE admin_sessions SET last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND last_seen_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(hash).run();
+ return {token_hash:hash,role:row.role,actor_id:"founder"};
+}
+async function hasPermission(env,role,permission){
+ const row=await env.DB.prepare("SELECT enabled FROM role_permissions WHERE role=? AND permission_key=?").bind(role,permission).first();
+ return Boolean(row&&Number(row.enabled)===1);
+}
+function permissionFor(method,path){
+ const m=method.toUpperCase();
+ if(m==="GET"&&path==="/api/admin/overview")return "overview.read";
+ if(m==="GET"&&path==="/api/admin/agents")return "agents.read";
+ if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
+ if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
+ if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
+ if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
+ if(m==="PATCH"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
+ if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/run$/i.test(path))return "tasks.execute";
+ if(m==="POST"&&path==="/api/admin/ai/chat")return "ai.use";
+ if(m==="POST"&&path==="/api/admin/orchestrate")return "tasks.orchestrate";
+ if(m==="GET"&&path==="/api/admin/approvals")return "approvals.read";
+ if(m==="POST"&&path==="/api/admin/approvals")return "approvals.request";
+ if(m==="PATCH"&&/^\/api\/admin\/approvals\/[0-9a-f-]{36}$/i.test(path))return "approvals.decide";
+ if(m==="GET"&&path==="/api/admin/department-messages")return "messages.read";
+ if(m==="POST"&&path==="/api/admin/department-messages")return "messages.write";
+ if(m==="GET"&&path==="/api/admin/events")return "events.read";
+ if(m==="GET"&&path==="/api/admin/knowledge")return "knowledge.read";
+ if(m==="POST"&&path==="/api/admin/knowledge")return "knowledge.write";
+ if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
+ if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
+ if(m==="GET"&&path==="/api/admin/leads")return "leads.read";
+ if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
+ if(m==="GET"&&path.startsWith("/api/admin/security/"))return "security.read";
+ if(m==="POST"&&path==="/api/admin/security/sessions/revoke-others")return "security.manage";
+ if(m==="PATCH"&&/^\/api\/admin\/security\/roles\/(operator|auditor)\/permissions$/i.test(path))return "security.manage";
+ return null;
+}
+async function logSecurity(env,event){
+ const metadata=JSON.stringify(event.metadata||{});
+ if(metadata.length>4000)throw new Error("Security audit metadata too large");
+ await env.DB.prepare("INSERT INTO security_audit_log(id,event_type,actor_type,actor_id,role,resource_type,resource_id,outcome,reason,request_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+ .bind(uuid(),event.type,event.actor_type||"system",event.actor_id||null,event.role||null,event.resource_type||null,event.resource_id||null,event.outcome||"info",event.reason||null,event.request_id||null,metadata).run();
+}
 const statuses=["new","contacted","qualified","proposal_sent","won","lost"];
 const taskStatuses=["pending","in_progress","completed","failed","cancelled"];
 const priorities=["low","normal","high","urgent"];
@@ -65,32 +112,64 @@ async function runModel(env,provider,model,prompt){
 export default {async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
  if(url.pathname==="/health"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM leads) AS leads,(SELECT COUNT(*) FROM agents WHERE status='active') AS agents,(SELECT COUNT(*) FROM operational_events) AS events,(SELECT COUNT(*) FROM task_runs) AS runs,(SELECT COUNT(*) FROM knowledge_items) AS knowledge,(SELECT COUNT(*) FROM human_approvals WHERE status='pending') AS pending_approvals").first();return json({status:"ok",database:"connected",operational_schema:true,agents:Number(r.agents||0),events:Number(r.events||0),task_runs:Number(r.runs||0),knowledge_items:Number(r.knowledge||0),pending_approvals:Number(r.pending_approvals||0),total_leads:Number(r.leads||0)})}
-  catch{return json({status:"error",database:"unavailable"},503)}
+  try{await env.DB.prepare("SELECT 1 AS ok").first();return json({status:"ok"})}
+  catch{return json({status:"unavailable"},503)}
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
- if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
+ if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...securityHeaders,...cors}});
+ if(["POST","PATCH"].includes(request.method)){
+  const contentType=request.headers.get("Content-Type")||"";
+  if(!contentType.toLowerCase().startsWith("application/json"))return json({error:"Content-Type must be application/json."},415);
+  const declared=Number(request.headers.get("Content-Length")||0);
+  if(declared>65536)return json({error:"Request too large."},413);
+  const actual=(await request.clone().arrayBuffer()).byteLength;
+  if(actual>65536)return json({error:"Request too large."},413);
+  if(url.pathname==="/api/contact"&&actual>12000)return json({error:"Request too large."},413);
+ }
 
  if(url.pathname==="/api/auth/login"&&request.method==="POST"){
   if(!env.ADMIN_TOKEN)return json({error:"Credencial administrativa não configurada no Worker."},503);
-  let body;try{body=await request.json()}catch{return json({error:"Pedido inválido."},400)}
-  const password=String(body.password||"");
-  if(!constantEqual(password,env.ADMIN_TOKEN))return json({error:"Credenciais inválidas."},401);
+  const requestId=request.headers.get("CF-Ray")||uuid();
+  const ipHash=await tokenHash("login:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
   try{
+   await env.DB.prepare("DELETE FROM login_attempts WHERE attempted_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").run();
+   await env.DB.prepare("DELETE FROM security_audit_log WHERE created_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-180 days')").run();
+   const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM login_attempts WHERE ip_hash=? AND succeeded=0 AND attempted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(ipHash).first();
+   if(Number(recent.total||0)>=5){
+    await logSecurity(env,{type:"auth.login_rate_limited",outcome:"denied",reason:"five_failed_attempts_in_15_minutes",request_id:requestId});
+    return json({error:"Demasiadas tentativas. Aguarde 15 minutos."},429);
+   }
+   let body;try{body=await request.json()}catch{return json({error:"Pedido inválido."},400)}
+   const password=String(body.password||"");
+   if(password.length>1024){
+    await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
+    await logSecurity(env,{type:"auth.login_failed",outcome:"denied",reason:"credential_length_exceeded",request_id:requestId});
+    return json({error:"Credenciais inválidas."},401);
+   }
+   if(!constantEqual(password,env.ADMIN_TOKEN)){
+    await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
+    await logSecurity(env,{type:"auth.login_failed",outcome:"denied",reason:"invalid_credentials",request_id:requestId});
+    return json({error:"Credenciais inválidas."},401);
+   }
+   await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,1,?)").bind(uuid(),ipHash,requestId).run();
    const bytes=crypto.getRandomValues(new Uint8Array(32));
    const session=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
    const hash=await tokenHash(session),expires=new Date(Date.now()+14*24*60*60*1000).toISOString();
    await env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')").run();
    await env.DB.prepare("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)").bind(hash,expires).run();
-   return json({ok:true,expires_at:expires},200,{"Set-Cookie":"pechoty_session="+session+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=1209600"});
+   try{await env.DB.prepare("INSERT INTO admin_session_controls(token_hash,role) VALUES(?,'founder')").bind(hash).run()}
+   catch(e){await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash=?").bind(hash).run().catch(()=>{});throw e}
+   await logSecurity(env,{type:"auth.login_succeeded",actor_type:"founder",actor_id:"founder",role:"founder",outcome:"success",request_id:requestId});
+   return json({ok:true,expires_at:expires,role:"founder"},200,{"Set-Cookie":"pechoty_session="+session+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=1209600"});
   }catch{return json({error:"Não foi possível criar a sessão segura."},503)}
  }
  if(url.pathname==="/api/auth/session"&&request.method==="GET"){
-  return await authorized(request,env)?json({authenticated:true}):json({authenticated:false},401);
+  try{const session=await getSession(request,env);return session?json({authenticated:true,role:session.role}):json({authenticated:false},401)}
+  catch{return json({authenticated:false},401)}
  }
  if(url.pathname==="/api/auth/logout"&&request.method==="POST"){
   const token=cookieValue(request,"pechoty_session");
-  if(token){const hash=await tokenHash(token);await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash=?").bind(hash).run()}
+  if(token){const hash=await tokenHash(token);await env.DB.prepare("UPDATE admin_session_controls SET revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND revoked_at IS NULL").bind(hash).run();await logSecurity(env,{type:"auth.logout",actor_type:"founder",actor_id:"founder",role:"founder",outcome:"success",resource_type:"session",request_id:request.headers.get("CF-Ray")||null})}
   return json({ok:true},200,{"Set-Cookie":"pechoty_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"});
  }
 
@@ -100,10 +179,71 @@ export default {async fetch(request,env){
   if(typeof body.website==="string"&&body.website.trim())return json({ok:true});
   const name=String(body.name||"").trim().slice(0,120),email=String(body.email||"").trim().toLowerCase().slice(0,254),service=String(body.service||"").trim().slice(0,100),message=String(body.message||"").trim().slice(0,5000),locale=body.locale==="en"?"en":"pt";
   if(name.length<2||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||service.length<2||message.length<15)return json({error:"Please complete the required fields correctly."},422);
-  try{const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM leads WHERE email=? AND datetime(created_at)>=datetime('now','-10 minutes')").bind(email).first();if(Number(recent.total)>=3)return json({error:"Too many requests. Please try again later."},429);const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,NULL,?,?,?,'new','website')").bind(id,name,email,service,message,locale).run();return json({ok:true,reference:id},201)}catch{return json({error:"Unable to save your request right now."},503)}
+  try{
+   const ipHash=await tokenHash("contact:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
+   const emailHash=await tokenHash("contact-email:"+email);
+   await env.DB.prepare("DELETE FROM contact_rate_limits WHERE created_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").run();
+   const [ipRecent,emailRecent]=await Promise.all([
+    env.DB.prepare("SELECT COUNT(*) AS total FROM contact_rate_limits WHERE ip_hash=? AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')").bind(ipHash).first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM contact_rate_limits WHERE email_hash=? AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')").bind(emailHash).first()
+   ]);
+   if(Number(ipRecent.total||0)>=5||Number(emailRecent.total||0)>=3)return json({error:"Too many requests. Please try again later."},429);
+   await env.DB.prepare("INSERT INTO contact_rate_limits(id,ip_hash,email_hash) VALUES(?,?,?)").bind(uuid(),ipHash,emailHash).run();
+   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,NULL,?,?,?,'new','website')").bind(id,name,email,service,message,locale).run();
+   return json({ok:true,reference:id},201)
+  }catch{return json({error:"Unable to save your request right now."},503)}
  }
  if(!url.pathname.startsWith("/api/admin/"))return json({error:"Not found."},404);
- if(!await authorized(request,env))return json({error:"Unauthorized"},401);
+ let session;
+ try{session=await getSession(request,env)}catch{return json({error:"Unauthorized"},401)}
+ if(!session)return json({error:"Unauthorized"},401);
+ const requiredPermission=permissionFor(request.method,url.pathname);
+ if(!requiredPermission||!await hasPermission(env,session.role,requiredPermission)){
+  await logSecurity(env,{type:"auth.permission_denied",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:requiredPermission||"route_not_registered",resource_type:"route",resource_id:request.method+" "+url.pathname,request_id:request.headers.get("CF-Ray")||null}).catch(()=>{});
+  return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);
+ }
+ if(url.pathname==="/api/admin/security/overview"&&request.method==="GET"){
+  try{
+   const [sessions,failed,events,grants]=await Promise.all([
+    env.DB.prepare("SELECT COUNT(*) AS total FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash WHERE s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM login_attempts WHERE succeeded=0 AND attempted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM security_audit_log WHERE created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE permission='allow' AND enabled=1").first()
+   ]);
+   return json({role:session.role,active_sessions:Number(sessions.total||0),failed_logins_24h:Number(failed.total||0),security_events_24h:Number(events.total||0),active_agent_tool_grants:Number(grants.total||0),agent_tools_default:"deny"});
+  }catch{return json({error:"Security schema unavailable"},503)}
+ }
+ if(url.pathname==="/api/admin/security/audit"&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT id,event_type,actor_type,actor_id,role,resource_type,resource_id,outcome,reason,request_id,created_at FROM security_audit_log ORDER BY created_at DESC LIMIT 100").all();return json({events:r.results||[]})}
+  catch{return json({error:"Security audit unavailable"},503)}
+ }
+ if(url.pathname==="/api/admin/security/roles"&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT role,permission_key,enabled FROM role_permissions ORDER BY CASE role WHEN 'founder' THEN 0 WHEN 'operator' THEN 1 ELSE 2 END,permission_key").all();return json({permissions:r.results||[],assignable_roles:[]})}
+  catch{return json({error:"Role permissions unavailable"},503)}
+ }
+ if(url.pathname==="/api/admin/security/agent-permissions"&&request.method==="GET"){
+  try{const r=await env.DB.prepare("SELECT a.id,a.code,a.name,COUNT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN 1 END) AS active_grants,GROUP_CONCAT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN p.tool_key END) AS tools FROM agents a LEFT JOIN agent_tool_permissions p ON p.agent_id=a.id GROUP BY a.id,a.code,a.name ORDER BY a.code").all();return json({agents:r.results||[],default_policy:"deny",tool_execution_available:false})}
+  catch{return json({error:"Agent permissions unavailable"},503)}
+ }
+ const rolePermissionMatch=url.pathname.match(/^\/api\/admin\/security\/roles\/(operator|auditor)\/permissions$/i);
+ if(rolePermissionMatch&&request.method==="PATCH"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const role=rolePermissionMatch[1].toLowerCase(),permission=String(body.permission_key||"").trim(),enabled=body.enabled===true?1:body.enabled===false?0:null;
+  if(!permission||enabled===null)return json({error:"Permission and boolean enabled are required"},422);
+  try{
+   const result=await env.DB.prepare("UPDATE role_permissions SET enabled=? WHERE role=? AND permission_key=?").bind(enabled,role,permission).run();
+   if(!result.meta.changes)return json({error:"Role or permission not found"},404);
+   await logSecurity(env,{type:"security.role_permission_changed",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"role_permission",resource_id:role+":"+permission,request_id:request.headers.get("CF-Ray")||null,metadata:{enabled:Boolean(enabled)}});
+   return json({ok:true,role,permission_key:permission,enabled:Boolean(enabled)});
+  }catch{return json({error:"Unable to update role permission"},503)}
+ }
+ if(url.pathname==="/api/admin/security/sessions/revoke-others"&&request.method==="POST"){
+  try{
+   const r=await env.DB.prepare("UPDATE admin_session_controls SET revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash<>? AND revoked_at IS NULL").bind(session.token_hash).run();
+   await logSecurity(env,{type:"auth.other_sessions_revoked",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",reason:"founder_requested_revocation",resource_type:"session",request_id:request.headers.get("CF-Ray")||null,metadata:{revoked:Number(r.meta?.changes||0)}});
+   return json({ok:true,revoked:Number(r.meta?.changes||0)});
+  }catch{return json({error:"Unable to revoke other sessions"},503)}
+ }
  if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
   try{
    const [leads,tasks,agents,conversations]=await Promise.all([
@@ -200,19 +340,42 @@ export default {async fetch(request,env){
   try{const id=uuid();await env.DB.prepare("INSERT INTO agents(id,code,name,department,purpose,brain,model_provider,model_id,skills_json,instructions) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id,code,name,department,purpose,brain,provider,model,JSON.stringify(skills),instructions).run();await logEvent(env,{department,type:"agent.created",actor_type:"founder",entity_type:"agent",entity_id:id,message:"Novo agente criado: "+name});return json({ok:true,id},201)}catch(e){return json({error:"Não foi possível criar o agente. Verifique se o código já existe.",detail:String(e.message).slice(0,250)},409)}
  }
  if(url.pathname==="/api/admin/approvals"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT id,action_type,title,payload_json,status,requested_by,decided_by,decision_note,created_at,decided_at FROM human_approvals ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END,created_at DESC LIMIT 100").all();return json({approvals:r.results||[]})}catch{return json({error:"Approvals migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT h.id,h.action_type,h.title,h.payload_json,h.status,h.requested_by,h.decided_by,h.decision_note,h.created_at,h.decided_at,i.expires_at,CASE WHEN i.payload_hash IS NULL THEN 'legacy_unbound' WHEN i.expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN 'expired' ELSE 'bound' END AS integrity_status FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id ORDER BY CASE h.status WHEN 'pending' THEN 0 ELSE 1 END,h.created_at DESC LIMIT 100").all();return json({approvals:r.results||[]})}catch{return json({error:"Approvals migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/approvals"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const type=String(body.action_type||"sensitive"),title=String(body.title||"").trim().slice(0,180),payload=body.payload||{};
-  if(!["publish","payment","contract","bulk_contact","commercial_commitment","sensitive"].includes(type)||title.length<3)return json({error:"Tipo ou título de aprovação inválido"},422);
-  try{const id=uuid();await env.DB.prepare("INSERT INTO human_approvals(id,action_type,title,payload_json,requested_by) VALUES(?,?,?,?,?)").bind(id,type,title,JSON.stringify(payload),"founder").run();await logEvent(env,{type:"approval.requested",actor_type:"founder",entity_type:"approval",entity_id:id,message:"Aprovação solicitada: "+title});return json({ok:true,id,status:"pending"},201)}catch{return json({error:"Unable to create approval"},503)}
+  if(!["publish","payment","contract","bulk_contact","commercial_commitment","sensitive"].includes(type)||title.length<3||!payload||typeof payload!=="object"||Array.isArray(payload))return json({error:"Tipo, título ou conteúdo de aprovação inválido"},422);
+  const payloadJson=JSON.stringify(payload);if(payloadJson.length>12000)return json({error:"Approval payload too large"},413);
+  try{
+   const id=uuid(),payloadHash=await tokenHash(type+"\n"+title+"\n"+payloadJson),expires=new Date(Date.now()+24*60*60*1000).toISOString();
+   await env.DB.batch([
+    env.DB.prepare("INSERT INTO human_approvals(id,action_type,title,payload_json,requested_by) VALUES(?,?,?,?,?)").bind(id,type,title,payloadJson,session.actor_id),
+    env.DB.prepare("INSERT INTO approval_integrity(approval_id,payload_hash,expires_at) VALUES(?,?,?)").bind(id,payloadHash,expires)
+   ]);
+   await logEvent(env,{type:"approval.requested",actor_type:"founder",entity_type:"approval",entity_id:id,message:"Aprovação solicitada: "+title});
+   await logSecurity(env,{type:"approval.requested",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"approval",resource_id:id,request_id:request.headers.get("CF-Ray")||null,metadata:{action_type:type,payload_hash:payloadHash,expires_at:expires}});
+   return json({ok:true,id,status:"pending",expires_at:expires,payload_hash:payloadHash},201);
+  }catch{return json({error:"Unable to create approval"},503)}
  }
  const approvalMatch=url.pathname.match(/^\/api\/admin\/approvals\/([0-9a-f-]{36})$/i);
  if(approvalMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=String(body.status||""),note=String(body.note||"").slice(0,1000);if(!["approved","rejected"].includes(status))return json({error:"Decision must be approved or rejected"},422);
-  try{const r=await env.DB.prepare("UPDATE human_approvals SET status=?,decided_by='founder',decision_note=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'").bind(status,note,approvalMatch[1]).run();if(!r.meta.changes)return json({error:"Approval not found or already decided"},404);await logEvent(env,{type:"approval.decided",actor_type:"founder",entity_type:"approval",entity_id:approvalMatch[1],message:"Fundador "+status+" a aprovação"});return json({ok:true,status})}catch{return json({error:"Unable to record decision"},503)}
+  try{
+   const approval=await env.DB.prepare("SELECT h.action_type,h.title,h.payload_json,i.payload_hash,i.expires_at FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.status='pending'").bind(approvalMatch[1]).first();
+   if(!approval)return json({error:"Approval not found or already decided"},404);
+   if(!approval.payload_hash)return json({error:"Esta aprovação antiga não está vinculada a uma versão. Crie um novo pedido."},409);
+   const currentHash=await tokenHash(approval.action_type+"\n"+approval.title+"\n"+approval.payload_json);
+   if(!constantEqual(currentHash,approval.payload_hash))return json({error:"O conteúdo da aprovação foi alterado. Nova aprovação obrigatória."},409);
+   if(!approval.expires_at||approval.expires_at<=new Date().toISOString())return json({error:"A aprovação expirou. Crie um novo pedido."},409);
+   const r=await env.DB.prepare("UPDATE human_approvals SET status=?,decided_by=?,decision_note=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'").bind(status,session.actor_id,note,approvalMatch[1]).run();
+   if(!r.meta.changes)return json({error:"Approval not found or already decided"},404);
+   await env.DB.prepare("UPDATE approval_integrity SET decision_session_hash=? WHERE approval_id=?").bind(session.token_hash,approvalMatch[1]).run();
+   await logEvent(env,{type:"approval.decided",actor_type:"founder",entity_type:"approval",entity_id:approvalMatch[1],message:"Fundador "+status+" a aprovação"});
+   await logSecurity(env,{type:"approval.decided",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"approval",resource_id:approvalMatch[1],request_id:request.headers.get("CF-Ray")||null,metadata:{decision:status,payload_hash:approval.payload_hash}});
+   return json({ok:true,status});
+  }catch{return json({error:"Unable to record decision"},503)}
  }
  if(url.pathname==="/api/admin/department-messages"&&request.method==="GET"){
   const department=url.searchParams.get("department")||"";try{const r=department?await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id WHERE m.department=? ORDER BY m.created_at DESC LIMIT 100").bind(department).all():await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id ORDER BY m.created_at DESC LIMIT 100").all();return json({messages:r.results||[]})}catch{return json({error:"Department messaging migration not applied"},503)}
