@@ -81,7 +81,7 @@ async function loadTraining(){
   const runs=d.runs||[],modules=d.modules||[];
   $("trainingRows").innerHTML=modules.map(m=>{
    const last=runs.find(r=>r.module_id===m.id);
-   return '<tr><td><strong>'+esc(m.agent_code)+'</strong><br><span class="muted">'+esc(m.agent_name)+'</span></td><td>'+esc(m.domain)+'</td><td><span class="pill '+(m.status==="active"?"green":"amber")+'">'+esc(m.status)+'</span></td><td>'+esc(m.minimum_score)+'/100</td><td>'+(last?esc(last.score)+"/100 · "+esc(last.status):"Sem avaliação")+'</td><td><button class="btn secondary" data-train="'+esc(m.agent_code)+'">Praticar</button></td></tr>';
+   return '<tr><td><strong>'+esc(m.agent_code)+'</strong><br><span class="muted">'+esc(m.agent_name)+'</span><details style="margin-top:6px"><summary>Ver currículo</summary><pre style="white-space:pre-wrap;max-width:420px;max-height:260px;overflow:auto;font-size:11px">'+esc(m.curriculum_json)+'</pre><small>Competências: '+esc(m.competencies_json)+'</small></details></td><td>'+esc(m.domain)+'</td><td><span class="pill '+(m.status==="active"?"green":"amber")+'">'+esc(m.status)+'</span></td><td>'+esc(m.minimum_score)+'/100</td><td>'+(last?esc(last.score)+"/100 · "+esc(last.status):"Sem avaliação")+'</td><td><button class="btn secondary" data-train="'+esc(m.agent_code)+'">Praticar</button></td></tr>';
   }).join("")||'<tr><td colspan="6">Sem módulos de formação.</td></tr>';
  }catch(e){$("trainingRows").innerHTML='<tr><td colspan="6">'+esc(e.message)+'</td></tr>'}
 }
