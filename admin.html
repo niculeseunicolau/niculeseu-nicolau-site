@@ -45,7 +45,7 @@
 <section id="page-security" class="page hidden"><div class="page-head"><div><h1>Segurança e permissões</h1><p>Controlo de acesso, sessões, agentes e registo de segurança.</p></div><button id="refreshSecurity" class="btn secondary">Actualizar</button></div>
 <div class="grid stats"><div class="card"><div class="stat-label">Papel desta sessão</div><div class="stat-value" id="securityRole">—</div><div class="stat-foot">Autorização validada no Worker</div></div><div class="card"><div class="stat-label">Sessões activas</div><div class="stat-value" id="securitySessions">—</div><div class="stat-foot">Revogáveis pelo fundador</div></div><div class="card"><div class="stat-label">Falhas de login · 24h</div><div class="stat-value" id="securityFailedLogins">—</div><div class="stat-foot">Limite de 5 falhas por IP / 15 min</div></div><div class="card"><div class="stat-label">Permissões de ferramentas concedidas</div><div class="stat-value" id="securityAgentGrants">—</div><div class="stat-foot">Política padrão: negar</div></div></div>
 <div class="notice">Os papéis Operador e Auditor estão definidos, mas ainda não existem contas individuais para os atribuir. Os agentes não têm ferramentas executáveis ligadas; nenhuma permissão de ferramenta foi concedida.</div>
-<div class="card" style="margin-bottom:16px"><div class="toolbar"><strong class="section-title" style="margin:auto auto auto 0">Matriz de permissões por papel</strong></div><div class="table-wrap"><table><thead><tr><th>Papel</th><th>Permissão</th><th>Estado</th><th>Controlo</th></tr></thead><tbody id="securityRoleRows"></tbody></table></div></div>
+<div class="card" style="margin-bottom:16px"><h2 class="section-title">Contas de equipa</h2><form id="inviteUserForm" class="form-grid"><input id="inviteUserName" class="field" required placeholder="Nome"><input id="inviteUserEmail" class="field" type="email" required placeholder="Email"><select id="inviteUserRole" class="field"><option value="operator">Operador</option><option value="auditor">Auditor</option></select><button class="btn">Criar convite de 48 horas</button></form><div id="inviteUserNotice" class="muted" style="font-size:12px;margin-top:10px"></div><div class="table-wrap"><table><thead><tr><th>Nome</th><th>Email</th><th>Papel</th><th>Estado</th><th>MFA</th><th>Acção</th></tr></thead><tbody id="adminUserRows"></tbody></table></div></div><div class="card" style="margin-bottom:16px"><div class="toolbar"><strong class="section-title" style="margin:auto auto auto 0">Matriz de permissões por papel</strong></div><div class="table-wrap"><table><thead><tr><th>Papel</th><th>Permissão</th><th>Estado</th><th>Controlo</th></tr></thead><tbody id="securityRoleRows"></tbody></table></div></div>
 <div class="card" style="margin-bottom:16px"><div class="toolbar"><strong class="section-title" style="margin:auto auto auto 0">Permissões dos agentes</strong></div><div class="table-wrap"><table><thead><tr><th>Agente</th><th>Código</th><th>Permissões activas</th><th>Ferramentas</th></tr></thead><tbody id="securityAgentRows"></tbody></table></div></div>
 <div class="card" style="margin-bottom:16px"><div class="toolbar"><strong class="section-title" style="margin:auto auto auto 0">Sessões</strong><button id="revokeOtherSessions" class="btn ghost">Revogar outras sessões</button></div><p class="muted" style="font-size:12px">A sessão actual será preservada. A acção revoga todas as outras sessões activas.</p></div>
 <div class="card"><h2 class="section-title">Auditoria de segurança</h2><div class="table-wrap"><table><thead><tr><th>Evento</th><th>Resultado</th><th>Recurso</th><th>Motivo</th><th>Data</th></tr></thead><tbody id="securityAuditRows"></tbody></table></div></div>
@@ -159,11 +159,11 @@ $("appointmentForm").addEventListener("submit",async e=>{
 });
 async function loadSecurity(){
  try{
-  const [overview,roles,agents,audit]=await Promise.all([
+  const [overview,roles,agents,audit,users]=await Promise.all([
    req("/api/admin/security/overview"),
    req("/api/admin/security/roles"),
    req("/api/admin/security/agent-permissions"),
-   req("/api/admin/security/audit")
+   req("/api/admin/security/audit"),req("/api/admin/users")
   ]);
   $("securityRole").textContent=overview.role||"—";
   $("securitySessions").textContent=overview.active_sessions??"—";
@@ -171,6 +171,8 @@ async function loadSecurity(){
   $("securityAgentGrants").textContent=overview.active_agent_tool_grants??"—";
   const isFounder=overview.role==="founder";
   $("revokeOtherSessions").classList.toggle("hidden",!isFounder);
+  const userRows=users.users||[];
+  $("adminUserRows").innerHTML=userRows.map(u=>'<tr><td>'+esc(u.display_name)+'</td><td>'+esc(u.email)+'</td><td>'+esc(u.role)+'</td><td>'+esc(u.status)+'</td><td>'+(u.mfa_enabled?'Activo':'Pendente')+'</td><td>'+(isFounder&&u.status==='active'?'<button class="btn ghost" data-user-recovery="'+esc(u.id)+'">Gerar recuperação</button>':'—')+'</td></tr>').join("")||'<tr><td colspan="6">Sem contas individuais.</td></tr>';
   const permissions=roles.permissions||[];
   $("securityRoleRows").innerHTML=permissions.length?permissions.map(p=>'<tr><td>'+esc(p.role)+'</td><td>'+esc(p.permission_key)+'</td><td><span class="pill '+(p.enabled?'green':'amber')+'">'+(p.enabled?'Activada':'Desactivada')+'</span></td><td>'+(p.role==="founder"?'<span class="muted">Protegida</span>':isFounder?'<button class="btn ghost" data-role-permission data-role="'+esc(p.role)+'" data-permission="'+esc(p.permission_key)+'" data-enabled="'+(p.enabled?0:1)+'">'+(p.enabled?'Desactivar':'Activar')+'</button>':'<span class="muted">Só leitura</span>')+'</td></tr>').join(""):'<tr><td colspan="4">Sem permissões registadas.</td></tr>';
   const agentRows=agents.agents||[];
@@ -181,6 +183,17 @@ async function loadSecurity(){
 }
 
 $("refreshSecurity").addEventListener("click",loadSecurity);
+$("inviteUserForm").addEventListener("submit",async e=>{
+ e.preventDefault();$("inviteUserNotice").textContent="A criar convite...";
+ try{const d=await req("/api/admin/users/invitations",{method:"POST",body:JSON.stringify({display_name:$("inviteUserName").value,email:$("inviteUserEmail").value,role:$("inviteUserRole").value})});$("inviteUserNotice").textContent="Convite criado (48h). Partilhe este link por canal seguro: "+d.invite_url;$("inviteUserForm").reset();await loadSecurity()}
+ catch(err){$("inviteUserNotice").textContent=err.message}
+});
+$("adminUserRows").addEventListener("click",async e=>{
+ const b=e.target.closest("[data-user-recovery]");if(!b)return;
+ try{const d=await req("/api/admin/users/"+b.dataset.userRecovery+"/recovery",{method:"POST",body:"{}"});$("inviteUserNotice").textContent="Link de recuperação (30 min) para "+d.email+": "+d.recovery_url}
+ catch(err){$("inviteUserNotice").textContent=err.message}
+});
+
 $("securityRoleRows").addEventListener("click",async e=>{
  const b=e.target.closest("[data-role-permission]");if(!b)return;b.disabled=true;
  try{await req("/api/admin/security/roles/"+b.dataset.role+"/permissions",{method:"PATCH",body:JSON.stringify({permission_key:b.dataset.permission,enabled:b.dataset.enabled==="1"})});await loadSecurity()}
