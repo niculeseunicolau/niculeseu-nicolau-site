@@ -348,7 +348,7 @@ export default {async fetch(request,env){
   if(!["publish","payment","contract","bulk_contact","commercial_commitment","sensitive"].includes(type)||title.length<3||!payload||typeof payload!=="object"||Array.isArray(payload))return json({error:"Tipo, título ou conteúdo de aprovação inválido"},422);
   const payloadJson=JSON.stringify(payload);if(payloadJson.length>12000)return json({error:"Approval payload too large"},413);
   try{
-   const id=uuid(),payloadHash=await tokenHash(type+"\\n"+title+"\\n"+payloadJson),expires=new Date(Date.now()+24*60*60*1000).toISOString();
+   const id=uuid(),payloadHash=await tokenHash(type+"\n"+title+"\n"+payloadJson),expires=new Date(Date.now()+24*60*60*1000).toISOString();
    await env.DB.batch([
     env.DB.prepare("INSERT INTO human_approvals(id,action_type,title,payload_json,requested_by) VALUES(?,?,?,?,?)").bind(id,type,title,payloadJson,session.actor_id),
     env.DB.prepare("INSERT INTO approval_integrity(approval_id,payload_hash,expires_at) VALUES(?,?,?)").bind(id,payloadHash,expires)
@@ -366,7 +366,7 @@ export default {async fetch(request,env){
    const approval=await env.DB.prepare("SELECT h.action_type,h.title,h.payload_json,i.payload_hash,i.expires_at FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.status='pending'").bind(approvalMatch[1]).first();
    if(!approval)return json({error:"Approval not found or already decided"},404);
    if(!approval.payload_hash)return json({error:"Esta aprovação antiga não está vinculada a uma versão. Crie um novo pedido."},409);
-   const currentHash=await tokenHash(approval.action_type+"\\n"+approval.title+"\\n"+approval.payload_json);
+   const currentHash=await tokenHash(approval.action_type+"\n"+approval.title+"\n"+approval.payload_json);
    if(!constantEqual(currentHash,approval.payload_hash))return json({error:"O conteúdo da aprovação foi alterado. Nova aprovação obrigatória."},409);
    if(!approval.expires_at||approval.expires_at<=new Date().toISOString())return json({error:"A aprovação expirou. Crie um novo pedido."},409);
    const r=await env.DB.prepare("UPDATE human_approvals SET status=?,decided_by=?,decision_note=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'").bind(status,session.actor_id,note,approvalMatch[1]).run();
