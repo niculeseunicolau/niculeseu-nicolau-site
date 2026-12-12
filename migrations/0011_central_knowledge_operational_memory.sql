@@ -54,6 +54,20 @@ CREATE TABLE IF NOT EXISTS operational_memory (
 CREATE INDEX IF NOT EXISTS idx_operational_memory_status_scope ON operational_memory(status,access_level,department,updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_operational_memory_expiry ON operational_memory(status,expires_at);
 
+-- Version records are append-only. Corrections create a new version.
+CREATE TRIGGER IF NOT EXISTS knowledge_item_versions_no_update
+BEFORE UPDATE ON knowledge_item_versions
+BEGIN SELECT RAISE(ABORT,'Knowledge versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS knowledge_item_versions_no_delete
+BEFORE DELETE ON knowledge_item_versions
+BEGIN SELECT RAISE(ABORT,'Knowledge versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS operational_memory_versions_no_update
+BEFORE UPDATE ON operational_memory_versions
+BEGIN SELECT RAISE(ABORT,'Operational memory versions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS operational_memory_versions_no_delete
+BEFORE DELETE ON operational_memory_versions
+BEGIN SELECT RAISE(ABORT,'Operational memory versions are immutable'); END;
+
 CREATE TABLE IF NOT EXISTS operational_memory_versions (
  id TEXT PRIMARY KEY,
  memory_id TEXT NOT NULL REFERENCES operational_memory(id) ON DELETE RESTRICT,
