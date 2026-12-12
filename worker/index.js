@@ -133,6 +133,7 @@ export default {async fetch(request,env){
   const ipHash=await tokenHash("login:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
   try{
    await env.DB.prepare("DELETE FROM login_attempts WHERE attempted_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").run();
+   await env.DB.prepare("DELETE FROM security_audit_log WHERE created_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-180 days')").run();
    const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM login_attempts WHERE ip_hash=? AND succeeded=0 AND attempted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(ipHash).first();
    if(Number(recent.total||0)>=5){
     await logSecurity(env,{type:"auth.login_rate_limited",outcome:"denied",reason:"five_failed_attempts_in_15_minutes",request_id:requestId});
@@ -178,7 +179,19 @@ export default {async fetch(request,env){
   if(typeof body.website==="string"&&body.website.trim())return json({ok:true});
   const name=String(body.name||"").trim().slice(0,120),email=String(body.email||"").trim().toLowerCase().slice(0,254),service=String(body.service||"").trim().slice(0,100),message=String(body.message||"").trim().slice(0,5000),locale=body.locale==="en"?"en":"pt";
   if(name.length<2||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||service.length<2||message.length<15)return json({error:"Please complete the required fields correctly."},422);
-  try{const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM leads WHERE email=? AND datetime(created_at)>=datetime('now','-10 minutes')").bind(email).first();if(Number(recent.total)>=3)return json({error:"Too many requests. Please try again later."},429);const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,NULL,?,?,?,'new','website')").bind(id,name,email,service,message,locale).run();return json({ok:true,reference:id},201)}catch{return json({error:"Unable to save your request right now."},503)}
+  try{
+   const ipHash=await tokenHash("contact:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
+   const emailHash=await tokenHash("contact-email:"+email);
+   await env.DB.prepare("DELETE FROM contact_rate_limits WHERE created_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").run();
+   const [ipRecent,emailRecent]=await Promise.all([
+    env.DB.prepare("SELECT COUNT(*) AS total FROM contact_rate_limits WHERE ip_hash=? AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')").bind(ipHash).first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM contact_rate_limits WHERE email_hash=? AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')").bind(emailHash).first()
+   ]);
+   if(Number(ipRecent.total||0)>=5||Number(emailRecent.total||0)>=3)return json({error:"Too many requests. Please try again later."},429);
+   await env.DB.prepare("INSERT INTO contact_rate_limits(id,ip_hash,email_hash) VALUES(?,?,?)").bind(uuid(),ipHash,emailHash).run();
+   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,NULL,?,?,?,'new','website')").bind(id,name,email,service,message,locale).run();
+   return json({ok:true,reference:id},201)
+  }catch{return json({error:"Unable to save your request right now."},503)}
  }
  if(!url.pathname.startsWith("/api/admin/"))return json({error:"Not found."},404);
  let session;
