@@ -5,13 +5,14 @@
 -- 3. This migration does not insert, delete, rename, pause, or update rows in agents.
 -- 4. Mapping rows are metadata only; they do not grant tools or execution permissions.
 
-CREATE TABLE IF NOT EXISTS schema_baselines (
-  baseline_id TEXT PRIMARY KEY,
-  baseline_version TEXT NOT NULL,
-  schema_signature TEXT NOT NULL,
-  agent_count INTEGER NOT NULL,
-  verified_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  notes TEXT NOT NULL
+-- A new ledger starts with a verified baseline marker, not invented historical
+-- records for 0001/0002/0003. The checksum is nullable because SQL cannot
+-- calculate its own source-file hash; a future runner must compute it externally.
+CREATE TABLE IF NOT EXISTS d1_migrations (
+  migration_id TEXT PRIMARY KEY,
+  checksum TEXT,
+  applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  description TEXT NOT NULL
 );
 
 -- Establish the baseline only when the complete known schema and exact 12-agent
@@ -20,15 +21,11 @@ WITH expected(code) AS (VALUES
   ('MOTHER'),('SCOUT'),('CREATOR'),('SALES'),('SUPPORT'),('ANALYST'),
   ('OPERATIONS'),('MARKETING'),('PRODUCER'),('ADMIN'),('RESEARCH'),('COMMUNITY')
 )
-INSERT OR IGNORE INTO schema_baselines (
-  baseline_id, baseline_version, schema_signature, agent_count, notes
-)
+INSERT OR IGNORE INTO d1_migrations (migration_id, checksum, description)
 SELECT
-  'phase4-pre-0004',
-  'pre-0004',
-  'core-12-tables;agents-14-columns;legacy-12-agent-codes',
-  12,
-  'Existing D1 schema verified before Phase 4A; historical migration order intentionally not inferred.'
+  'baseline_verified_pre_0004',
+  NULL,
+  'Verified existing D1 schema and 12 legacy agents; historical 0003 order intentionally not inferred.'
 WHERE
   (SELECT COUNT(*) FROM sqlite_master
     WHERE type='table' AND name IN (
@@ -44,8 +41,7 @@ WHERE
   AND (SELECT COUNT(*) FROM agents) = 12
   AND (SELECT COUNT(*) FROM agents WHERE status='active') = 12
   AND NOT EXISTS (
-    SELECT 1
-    FROM expected
+    SELECT 1 FROM expected
     LEFT JOIN agents a ON a.code = expected.code
     WHERE a.id IS NULL
   );
@@ -85,8 +81,19 @@ SELECT
 FROM agents a
 JOIN mapping m ON m.agent_code = a.code
 WHERE EXISTS (
-  SELECT 1 FROM schema_baselines WHERE baseline_id='phase4-pre-0004'
+  SELECT 1 FROM d1_migrations WHERE migration_id='baseline_verified_pre_0004'
 );
+
+-- Record 0004 only after all 12 mappings exist. Never mark either 0003 file here.
+INSERT OR IGNORE INTO d1_migrations (migration_id, checksum, description)
+SELECT
+  '0004_safe_baseline_agent_reconciliation',
+  NULL,
+  'Adds verified baseline ledger and maps the 12 existing agents without changing agent records.'
+WHERE EXISTS (
+  SELECT 1 FROM d1_migrations WHERE migration_id='baseline_verified_pre_0004'
+)
+AND (SELECT COUNT(*) FROM agent_role_mappings) = 12;
 
 -- Deliberately no UPDATE/DELETE against agents, tasks, task_runs, approvals,
 -- leads, messages, knowledge, or operational history.
