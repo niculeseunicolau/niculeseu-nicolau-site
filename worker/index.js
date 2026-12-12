@@ -512,7 +512,11 @@ export default {async fetch(request,env){
   if(session.role!=="founder")return json({error:"Only founder can invite users."},403);
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const email=String(body.email||"").trim().toLowerCase(),name=String(body.display_name||"").trim().slice(0,120),role=String(body.role||"");
-  if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||!["operator","auditor"].includes(role))return json({error:"Email, nome e papel Operador/Auditor são obrigatórios."},422);
+  if(!/^\S+@\S+\.\S+$/.test(email)||name.length<2||!["founder","operator","auditor"].includes(role))return json({error:"Email, nome e papel Founder/Operador/Auditor são obrigatórios."},422);
+  if(role==="founder"){
+   const existingFounder=await env.DB.prepare("SELECT COUNT(*) AS total FROM admin_users WHERE role='founder'").first();
+   if(Number(existingFounder.total||0)>0)return json({error:"A identidade individual do Fundador já foi criada ou convidada."},409);
+  }
   try{
    const id=uuid(),salt=randomToken(16),placeholder=await passwordDigest(randomToken(32),salt),token=randomToken(32);
    await env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,created_by,status) VALUES(?,?,?,?,?,?,?,'invited')").bind(id,email,name,role,placeholder,salt,session.actor_id).run();
