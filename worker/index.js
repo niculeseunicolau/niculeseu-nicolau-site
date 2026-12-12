@@ -62,7 +62,7 @@ async function runModel(env,provider,model,prompt){
 export default {async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
  if(url.pathname==="/health"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT COUNT(*) AS total FROM leads").first();return json({status:"ok",database:"connected",leads_table:true,total_leads:Number(r.total||0)})}
+  try{const r=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM leads) AS leads,(SELECT COUNT(*) FROM agents WHERE status='active') AS agents,(SELECT COUNT(*) FROM operational_events) AS events,(SELECT COUNT(*) FROM task_runs) AS runs,(SELECT COUNT(*) FROM knowledge_items) AS knowledge,(SELECT COUNT(*) FROM human_approvals WHERE status='pending') AS pending_approvals").first();return json({status:"ok",database:"connected",operational_schema:true,agents:Number(r.agents||0),events:Number(r.events||0),task_runs:Number(r.runs||0),knowledge_items:Number(r.knowledge||0),pending_approvals:Number(r.pending_approvals||0),total_leads:Number(r.leads||0)})}
   catch{return json({status:"error",database:"unavailable"},503)}
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
