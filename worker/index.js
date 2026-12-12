@@ -192,8 +192,8 @@ export default {async fetch(request,env){
  if(url.pathname==="/health"&&request.method==="GET"){
   try{
    await env.DB.prepare("SELECT 1 AS ok").first();
-   const required=["0006_identity_training_customer_operations","0007_agent_curricula_and_tool_catalog","0008_sales_complete_playbook","0009_webchat_runtime_guardrails"];
-   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN (?,?,?,?)").bind(...required).all();
+   const required=["0006_identity_training_customer_operations","0007_agent_curricula_and_tool_catalog","0008_sales_complete_playbook","0009_webchat_runtime_guardrails","0010_customer_operations_permission"];
+   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN (?,?,?,?,?)").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const evaluatorReady=Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY);
