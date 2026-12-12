@@ -156,6 +156,7 @@ Sem concessão explícita, negar. O catálogo não activa ferramentas; cada adap
 Migrações 0006 e 0007, aditivas:
 - 0006 cria identidade/sessões, formação, catálogo, workspaces, canais, serviços, conversas e marcações.
 - 0007 semeia currículos versionados para os 12 agentes existentes e um catálogo de ferramentas desactivadas por omissão.
+- 0008 expande SALES num manual operacional completo: ICP por segmento, qualificação, guião de descoberta, mapeamento de solução, objecções, CRM, follow-up, autoridade comercial, métricas e certificação.
 - API `GET /api/admin/training` e `POST /api/admin/training/:agent_code/practice` com execução do agente e avaliação por chamada separada do modelo; resultados ficam registados em `agent_training_runs`. Uma simulação aprovada não certifica o agente.
 - Identidade: admin_users, admin_user_invites, admin_password_recovery, admin_mfa_recovery_codes.
 - Formação: agent_training_modules, agent_training_runs.
@@ -206,6 +207,7 @@ Nenhum segredo de fornecedor vai para D1. credential_reference é apenas referê
 - Build de pré-visualização do Worker concluído com sucesso no Cloudflare.
 - Migrações 0006 e 0007 aplicadas na base D1 isolada de restauração, sem tocar na D1 de produção.
 - Verificados 12 módulos de formação ligados aos 12 agentes existentes.
+- Currículo SALES detalhado e verificado: 4 segmentos ICP, 12 perguntas de descoberta, 6 casos práticos, 8 critérios de avaliação e nota mínima de 85/100.
 - Verificadas 6 entradas no catálogo de ferramentas; todas permanecem desactivadas.
 - Verificadas as tabelas de identidade e atendimento criadas pela migração.
 - Corrigida a autorização de leitura dos serviços por workspace.
