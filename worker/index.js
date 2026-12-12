@@ -84,6 +84,7 @@ function permissionFor(method,path){
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.update";
  if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.read";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments$/i.test(path))return "leads.update";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/webchat\/enable$/i.test(path))return "leads.update";
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
@@ -343,6 +344,96 @@ export default {async fetch(request,env){
    return json({ok:true,reference:id},201)
   }catch{return json({error:"Unable to save your request right now."},503)}
  }
+
+ const publicChatMatch=url.pathname.match(/^\/api\/public\/webchat\/([a-z0-9-]+)(?:\/(messages|appointments))?$/i);
+ if(publicChatMatch){
+  const slug=publicChatMatch[1].toLowerCase(),action=publicChatMatch[2]||"bootstrap";
+  try{
+   const workspace=await env.DB.prepare("SELECT id,name,business_type,timezone,service_policy_json,privacy_policy_json,status FROM client_workspaces WHERE slug=? AND status='active'").bind(slug).first();
+   if(!workspace)return json({error:"Este atendimento não está disponível."},404);
+   const channel=await env.DB.prepare("SELECT id,status FROM workspace_channels WHERE workspace_id=? AND channel='webchat'").bind(workspace.id).first();
+   if(!channel||channel.status!=="active")return json({error:"O canal de atendimento ainda não está activo."},503);
+   if(action==="bootstrap"&&request.method==="GET"){
+    const [services,hours]=await Promise.all([
+     env.DB.prepare("SELECT id,name,description,duration_minutes,price_minor,currency FROM workspace_services WHERE workspace_id=? AND active=1 ORDER BY name").bind(workspace.id).all(),
+     env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(workspace.id).all()
+    ]);
+    return json({workspace:{name:workspace.name,business_type:workspace.business_type,timezone:workspace.timezone},services:services.results||[],business_hours:hours.results||[],privacy:JSON.parse(workspace.privacy_policy_json||"{}")});
+   }
+   if(action==="messages"&&request.method==="POST"){
+    if(Number(request.headers.get("Content-Length")||0)>8000)return json({error:"Mensagem demasiado grande."},413);
+    let body;try{body=await request.json()}catch{return json({error:"JSON inválido."},400)}
+    const message=String(body.message||"").trim().slice(0,1500),name=String(body.name||"").trim().slice(0,120),contact=String(body.contact||"").trim().slice(0,180),thread=String(body.session_id||"").trim();
+    if(message.length<2||!name||thread.length<12||body.consent!==true)return json({error:"Informe o nome, mensagem, sessão e aceite a política de privacidade."},422);
+    const ipHash=await tokenHash("webchat:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
+    await env.DB.prepare("DELETE FROM customer_webchat_rate_limits WHERE created_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").run();
+    const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM customer_webchat_rate_limits WHERE workspace_id=? AND ip_hash=? AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-10 minutes')").bind(workspace.id,ipHash).first();
+    if(Number(recent.total||0)>=12)return json({error:"Muitas mensagens. Aguarde alguns minutos."},429);
+    await env.DB.prepare("INSERT INTO customer_webchat_rate_limits(id,workspace_id,ip_hash) VALUES(?,?,?)").bind(uuid(),workspace.id,ipHash).run();
+    let conversation=await env.DB.prepare("SELECT id,consent_status,status FROM customer_conversations WHERE workspace_id=? AND channel='webchat' AND external_thread_id=?").bind(workspace.id,thread).first();
+    if(!conversation){
+     const id=uuid();
+     await env.DB.prepare("INSERT INTO customer_conversations(id,workspace_id,channel,external_thread_id,customer_name,customer_contact,consent_status,status,retention_until) VALUES(?,?,'webchat',?,?,?,'granted','open',strftime('%Y-%m-%dT%H:%M:%fZ','now','+90 days'))").bind(id,workspace.id,thread,name,contact||null).run();
+     conversation={id,consent_status:"granted",status:"open"};
+    }else{
+     if(conversation.consent_status==="withdrawn"||conversation.status==="closed")return json({error:"Esta conversa foi encerrada. Inicie uma nova sessão."},409);
+     await env.DB.prepare("UPDATE customer_conversations SET customer_name=?,customer_contact=?,consent_status='granted',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,contact||null,conversation.id).run();
+    }
+    await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'inbound',?,'customer','received')").bind(uuid(),conversation.id,message).run();
+    const urgent=/(emerg[eê]ncia|urgente|dor forte|dificuldade em respirar|falta de ar|desmaio|hemorragia|sangramento intenso|suic[ií]dio)/i.test(message);
+    let answer;
+    if(urgent&&/cl[ií]nica|hospital|sa[uú]de|consulta|m[eé]dico/i.test(workspace.business_type+" "+message)){
+     answer="A sua mensagem foi sinalizada para atendimento humano prioritário. Se existir perigo imediato ou sintomas graves, contacte os serviços de emergência locais ou dirija-se à unidade de saúde mais próxima. Este assistente não presta diagnóstico nem aconselhamento médico.";
+     await env.DB.prepare("UPDATE customer_conversations SET status='escalated',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+    }else{
+     const [services,knowledge,hours]=await Promise.all([
+      env.DB.prepare("SELECT name,description,duration_minutes,price_minor,currency FROM workspace_services WHERE workspace_id=? AND active=1 ORDER BY name LIMIT 30").bind(workspace.id).all(),
+      env.DB.prepare("SELECT title,content FROM knowledge_items WHERE access_level='company' ORDER BY updated_at DESC LIMIT 20").all(),
+      env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(workspace.id).all()
+     ]);
+     const context={business:workspace.name,type:workspace.business_type,timezone:workspace.timezone,policy:JSON.parse(workspace.service_policy_json||"{}"),services:services.results||[],business_hours:hours.results||[],approved_company_knowledge:knowledge.results||[]};
+     const prompt="És o assistente virtual de atendimento do negócio "+workspace.name+". Identifica-te como assistente virtual. Responde em português claro, breve e profissional. Usa apenas o contexto fornecido; não inventes preços, disponibilidade, horários, políticas ou resultados. Se não souberes, diz que a equipa confirmará. Não confirmes marcações: apenas explica que podes registar um pedido de horário, sujeito a confirmação humana. Não peças dados sensíveis. Se for clínica, nunca diagnostiques, prescrevas ou interpretes sintomas; encaminha urgências para atendimento humano e emergência. Não prometas atendimento humano imediato fora do horário. Contexto aprovado: "+JSON.stringify(context)+"\nMensagem do cliente: "+message;
+     const model=await runModel(env,"gemini",null,prompt);
+     answer=String(model.answer||"Não consegui responder neste momento. Deixe o seu contacto para a equipa dar seguimento.").slice(0,3500);
+    }
+    await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'agent','sent')").bind(uuid(),conversation.id,answer).run();
+    await env.DB.prepare("UPDATE customer_conversations SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+    return json({ok:true,conversation_id:conversation.id,answer,escalated:urgent&&answer.includes("atendimento humano prioritário")});
+   }
+   if(action==="appointments"&&request.method==="POST"){
+    let body;try{body=await request.json()}catch{return json({error:"JSON inválido."},400)}
+    const serviceId=String(body.service_id||""),name=String(body.customer_name||"").trim().slice(0,120),contact=String(body.customer_contact||"").trim().slice(0,180),starts=String(body.starts_at||"");
+    const start=new Date(starts);
+    if(body.consent!==true||!serviceId||name.length<2||contact.length<3||!Number.isFinite(start.getTime())||start.getTime()<=Date.now())return json({error:"Dados de contacto, consentimento e horário futuro válidos são obrigatórios."},422);
+    const service=await env.DB.prepare("SELECT id,duration_minutes FROM workspace_services WHERE id=? AND workspace_id=? AND active=1").bind(serviceId,workspace.id).first();
+    if(!service)return json({error:"Serviço indisponível."},404);
+    const end=new Date(start.getTime()+Number(service.duration_minutes)*60000);
+    const fmt=new Intl.DateTimeFormat("en-GB",{timeZone:workspace.timezone||"Africa/Luanda",weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+    const parts=Object.fromEntries(fmt.formatToParts(start).map(p=>[p.type,p.value]));
+    const weekdays={Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6},day=weekdays[parts.weekday],clock=parts.hour+":"+parts.minute;
+    const hour=await env.DB.prepare("SELECT opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? AND weekday=?").bind(workspace.id,day).first();
+    const endClock=new Intl.DateTimeFormat("en-GB",{timeZone:workspace.timezone||"Africa/Luanda",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).format(end);
+    if(!hour||Number(hour.enabled)!==1||!hour.opens_at||!hour.closes_at||clock<hour.opens_at||endClock>hour.closes_at)return json({error:"Esse horário está fora do expediente configurado. Escolha outro horário ou contacte a equipa."},422);
+    const id=uuid(),reference="PE-"+crypto.randomUUID().replace(/-/g,"").slice(0,10).toUpperCase();
+    const insert=await env.DB.prepare("INSERT INTO customer_appointments(id,workspace_id,service_id,customer_name,customer_contact,starts_at,ends_at,status,confirmation_reference,notes,created_by) SELECT ?,?,?,?,?,?,?,'requested',?,'Pedido recebido pelo webchat','webchat' WHERE NOT EXISTS(SELECT 1 FROM customer_appointments WHERE workspace_id=? AND status IN ('requested','confirmed') AND starts_at<? AND ends_at>?)")
+     .bind(id,workspace.id,serviceId,name,contact,start.toISOString(),end.toISOString(),reference,workspace.id,end.toISOString(),start.toISOString()).run();
+    if(Number(insert.meta?.changes||0)===0)return json({error:"Esse horário acabou de ser ocupado. Escolha outro horário."},409);
+    return json({ok:true,status:"requested",reference,notice:"Pedido registado. A marcação só fica confirmada depois da validação da equipa."},201);
+   }
+   return json({error:"Método não permitido."},405);
+  }catch(e){return json({error:"Falha no atendimento.",detail:String(e.message||e).slice(0,180)},503)}
+ }
+ const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
+ if(enableWebchatMatch&&request.method==="POST"){
+  const workspace=await env.DB.prepare("SELECT id,slug FROM client_workspaces WHERE id=?").bind(enableWebchatMatch[1]).first();
+  if(!workspace)return json({error:"Workspace não encontrado."},404);
+  const channel=await env.DB.prepare("SELECT id FROM workspace_channels WHERE workspace_id=? AND channel='webchat'").bind(workspace.id).first();
+  if(channel)await env.DB.prepare("UPDATE workspace_channels SET status='active',provider='native_webchat',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_verified_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(channel.id).run();
+  else await env.DB.prepare("INSERT INTO workspace_channels(id,workspace_id,channel,provider,status,capabilities_json,last_verified_at) VALUES(?,?,'webchat','native_webchat','active','[\"inbound\",\"ai_reply\",\"appointment_request\"]',strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uuid(),workspace.id).run();
+  await env.DB.prepare("UPDATE client_workspaces SET status='active',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(workspace.id).run();
+  return json({ok:true,channel:"webchat",status:"active",embed:"<iframe src=\"https://niculeseu-nicolau-site.pages.dev/webchat.html?workspace="+workspace.slug+"\" title=\"Atendimento "+workspace.slug+"\" width=\"360\" height=\"560\" loading=\"lazy\" referrerpolicy=\"no-referrer\" style=\"border:0;border-radius:16px;max-width:100%\"></iframe>"},200);
+ }
+
  if(!url.pathname.startsWith("/api/admin/"))return json({error:"Not found."},404);
  let session;
  try{session=await getSession(request,env)}catch{return json({error:"Unauthorized"},401)}
