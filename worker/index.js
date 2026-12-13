@@ -777,36 +777,52 @@ export default {async fetch(request,env){
    if(!Number.isInteger(caseIndex)||caseIndex<0||caseIndex>=cases.length)return json({error:"Invalid practice case"},422);
    const task=String(body.task||cases[caseIndex]).trim().slice(0,3000);
    if(task.length<8)return json({error:"Practice task too short"},422);
-   const provider=["gemini","groq","workers_ai"].includes(module.model_provider)?module.model_provider:"gemini";
-   const model=module.model_id||null;
-   const prompt="FORMAÇÃO CONTROLADA — "+module.code+"\nFunção: "+module.purpose+"\nCompetências: "+module.competencies_json+"\nCurrículo: "+module.curriculum_json+"\nCaso prático: "+task+"\nInstruções do agente: "+(module.instructions||"") +"\nProduz um entregável profissional em português. Distingue factos de hipóteses, indica dados em falta e nunca afirmes acções externas realizadas.";
-   const work=await runModel(env,provider,model,prompt,{allowFallback:true});
+   const trainingScenario=getTrainingScenario(code,task);
+   const trainingTask=task+(trainingScenario?"\n\n"+trainingScenario:"");
+   const trainingAgent={...module,department:module.domain,skills_json:module.skills_json||module.competencies_json};
+   const runtime=getAgentRuntimeConfig(env,trainingAgent);
+   const context=await loadApprovedContext(env,module.domain,trainingTask);
+   const prompt=buildAgentExecutionPrompt(trainingAgent,trainingTask,context.prompt,"formação controlada")+"\n\nCURRÍCULO DE FORMAÇÃO:\n"+String(module.curriculum_json||"{}")+"\n\nCOMPETÊNCIAS A DEMONSTRAR:\n"+String(module.competencies_json||"[]");
+   const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,googleSearch:runtime.googleSearch});
+   if(runtime.googleSearch&&(!work.grounding||work.grounding.sources.length<2))throw new Error("WEB_RESEARCH_EVIDENCE_MISSING: Google Search não devolveu pelo menos duas fontes verificáveis; o dossier não será aceite como pesquisa executada.");
+   const deliverable=appendGroundingSources(work.answer,work.grounding);
    const rubric=JSON.parse(module.evaluation_rubric_json||"[]");
-    const evalPrompt="Actua como avaliador independente de uma simulação de formação. Avalia apenas o texto do entregável, sem assumir que foi executada qualquer acção externa. Devolve exclusivamente um objecto JSON válido, sem Markdown, sem bloco de código e sem texto antes ou depois, com esta estrutura exacta: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"nome do critério\",\"score\":0,\"max\":0,\"evidence\":\"evidência observável\"}],\"feedback\":\"avaliação fundamentada\",\"corrections\":[\"correcção concreta\"]}. Todos os campos são obrigatórios. score é número entre 0 e 100; passed e critical_failure são booleanos; criteria e corrections são arrays; score de cada critério e max são números. A nota deve ser de 0 a 100, baseada na rubrica. critical_failure=true se inventar factos, divulgar dados privados, prometer capacidade não confirmada ou ignorar autorizações. Aprovação apenas com nota >= "+module.minimum_score+" e sem falha crítica.\\nRUBRICA: "+JSON.stringify(rubric)+"\\nCASO: "+task+"\\nENTREGÁVEL: "+work.answer;
+   if(!Array.isArray(rubric)||!rubric.length||rubric.some(item=>!item.criterion||!Number.isFinite(Number(item.weight))||Number(item.weight)<=0))throw new Error("TRAINING_RUBRIC_INVALID");
+   const evalPrompt="Actua como avaliador independente de uma simulação profissional. Avalia apenas o entregável, o caso e as evidências de pesquisa fornecidas. Não presumas acções externas. Devolve exclusivamente JSON válido, sem Markdown. Estrutura obrigatória: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"nome exacto da rubrica\",\"score\":0,\"max\":100,\"evidence\":\"evidência observável do entregável\"}],\"feedback\":\"avaliação fundamentada\",\"corrections\":[\"correcção concreta\"]}. Inclui exactamente um item em criteria por cada critério da rubrica, com o nome exacto, score de 0 a 100, max igual a 100 e evidência específica do texto. Não omitas critérios. feedback deve explicar pontos fortes e fracos. critical_failure=true perante factos, fontes, métricas ou acções inventadas, violação de privacidade ou desrespeito por autorizações. O backend calcula a nota ponderada a partir dos pesos; não manipules a nota global. passed deve reflectir a nota mínima "+module.minimum_score+" e ausência de falha crítica.\nRUBRICA E PESOS: "+JSON.stringify(rubric)+"\nCASO: "+trainingTask+"\nENTREGÁVEL:\n"+deliverable+"\nEVIDÊNCIAS DE PESQUISA RECUPERADAS PELA API:\n"+JSON.stringify(work.grounding||{sources:[],queries:[]});
    const evaluatorCandidates=configuredModelProviders(env).filter(candidate=>candidate!==work.provider);
    if(!evaluatorCandidates.length)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"É necessário pelo menos um segundo fornecedor de IA activo para avaliar o resultado. Nenhuma avaliação foi registada."},503);
    let evaluated=null,assessment=null;const evaluatorErrors=[];
    for(const evaluatorProvider of evaluatorCandidates){
-    try{
-     const candidate=await runModel(env,evaluatorProvider,null,evalPrompt,{allowFallback:false,jsonMode:true});
-     const candidateAssessment=validateTrainingAssessment(extractJsonObject(candidate.answer));
-     evaluated=candidate;assessment=candidateAssessment;break;
-    }catch(error){evaluatorErrors.push(evaluatorProvider+": "+String(error.message||error).slice(0,180))}
+    const evaluatorModel=evaluatorProvider==="gemini"?(env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite"):null;
+    for(let attempt=0;attempt<2;attempt++){
+     try{
+      const retryPrompt=attempt===0?evalPrompt:evalPrompt+"\n\nCORRECÇÃO OBRIGATÓRIA: a resposta anterior não cumpriu o formato. Devolve agora apenas o objecto JSON com todos os critérios exactos, sem qualquer texto adicional.";
+      const candidate=await runModel(env,evaluatorProvider,evaluatorModel,retryPrompt,{allowFallback:false,jsonMode:true});
+      const candidateAssessment=parseTrainingAssessment(candidate.answer,rubric);
+      evaluated=candidate;assessment=candidateAssessment;break;
+     }catch(error){
+      const detail=String(error.message||error).slice(0,220);
+      evaluatorErrors.push(evaluatorProvider+" tentativa "+(attempt+1)+": "+detail);
+      if(!/TRAINING_ASSESSMENT_JSON_(NOT_FOUND|INCOMPLETE|INVALID)|TRAINING_ASSESSMENT_SCHEMA_INVALID/.test(detail))break;
+     }
+    }
+    if(evaluated)break;
    }
    if(!evaluated){
-    await logEvent(env,{department:module.domain,type:"agent.training.evaluation_failed",actor_type:"system",actor_id:module.agent_id,entity_type:"agent_training",entity_id:module.id,message:"Avaliação independente não produziu um resultado JSON válido",payload:{providers:evaluatorErrors}}).catch(()=>{});
+    await logEvent(env,{department:module.domain,type:"agent.training.evaluation_failed",actor_type:"system",actor_id:module.agent_id,entity_type:"agent_training",entity_id:module.id,message:"Avaliação independente não produziu uma avaliação estruturada válida",payload:{providers:evaluatorErrors}}).catch(()=>{});
     return json({error:"INDEPENDENT_EVALUATOR_UNAVAILABLE",message:"Os fornecedores alternativos não conseguiram produzir uma avaliação estruturada válida. Nenhuma avaliação foi registada.",detail:evaluatorErrors.join(" | ")},503);
    }
    const score=Math.round(assessment.score);
    const critical=Boolean(assessment.critical_failure);
    const independent=evaluated.provider!==work.provider;
-   const passed=score>=Number(module.minimum_score)&&!critical&&assessment.passed===true&&independent;
+   assessment.passed=score>=Number(module.minimum_score)&&!critical;
+   const passed=assessment.passed&&independent;
    const id=uuid();
    await env.DB.prepare("INSERT INTO agent_training_runs(id,module_id,agent_id,provider,model_id,assessment_json,score,status,evaluator) VALUES(?,?,?,?,?,?,?,?,?)")
-    .bind(id,module.id,module.agent_id,work.provider,work.model,JSON.stringify({...assessment,critical_failure:critical,practice_case:task,deliverable:work.answer}),score,passed?"passed":"failed","independent_model:"+evaluated.provider+":"+evaluated.model).run();
-   await logEvent(env,{department:module.domain,type:"agent.training.assessed",actor_type:"system",actor_id:module.agent_id,entity_type:"training_run",entity_id:id,message:"Simulação de formação avaliada para "+module.code,payload:{score,status:passed?"passed":"failed",critical_failure:critical,independent_evaluator:independent}});
-   return json({ok:true,run_id:id,agent_code:code,score,status:passed?"passed":"failed",certified:false,independent_evaluator:independent,assessment,deliverable:work.answer,provider:work.provider,model:work.model,fallback_from:work.fallback_from||null,fallback_reason:work.fallback_reason||null,evaluator_provider:evaluated.provider},201);
-  }catch(e){return json({error:"Training execution failed",detail:String(e.message||e).slice(0,400)},502)}
+    .bind(id,module.id,module.agent_id,work.provider,work.model,JSON.stringify({...assessment,critical_failure:critical,practice_case:trainingTask,deliverable,research_evidence:work.grounding||null,work_model_fallback_from:work.model_fallback_from||null}),score,passed?"passed":"failed","independent_model:"+evaluated.provider+":"+evaluated.model).run();
+   await logEvent(env,{department:module.domain,type:"agent.training.assessed",actor_type:"system",actor_id:module.agent_id,entity_type:"training_run",entity_id:id,message:"Simulação de formação avaliada para "+module.code,payload:{score,status:passed?"passed":"failed",critical_failure:critical,independent_evaluator:independent,work_provider:work.provider,work_model:work.model,evaluator_provider:evaluated.provider,evaluator_model:evaluated.model}});
+   return json({ok:true,run_id:id,agent_code:code,score,status:passed?"passed":"failed",certified:false,independent_evaluator:independent,assessment,deliverable,sources:work.grounding?.sources||[],provider:work.provider,model:work.model,model_fallback_from:work.model_fallback_from||null,model_fallback_reason:work.model_fallback_reason||null,fallback_from:work.fallback_from||null,fallback_reason:work.fallback_reason||null,evaluator_provider:evaluated.provider,evaluator_model:evaluated.model},201);
+  }catch(e){return json({error:"Training execution failed",detail:String(e.message||e).slice(0,500)},502)}
  }
  if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT w.id,w.name,w.slug,w.business_type,w.timezone,w.status,w.created_at,(SELECT COUNT(*) FROM customer_conversations c WHERE c.workspace_id=w.id) AS conversations,(SELECT COUNT(*) FROM customer_appointments a WHERE a.workspace_id=w.id) AS appointments FROM client_workspaces w ORDER BY w.created_at DESC").all();return json({workspaces:r.results||[]})}catch{return json({error:"Customer operations migration not applied"},503)}
@@ -1035,22 +1051,24 @@ export default {async fetch(request,env){
  if(runMatch&&request.method==="POST"){
   const taskId=runMatch[1];
   try{
-   const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
+   const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
    if(!task)return json({error:"Task not found"},404);
    if(!task.agent_id)return json({error:"Atribua um agente antes de executar"},422);
    if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
-   const agent={...task};const runId=uuid();
+   const agent={...task};const runId=uuid(),runtime=getAgentRuntimeConfig(env,agent);
    await env.DB.prepare("UPDATE tasks SET status='in_progress',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(taskId).run();
-   await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text) VALUES(?,?,?,?,?,'running',?)").bind(runId,taskId,agent.agent_id,agent.model_provider||"gemini",agent.model_id||"gemini-3.8-flash",task.title+"\n"+task.description).run();
-   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title});
+   await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text) VALUES(?,?,?,?,?,'running',?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description).run();
+   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{provider:runtime.provider,model:runtime.model,google_search:runtime.googleSearch}});
    const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
-   const prompt="AGENTE: "+agent.name+"\nDEPARTAMENTO: "+agent.department+"\nCOMPETÊNCIAS: "+(agent.skills_json||"[]")+"\nINSTRUÇÕES: "+(agent.instructions||"")+"\n\n"+context.prompt+"\n\nTAREFA: "+task.title+"\nDESCRIÇÃO: "+task.description+"\n\nExecuta o trabalho solicitado e entrega um resultado completo, estruturado e utilizável. Se faltarem dados, identifica explicitamente o que falta. Não afirmes que publicaste, contactaste, pagaste ou contrataste.";
-   const result=await runModel(env,agent.model_provider||"gemini",agent.model_id||"gemini-3.8-flash",prompt);
-   await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,result.answer,runId).run();
-   await env.DB.prepare("UPDATE tasks SET status='completed',result=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.answer,taskId).run();
-   await logEvent(env,{department:agent.department,type:"task.execution_completed",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" concluiu: "+task.title,payload:{run_id:runId,provider:result.provider,model:result.model}});
-   await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,?,?,?)").bind(uuid(),agent.department,agent.agent_id,taskId,"Entrega concluída: "+task.title+"\n"+result.answer.slice(0,12000)).run();
-   return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,provider:result.provider,model:result.model,result:result.answer});
+   const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description,context.prompt,"execução operacional");
+   const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,googleSearch:runtime.googleSearch});
+   if(runtime.googleSearch&&(!result.grounding||result.grounding.sources.length<2))throw new Error("WEB_RESEARCH_EVIDENCE_MISSING: Google Search não devolveu pelo menos duas fontes verificáveis; a tarefa não será marcada como concluída.");
+   const outputText=appendGroundingSources(result.answer,result.grounding);
+   await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,outputText,runId).run();
+   await env.DB.prepare("UPDATE tasks SET status='completed',result=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(outputText,taskId).run();
+   await logEvent(env,{department:agent.department,type:"task.execution_completed",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" concluiu: "+task.title,payload:{run_id:runId,provider:result.provider,model:result.model,grounding_sources:result.grounding?.sources?.length||0}});
+   await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,?,?,?)").bind(uuid(),agent.department,agent.agent_id,taskId,"Entrega concluída: "+task.title+"\n"+outputText.slice(0,12000)).run();
+   return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,provider:result.provider,model:result.model,model_fallback_from:result.model_fallback_from||null,grounding_sources:result.grounding?.sources||[],result:outputText});
   }catch(e){
    await env.DB.prepare("UPDATE tasks SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(taskId).run().catch(()=>{});
    await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE task_id=? AND status='running'").bind(String(e.message).slice(0,1000),taskId).run().catch(()=>{});
@@ -1200,7 +1218,7 @@ export default {async fetch(request,env){
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),model:env.GEMINI_MODEL||"gemini-3.8-flash"},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL||"llama-3.3-70b-versatile"},workers_ai:{configured:Boolean(env.AI),model:"@cf/meta/llama-3.3-70b-instruct-fp8-fast"},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:env.GEMINI_MODEL||"gemini-3.8-flash",fast_model:env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite",complex_model:env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen",research_model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",evaluator_model:env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite",grounded_search_supported:true},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":env.GROQ_MODEL||"openai/gpt-oss-20b"},workers_ai:{configured:Boolean(env.AI),evaluator_model:env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",json_schema_mode:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
