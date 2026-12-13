@@ -12,6 +12,7 @@
 - Dispatcher e execução manual exigem predecessoras `completed + passed`.
 - Tarefas históricas recebem `needs_human_review`; não há certificação retroactiva.
 - Endpoint `POST /api/admin/tasks/:id/verify`, exclusivo do papel `founder`, exige decisão e fundamentação, verifica estado/evidência e regista actor e hora.
+- Tarefas históricas sem linha em `task_verifications` podem ser revistas a partir da entrega guardada e dos critérios existentes; entregas vazias não podem ser certificadas.
 - Revisão adiciona nova linha ao histórico; a evidência original não é sobrescrita.
 - Revisão em batch e protecção contra dupla certificação da mesma execução.
 - Migrações 0015/0016 executadas na D1 isolada de preview; esquema, permissões e histórico confirmados.
