@@ -84,7 +84,7 @@ class Phase6Validation(unittest.TestCase):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("Applied and verified in production on 13 Dec 2026", readme)
         self.assertIn("Migrations `0004`–`0013` are applied in production.", readme)
-        self.assertIn("Proposed on branch `phase-7b-foundation-hardening`; not applied to production", readme)
+        self.assertIn("Migration `0013` adds one company-profile record as `draft`", readme)
         self.assertIn("Autonomous scheduling", readme)
 
     def test_training_assessment_json_parser_and_schema(self) -> None:
