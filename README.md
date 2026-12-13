@@ -39,9 +39,9 @@ The production D1 database contains a legacy history with two different files pr
 | `0008_sales_complete_playbook.sql` | SALES operating playbook | Applied in production on 12 Dec 2026 |
 | `0009_webchat_runtime_guardrails.sql` | Webchat traffic guardrails | Applied in production on 12 Dec 2026 |
 | `0010_customer_operations_permission.sql` | Founder-only customer operations permission | Applied in production on 12 Dec 2026 |
-| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified in production on 13 Dec 2026 |
+| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified in production on 13 Dec 2026 |\n| `0012_agent_execution_tools.sql` | Auditable, idempotent execution records and permission-gated knowledge, web-search and CRM tools | Applied and verified in production on 13 Dec 2026 |\n| `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Proposed on branch `phase-7b-foundation-hardening`; not applied to production |
 
-Migrations `0004`–`0010` and `0011` are applied in production. Migration `0011` adds governed knowledge, immutable version history and Founder-approved operational memory. Phase 5 runtime code is published; individual account/MFA end-to-end checks, agent certification and real customer-channel validation remain separate operational gates and must not be represented as complete until tested.
+Migrations `0004`–`0012` are applied in production. Migration `0011` adds governed knowledge, immutable version history and Founder-approved operational memory. Migration `0012` adds auditable tool executions and permission grants for `knowledge.search`, `web.search` (SCOUT/RESEARCH) and `crm.lead.create` (SALES/SUPPORT). Migration `0013` is only proposed on an isolated branch; it must not be described as deployed until reviewed, tested, backed up and applied.
 
 ## Worker secrets and variables
 
@@ -76,7 +76,7 @@ Modules:
 - Integration readiness
 - Security and permissions: role matrix, session controls, agent tool grants (deny by default) and security audit
 
-Tasks are recorded in D1. An assigned task can be executed explicitly by its agent from the task queue; the selected provider, model, output and errors are recorded in D1. This is controlled execution, not unattended autonomous scheduling. Gemini chat and agent execution are active only when a supported provider is configured. WhatsApp and Notion remain pending integrations until their complete flows are implemented and tested. The approvals table is reserved for founder decisions; no external publishing, payment, contract or bulk-contact action is executed by an agent.
+Tasks are recorded in D1. An assigned task can be executed explicitly by its agent from the task queue; provider, model, output and errors are recorded in D1. Tool calls are recorded in `task_tool_executions` with idempotency keys. The implemented tools are `knowledge.search`, Tavily-backed `web.search`, and `crm.lead.create`; CRM creation requires the exact lead data to be present in the task. This is controlled, explicitly initiated execution, not unattended autonomous scheduling or a complete multi-agent handoff engine. WhatsApp and Notion remain pending integrations until their complete flows are implemented and tested. Payments, outbound messaging, booking confirmation and other sensitive external actions remain disabled; approval alone does not execute an external action.
 
 ## Security principles
 
@@ -87,7 +87,7 @@ Tasks are recorded in D1. An assigned task can be executed explicitly by its age
 - Request bodies are JSON and bounded; API responses include security headers and `Cache-Control: no-store`.
 - Public `/health` reports availability only; it does not expose internal counts.
 - Approval decisions are bound to the action type, title and exact payload hash, and expire after 24 hours. Legacy approvals without integrity metadata cannot be decided.
-- Agent tool permissions default to deny. No external tool executor is active, and no agent has a tool grant.
+- Agent tool permissions default to deny. Production grants are explicit: `knowledge.search` is available to active agents; `web.search` is granted to SCOUT and RESEARCH when Tavily is configured; `crm.lead.create` is granted to SALES and SUPPORT. Tool catalog and permission checks are enforced server-side. Payments, outbound messaging and booking confirmation remain disabled.
 - Agent training evaluations request structured JSON from Gemini/Groq, parse balanced JSON objects, validate the assessment schema and try the next independent provider when a response is malformed. Invalid assessments are not persisted as training results.
 - The roles `operator` and `auditor` are defined, but individual user accounts and role assignment are not yet provisioned.
 - Sensitive external actions require founder approval. Approval alone does not execute an external action.
@@ -101,9 +101,9 @@ Tasks are recorded in D1. An assigned task can be executed explicitly by its age
 - [Phase 4A — Safe baseline and legacy-agent reconciliation](docs/operating-model/phase-4a-safe-baseline-agent-reconciliation.md)
 - [Phase 4B — Security, permissions and operational control](docs/operating-model/phase-4b-security-access-control.md)
 - [Phase 5 — Agent training and customer operations](docs/operating-model/phase-5-agent-training-customer-operations.md)
-- [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)
+- [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)\n- [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)
 
-Phase 6 code is integrated into `main`; migration `0011` is applied in production and the published Worker reports `phase6_knowledge: ready`. The production Pages deployment is built from `main`. Authenticated agent execution, independent training evaluation, Founder curriculum review and real customer-channel end-to-end checks remain to be validated before those capabilities can be marked operational.
+Phase 6 code and migration `0011` are integrated and applied in production. Phase 7A migration `0012` is also applied, but a non-zero tool-execution record and successful end-to-end research run have not yet been demonstrated. Orchestration currently creates pending tasks; each task is still explicitly executed from the admin workspace. Autonomous scheduling, durable multi-agent handoffs, independent deliverable verification and automatic recovery are not certified. The production Pages deployment is built from `main`; branch-only changes are not live.
 
 ## Deployment
 
