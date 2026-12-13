@@ -19,6 +19,7 @@ binding = "AI"
 # wrangler secret put ADMIN_TOKEN
 # wrangler secret put GEMINI_API_KEY
 # wrangler secret put GROQ_API_KEY
+# wrangler secret put TAVILY_API_KEY
 
 # Isolated preview bindings. Never point previews at production D1.
 [previews.vars]
@@ -32,9 +33,6 @@ database_id = "857d6fb1-6e61-47db-afb2-6e778678a6f8"
 
 [previews.ai]
 binding = "AI"
-
-[triggers]
-crons = ["*/5 * * * *"]
 
 [triggers]
 crons = ["*/5 * * * *"]
