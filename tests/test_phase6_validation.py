@@ -50,6 +50,8 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("responseMimeType", worker)
         self.assertIn("response_format", worker)
         self.assertIn("jsonMode:true", worker)
+        self.assertIn('const configuredModel=model||env.GROQ_MODEL||"openai/gpt-oss-20b";', worker)
+        self.assertIn('configuredModel==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":configuredModel', worker)
         workers_ai = worker[worker.index('if(provider==="workers_ai"){'):worker.index('throw new Error("Fornecedor de IA não suportado:')]
         self.assertIn('request.response_format={type:"json_object"}', workers_ai)
         self.assertIn("request.max_tokens=1800", workers_ai)
