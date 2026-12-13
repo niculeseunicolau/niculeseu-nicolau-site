@@ -268,11 +268,6 @@ const TRAINING_ASSESSMENT_JSON_SCHEMA = {
  required:["score","passed","critical_failure","criteria","feedback","corrections"],
  additionalProperties:false
 };
-function parseTrainingAssessment(value,rubric){
- const parsed=typeof value==="string"?extractJsonObject(value):value;
- return validateTrainingAssessment(parsed,rubric);
-}
-
 function configuredModelProviders(env){
  return ["gemini","groq","workers_ai"].filter(provider=>provider==="gemini"?Boolean(env.GEMINI_API_KEY):provider==="groq"?Boolean(env.GROQ_API_KEY):Boolean(env.AI));
 }
