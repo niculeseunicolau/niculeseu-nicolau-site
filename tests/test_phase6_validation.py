@@ -71,6 +71,37 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("Applied and verified in production on 13 Dec 2026", readme)
         self.assertNotIn("not applied to production", readme)
 
+    def test_training_assessment_json_parser_and_schema(self) -> None:
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        start = worker.index("function extractJsonObject(text){")
+        end = worker.index("async function runModel", start)
+        helpers = worker[start:end]
+        script = helpers + r"""
+const valid = {
+  score: 91,
+  passed: true,
+  critical_failure: false,
+  criteria: [{criterion: "Rigor", score: 9, max: 10, evidence: "Evidence includes {nested} braces"}],
+  feedback: "Text containing {braces} and a closing } character",
+  corrections: []
+};
+const parsed = validateTrainingAssessment(extractJsonObject("prefix\n```json\n" + JSON.stringify(valid) + "\n```"));
+if (parsed.score !== 91 || parsed.criteria.length !== 1) process.exit(1);
+let malformedRejected = false;
+try { extractJsonObject('prefix {"score":91,}'); } catch { malformedRejected = true; }
+if (!malformedRejected) process.exit(2);
+let invalidSchemaRejected = false;
+try { validateTrainingAssessment({score: 101, passed: true, critical_failure: false, criteria: [], feedback: "x", corrections: []}); } catch { invalidSchemaRejected = true; }
+if (!invalidSchemaRejected) process.exit(3);
+"""
+        result = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_phase6_migration_and_governance_invariants(self) -> None:
         migration = (ROOT / "migrations" / "0011_central_knowledge_operational_memory.sql").read_text(encoding="utf-8")
         db = sqlite3.connect(":memory:")
