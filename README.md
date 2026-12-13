@@ -39,7 +39,8 @@ The production D1 database contains a legacy history with two different files pr
 | `0008_sales_complete_playbook.sql` | SALES operating playbook | Applied in production on 12 Dec 2026 |
 | `0009_webchat_runtime_guardrails.sql` | Webchat traffic guardrails | Applied in production on 12 Dec 2026 |
 | `0010_customer_operations_permission.sql` | Founder-only customer operations permission | Applied in production on 12 Dec 2026 |
-| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified in production on 13 Dec 2026 |\n| `0012_agent_execution_tools.sql` | Auditable, idempotent execution records and permission-gated knowledge, web-search and CRM tools | Applied and verified in production on 13 Dec 2026 |\n| `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Proposed on branch `phase-7b-foundation-hardening`; not applied to production |
+| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified in production on 13 Dec 2026 |
+| `0012_agent_execution_tools.sql` | Auditable, idempotent execution records and permission-gated knowledge, web-search and CRM tools | Applied and verified in production on 13 Dec 2026 |\n| `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Proposed on branch `phase-7b-foundation-hardening`; not applied to production |
 
 Migrations `0004`–`0012` are applied in production. Migration `0011` adds governed knowledge, immutable version history and Founder-approved operational memory. Migration `0012` adds auditable tool executions and permission grants for `knowledge.search`, `web.search` (SCOUT/RESEARCH) and `crm.lead.create` (SALES/SUPPORT). Migration `0013` is only proposed on an isolated branch; it must not be described as deployed until reviewed, tested, backed up and applied.
 
@@ -101,7 +102,8 @@ Tasks are recorded in D1. An assigned task can be executed explicitly by its age
 - [Phase 4A — Safe baseline and legacy-agent reconciliation](docs/operating-model/phase-4a-safe-baseline-agent-reconciliation.md)
 - [Phase 4B — Security, permissions and operational control](docs/operating-model/phase-4b-security-access-control.md)
 - [Phase 5 — Agent training and customer operations](docs/operating-model/phase-5-agent-training-customer-operations.md)
-- [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)\n- [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)
+- [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)
+- [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)
 
 Phase 6 code and migration `0011` are integrated and applied in production. Phase 7A migration `0012` is also applied, but a non-zero tool-execution record and successful end-to-end research run have not yet been demonstrated. Orchestration currently creates pending tasks; each task is still explicitly executed from the admin workspace. Autonomous scheduling, durable multi-agent handoffs, independent deliverable verification and automatic recovery are not certified. The production Pages deployment is built from `main`; branch-only changes are not live.
 
