@@ -43,9 +43,9 @@ The production D1 database contains a legacy history with two different files pr
 | `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified in production on 13 Dec 2026 |
 | `0012_agent_execution_tools.sql` | Auditable, idempotent execution records and permission-gated knowledge, web-search and CRM tools | Applied and verified in production on 13 Dec 2026 |
 | `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Applied and verified in production on 13 Dec 2026 |
-| `0014_durable_task_dispatch.sql` | Task dependencies, acceptance criteria, retries, leases, correlation IDs and scheduled dispatch | Proposed on branch `phase-7b-durable-task-dispatch`; not applied to production |
+| `0014_durable_task_dispatch.sql` | Task dependencies, acceptance criteria, retries, leases, correlation IDs and scheduled dispatch | Applied and verified in production on 13 Dec 2026 |
 
-Migrations `0004`–`0013` are applied in production. Migration `0013` adds one company-profile record as `draft`; it does not create approved knowledge. Migration `0014` is proposed on an isolated branch and must not be described as deployed until its tests pass, its preview deployment is validated, a fresh production export is completed and it is applied.
+Migrations `0004`–`0014` are applied in production. Migration `0013` adds one company-profile record as `draft`; it does not create approved knowledge. Before applying `0014`, a complete production D1 SQL export was generated and its recovery bookmark recorded. The migration was first validated against the isolated preview D1, then applied to production and verified through the migration ledger and schema.
 
 ## Worker secrets and variables
 
@@ -81,7 +81,7 @@ Modules:
 - Integration readiness
 - Security and permissions: role matrix, session controls, agent tool grants (deny by default) and security audit
 
-Tasks are recorded in D1. The current production Worker still executes tasks only through an explicit authenticated request. The `phase-7b-durable-task-dispatch` branch adds a five-minute Cron Trigger, a Luanda 07:00–23:00 operating window, task dependencies, acceptance criteria, correlation IDs, bounded retries and lease recovery. These capabilities remain branch-only until the Worker version, D1 migration `0014` and Cron Trigger are all deployed and verified together. Tool calls are recorded in `task_tool_executions` with idempotency keys. The implemented tools are `knowledge.search`, Tavily-backed `web.search`, and `crm.lead.create`; CRM creation requires exact lead data in the task. This is not yet a certified multi-agent handoff or independent-verification engine. WhatsApp and Notion remain pending integrations until their complete flows are implemented and tested. Payments, outbound messaging, booking confirmation and other sensitive external actions remain disabled; approval alone does not execute an external action.
+Tasks are recorded in D1. The production Worker now supports authenticated manual execution and a five-minute Cron Trigger restricted to 07:00–23:00 `Africa/Luanda`. The dispatcher claims at most one eligible task per cycle, respects dependency order, passes completed predecessor deliverables into downstream agent context, records acceptance criteria and correlation IDs, and applies bounded retries and lease recovery. Migration `0014`, Worker code and the Cron Trigger are deployed. The first successful scheduled end-to-end task run, Tavily search and recovery-path tests are still pending; `task_tool_executions` remains at zero at the last verification. Tool calls are recorded with idempotency keys. The implemented tools are `knowledge.search`, Tavily-backed `web.search`, and `crm.lead.create`; CRM creation requires exact lead data in the task. This is not yet a certified independent-verification engine or full multi-agent autonomous workflow. WhatsApp and Notion remain pending integrations until their complete flows are implemented and tested. Payments, outbound messaging, booking confirmation and other sensitive external actions remain disabled; approval alone does not execute an external action.
 
 ## Security principles
 
@@ -110,7 +110,7 @@ Tasks are recorded in D1. The current production Worker still executes tasks onl
 - [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)
 - [Phase 7B — Durable task dispatch](docs/operating-model/phase-7b-durable-task-dispatch.md)
 
-Phase 6 code and migration `0011` are integrated and applied in production. Phase 7A migration `0012` is also applied, but a non-zero tool-execution record and successful end-to-end research run have not yet been demonstrated. Orchestration currently creates pending tasks; each task is still explicitly executed from the admin workspace. Autonomous scheduling, durable multi-agent handoffs, independent deliverable verification and automatic recovery are not certified. The production Pages deployment is built from `main`; branch-only changes are not live.
+Phase 6 code and migration `0011`, Phase 7A migration `0012`, and Phase 7B migrations `0013`–`0014` are integrated. Phase 7A is not yet certified: no successful production tool execution or Tavily-backed end-to-end research run has been recorded. Phase 7B dispatcher infrastructure is deployed, but its first scheduled production run and retry/lease recovery behaviour still require live verification. Dependent agents now receive the completed outputs of predecessor tasks. Independent deliverable verification remains future work. The production Pages deployment is built from `main`.
 
 ## Deployment
 
