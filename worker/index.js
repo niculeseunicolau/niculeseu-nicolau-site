@@ -17,7 +17,7 @@ function localDateTimeInZone(value,timeZone){
 function hexBytes(bytes){return Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")}
 function fromHex(hex){return new Uint8Array((hex.match(/.{1,2}/g)||[]).map(x=>parseInt(x,16)))}
 function randomToken(bytes=32){return hexBytes(crypto.getRandomValues(new Uint8Array(bytes)))}
-async function passwordDigest(password,salt,iterations=310000){
+async function passwordDigest(password,salt,iterations=100000){
  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:fromHex(salt),iterations,hash:"SHA-256"},key,256);
  return hexBytes(new Uint8Array(bits));
@@ -301,7 +301,7 @@ export default {async fetch(request,env){
    const salt=randomToken(16),digest=await passwordDigest(password,salt);
    const secret=base32Encode(crypto.getRandomValues(new Uint8Array(20)));
    const encrypted=await encryptMfaSecret(secret,env);
-   const updated=await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=310000,mfa_secret_ciphertext=?,mfa_secret_iv=?,must_change_password=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='invited' AND mfa_secret_ciphertext IS NULL").bind(digest,salt,encrypted.ciphertext,encrypted.iv,invite.user_id).run();
+   const updated=await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=100000,mfa_secret_ciphertext=?,mfa_secret_iv=?,must_change_password=0,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='invited' AND mfa_secret_ciphertext IS NULL").bind(digest,salt,encrypted.ciphertext,encrypted.iv,invite.user_id).run();
    if(Number(updated.meta.changes)!==1)return json({error:"Convite já utilizado ou configuração já iniciada."},409);
    await logSecurity(env,{type:"auth.invitation_password_set",actor_type:"user",actor_id:invite.user_id,outcome:"success",resource_type:"admin_user",resource_id:invite.user_id});
    return json({ok:true,mfa_setup_required:true,secret,otpauth_url:"otpauth://totp/PECHOTY:"+encodeURIComponent(email)+"?secret="+secret+"&issuer=PECHOTY&algorithm=SHA1&digits=6&period=30"},200);
@@ -331,7 +331,7 @@ export default {async fetch(request,env){
    const recovery=await env.DB.prepare("SELECT id,user_id FROM admin_password_recovery WHERE token_hash=? AND consumed_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(await tokenHash("password-recovery:"+token)).first();
    if(!recovery)return json({error:"Link de recuperação inválido ou expirado."},404);
    const salt=randomToken(16),digest=await passwordDigest(password,salt);
-   await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=310000,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(digest,salt,recovery.user_id).run();
+   await env.DB.prepare("UPDATE admin_users SET password_hash=?,password_salt=?,password_iterations=100000,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(digest,salt,recovery.user_id).run();
    await env.DB.prepare("UPDATE admin_password_recovery SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(recovery.id).run();
    await env.DB.prepare("UPDATE admin_sessions SET last_seen_at='1970-01-01T00:00:00.000Z' WHERE token_hash IN (SELECT token_hash FROM admin_session_identities WHERE user_id=?)").bind(recovery.user_id).run();
    await logSecurity(env,{type:"auth.password_recovered",actor_type:"user",actor_id:recovery.user_id,outcome:"success",resource_type:"admin_user",resource_id:recovery.user_id});
@@ -348,7 +348,7 @@ export default {async fetch(request,env){
     const recent=await env.DB.prepare("SELECT COUNT(*) AS total FROM login_attempts WHERE ip_hash=? AND succeeded=0 AND attempted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(ipHash).first();
     if(Number(recent.total||0)>=5)return json({error:"Demasiadas tentativas. Aguarde 15 minutos."},429);
     const user=await env.DB.prepare("SELECT id,email,role,password_hash,password_salt,password_iterations,mfa_secret_ciphertext,mfa_secret_iv,mfa_enabled,status FROM admin_users WHERE email=? AND status='active'").bind(email).first();
-    if(!user||!constantEqual(await passwordDigest(password,user.password_salt,Number(user.password_iterations||310000)),user.password_hash)){
+    if(!user||!constantEqual(await passwordDigest(password,user.password_salt,Number(user.password_iterations||100000)),user.password_hash)){
      await env.DB.prepare("INSERT INTO login_attempts(id,ip_hash,succeeded,request_id) VALUES(?,?,0,?)").bind(uuid(),ipHash,requestId).run();
      await logSecurity(env,{type:"auth.account_login_failed",outcome:"denied",reason:"invalid_credentials",request_id:requestId});
      return json({error:"Credenciais inválidas."},401);
@@ -599,7 +599,7 @@ export default {async fetch(request,env){
    }
    const id=uuid(),inviteId=uuid(),auditId=uuid(),salt=randomToken(16),placeholder=await passwordDigest(randomToken(32),salt),token=randomToken(32),inviteHash=await tokenHash("invite:"+token),expires=new Date(Date.now()+48*60*60*1000).toISOString();
    const results=await env.DB.batch([
-    env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,created_by,status) SELECT ?,?,?,?,?,?,?,'invited' WHERE ?!='founder' OR NOT EXISTS(SELECT 1 FROM admin_users WHERE role='founder')").bind(id,email,name,role,placeholder,salt,session.actor_id,role),
+    env.DB.prepare("INSERT INTO admin_users(id,email,display_name,role,password_hash,password_salt,password_iterations,created_by,status) SELECT ?,?,?,?,?,?,?,?,'invited' WHERE ?!='founder' OR NOT EXISTS(SELECT 1 FROM admin_users WHERE role='founder')").bind(id,email,name,role,placeholder,salt,100000,session.actor_id,role),
     env.DB.prepare("INSERT INTO admin_user_invites(id,user_id,token_hash,expires_at,created_by) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM admin_users WHERE id=? AND email=? AND role=? AND status='invited')").bind(inviteId,id,inviteHash,expires,session.actor_id,id,email,role),
     env.DB.prepare("INSERT INTO security_audit_log(id,event_type,actor_type,actor_id,role,resource_type,resource_id,outcome,request_id,metadata_json) SELECT ?,'auth.user_invited','founder',?,?,'admin_user',?,'success',?,'{}' WHERE EXISTS(SELECT 1 FROM admin_user_invites WHERE id=? AND user_id=?)").bind(auditId,session.actor_id,session.role,id,requestId,inviteId,id)
    ]);
