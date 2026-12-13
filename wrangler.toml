@@ -35,3 +35,6 @@ binding = "AI"
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+[triggers]
+crons = ["*/5 * * * *"]
