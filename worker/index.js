@@ -500,13 +500,15 @@ async function executeTask(env,taskId,triggerType="manual"){
   if(Number(task.attempt_count||0)>=Number(task.max_attempts||3))return json({error:"TASK_RETRY_LIMIT_REACHED"},409);
   const deps=await env.DB.prepare("SELECT COUNT(*) AS pending,SUM(CASE WHEN p.status IN ('failed','cancelled') THEN 1 ELSE 0 END) AS failed FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND p.status<>'completed'").bind(taskId).first();
   if(Number(deps?.pending||0)>0)return json({error:Number(deps.failed||0)>0?"TASK_DEPENDENCY_FAILED":"TASK_DEPENDENCIES_PENDING"},409);
+  const predecessors=await env.DB.prepare("SELECT p.id,p.title,p.result FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND p.status='completed' ORDER BY p.created_at LIMIT 5").bind(taskId).all();
+  const dependencyContext=(predecessors.results||[]).map((item,index)=>"\n\nENTREGA DA ETAPA ANTERIOR "+(index+1)+" — "+item.title+"\n"+String(item.result||"").slice(0,10000)).join("").slice(0,40000);
   const agent={...task},runtime=getAgentRuntimeConfig(env,agent);
-  const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=datetime('now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
+  const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
   if(Number(claim.meta.changes)!==1)return json({error:"Task already claimed, delayed or retry limit reached"},409);
   claimed=true;
   const attempt=Number(task.attempt_count||0)+1;
   runId=uuid();
-  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description,attempt,task.correlation_id||null,triggerType).run();
+  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
   if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY para SCOUT/RESEARCH. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
@@ -514,7 +516,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
   const toolPrompt=availableTools.map(tool=>({tool:tool.tool_key,description:tool.description,input_schema:(()=>{try{return JSON.parse(tool.input_schema_json||"{}")}catch{return {}}})()}));
   let criteria=[];try{criteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{}
-  const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description,context.prompt,"execução operacional")
+  const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description+dependencyContext,context.prompt,"execução operacional")
    +"\n\nCRITÉRIOS DE ACEITAÇÃO:\n"+(Array.isArray(criteria)&&criteria.length?criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n"):"Entregável completo, factual e verificável.")
    +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
