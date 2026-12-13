@@ -1,6 +1,6 @@
 # Fase 8 — Verificação independente
 
-**Estado:** migrações de produção aplicadas e verificadas. A Fase 8 continua em validação: o verificador semântico independente por segundo agente não está implementado e o smoke test integrado do runtime real do Worker não foi concluído.
+**Estado:** migrações de produção aplicadas e verificadas; verificador semântico independente implementado no Worker, mas desligado por omissão para impedir consumo não autorizado de quota. A Fase 8 continua em validação até activação dentro de quota aprovada e smoke tests integrados.
 
 ## Implementado e integrado
 - Estado explícito por tarefa: `pending`, `passed`, `failed`, `needs_human_review`.
