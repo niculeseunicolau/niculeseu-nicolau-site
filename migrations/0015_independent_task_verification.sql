@@ -21,3 +21,6 @@ CREATE INDEX IF NOT EXISTS idx_tasks_verification_dispatch ON tasks(status,verif
 INSERT OR IGNORE INTO d1_migrations(migration_id,checksum,description)
 VALUES('0015_independent_task_verification',NULL,
  'Adds explicit task verification state and immutable verification history; legacy completed tasks require review.');
+
+-- Only the founder may certify a task after reviewing its evidence.
+INSERT OR IGNORE INTO role_permissions(role,permission_key,enabled) VALUES('founder','tasks.verify',1);
