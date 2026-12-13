@@ -1097,11 +1097,15 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(note.length<10)return json({error:"A review note of at least 10 characters is required."},422);
   const taskId=taskVerifyMatch[1],status=decision==="approved"?"passed":"failed";
   try{
-   const task=await env.DB.prepare("SELECT id,title,status,verification_status FROM tasks WHERE id=?").bind(taskId).first();
+   const task=await env.DB.prepare("SELECT id,title,status,verification_status,result,acceptance_criteria_json FROM tasks WHERE id=?").bind(taskId).first();
    if(!task)return json({error:"Task not found."},404);
    if(task.status!=="completed"||task.verification_status!=="needs_human_review")return json({error:"Task is not awaiting human review."},409);
-   const evidence=await env.DB.prepare("SELECT run_id,criteria_json,result_json FROM task_verifications WHERE task_id=? ORDER BY created_at DESC LIMIT 1").bind(taskId).first();
-   if(!evidence)return json({error:"Verification evidence is missing."},409);
+   let evidence=await env.DB.prepare("SELECT run_id,criteria_json,result_json FROM task_verifications WHERE task_id=? ORDER BY created_at DESC LIMIT 1").bind(taskId).first();
+   if(!evidence){
+    if(!String(task.result||"").trim())return json({error:"Legacy task has no deliverable to review."},409);
+    const legacyRun=await env.DB.prepare("SELECT id FROM task_runs WHERE task_id=? ORDER BY started_at DESC LIMIT 1").bind(taskId).first();
+    evidence={run_id:legacyRun?.id||null,criteria_json:task.acceptance_criteria_json||"[]",result_json:JSON.stringify({reason:"LEGACY_DELIVERY_REQUIRES_REVIEW",unverified:true,deliverable_present:true})};
+   }
    const now=new Date().toISOString(),review={decision,note,reviewed_by:session.actor_id,reviewed_at:now};
    const commands=await env.DB.batch([
     env.DB.prepare("UPDATE tasks SET verification_status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='completed' AND verification_status='needs_human_review'").bind(status,taskId),
