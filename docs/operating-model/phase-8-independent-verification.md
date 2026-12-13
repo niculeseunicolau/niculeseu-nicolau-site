@@ -24,8 +24,11 @@
 - Migrações `0015` e `0016` aplicadas à D1 de produção `niculeseu-company-crm`; ledger, coluna, tabela, três índices e permissão `founder/tasks.verify` confirmados.
 - As 15 tarefas existentes ficaram em `needs_human_review`; nenhuma foi certificada automaticamente.
 
-## Bloqueios de validação
-- Verificador semântico independente por segundo agente ainda não implementado. A implementação actual é determinística + revisão humana. Não se deve chamar a isto verificação independente por segundo agente.
+## Verificador independente implementado — activação protegida
+- Implementado em `worker/index.js` como segunda avaliação separada, usando exclusivamente o binding Cloudflare Workers AI; não reutiliza o fornecedor do agente executor.
+- Exige critérios de aceitação explícitos e verificáveis; sem critérios, sem binding, com feature flag desligada, limite diário atingido, resposta inválida ou timeout, o resultado fica em `needs_human_review`.
+- Aprovação automática exige todos os critérios avaliados com evidência, `score >= 85`, `passed=true` e `critical_failure=false`. Falhas críticas ou critérios não cumpridos resultam em `failed`.
+- Activação exige `INDEPENDENT_VERIFIER_ENABLED=true` e `INDEPENDENT_VERIFIER_DAILY_LIMIT` entre 1 e 10. Por segurança e controlo de custos, a feature permanece desligada por omissão; não foram activadas chamadas de modelo nem consumidos créditos.
 - Smoke test integrado no runtime real do Worker para execução, falha, retry, revisão humana e bloqueio/libertação de dependências ainda não foi concluído.
 - A consulta SQL de produção confirmou as migrações e o esquema; a tentativa de executar `PRAGMA integrity_check` pela API D1 foi recusada por autorização e não conta como teste de integridade concluído.
 - A disponibilidade do Worker após o deployment foi observada, mas não foi possível concluir um pedido HTTP de smoke test através da ferramenta de gestão Cloudflare.
@@ -36,7 +39,7 @@
 - `agent_role_mappings.profile_key` identifica o perfil funcional legado, não é um nome alternativo do agente. Não foram feitas renomeações desnecessárias.
 
 ## Próximas acções
-1. Implementar verificador semântico independente com limites explícitos de quota/custo e comportamento fail-closed. Não activar chamadas adicionais pagas sem quota gratuita confirmada.
+1. Confirmar quota gratuita/limite de Workers AI e activar explicitamente a feature apenas dentro do limite aprovado.
 2. Executar smoke tests no Worker para execução, falha, retry, revisão humana, auditoria e bloqueio/libertação de dependências.
 3. Confirmar estado final de Pages, Worker e D1 antes de certificar a Fase 8.
 
