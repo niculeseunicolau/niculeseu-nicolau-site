@@ -59,6 +59,8 @@ class Phase7BDurableDispatchTests(unittest.TestCase):
         self.assertIn("processScheduledTasks", worker)
         self.assertIn("Africa/Luanda", worker)
         self.assertIn("task_dependencies", worker)
+        self.assertIn("VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?)", worker)
+        self.assertNotIn("VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?)", worker)
         self.assertIn("async scheduled", worker)
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
         self.assertIn('crons = ["*/5 * * * *"]', wrangler)
