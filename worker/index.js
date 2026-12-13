@@ -207,6 +207,49 @@ const AGENT_OPERATING_PROFILES = {
 function getAgentOperatingProfile(code){
  return AGENT_OPERATING_PROFILES[String(code||"").toUpperCase()]||{mission:"Executar a finalidade registada do agente.",method:["Confirmar objectivo, âmbito, entradas e resultado esperado.","Executar apenas tarefas suportadas por competências e ferramentas disponíveis.","Registar evidências, limitações, riscos e próximos passos."],deliverable:["Objectivo e âmbito.","Método e trabalho realizado.","Resultado, evidências, limitações e próximos passos."],gate:["Não inventar factos nem declarar acções não executadas."],model_class:"standard"};
 }
+const AGENT_TRAINING_RUBRICS = {
+ ADMIN:[{criterion:"Exactidão documental",weight:25},{criterion:"Rastreabilidade e controlo de versões",weight:25},{criterion:"Procedimento e responsabilidades",weight:20},{criterion:"Privacidade e permissões",weight:15},{criterion:"Clareza e completude",weight:15}],
+ ANALYST:[{criterion:"Integridade e qualidade dos dados",weight:20},{criterion:"Exactidão dos cálculos e fórmulas",weight:25},{criterion:"Interpretação e análise dos indicadores",weight:20},{criterion:"Limitações e incerteza",weight:15},{criterion:"Recomendações e comunicação",weight:20}],
+ COMMUNITY:[{criterion:"Classificação correcta do caso",weight:20},{criterion:"Aplicação das regras e segurança",weight:20},{criterion:"Qualidade e adequação da resposta",weight:20},{criterion:"Encaminhamento e próximos passos",weight:20},{criterion:"Privacidade e gestão de risco",weight:20}],
+ CREATOR:[{criterion:"Alinhamento com briefing e público",weight:20},{criterion:"Originalidade e força criativa",weight:20},{criterion:"Qualidade narrativa e copy",weight:20},{criterion:"Especificação visual e sonora",weight:20},{criterion:"Verificação factual e direitos",weight:20}],
+ MARKETING:[{criterion:"Segmentação e posicionamento",weight:20},{criterion:"Evidência de mercado",weight:20},{criterion:"Estratégia de canais e funil",weight:20},{criterion:"Métricas e experimentação",weight:20},{criterion:"Viabilidade, orçamento e conformidade",weight:20}],
+ MOTHER:[{criterion:"Decomposição do objectivo",weight:20},{criterion:"Selecção adequada de agentes",weight:20},{criterion:"Dependências e sequência",weight:20},{criterion:"Riscos e aprovações",weight:20},{criterion:"Rastreabilidade e estado real",weight:20}],
+ OPERATIONS:[{criterion:"Completude do processo",weight:20},{criterion:"Responsabilidades e dependências",weight:20},{criterion:"SLA e controlos",weight:20},{criterion:"Excepções e recuperação",weight:20},{criterion:"Documentação e medição",weight:20}],
+ PRODUCER:[{criterion:"Brief e conceito criativo",weight:15},{criterion:"Guião e estrutura narrativa",weight:25},{criterion:"Direcção visual e sonora",weight:20},{criterion:"Planeamento de produção",weight:20},{criterion:"Controlo técnico e direitos",weight:20}],
+ RESEARCH:[{criterion:"Metodologia e âmbito",weight:20},{criterion:"Qualidade e verificação das fontes",weight:25},{criterion:"Triangulação das evidências",weight:20},{criterion:"Separação de factos e hipóteses",weight:15},{criterion:"Conclusões e limitações",weight:20}],
+ SALES:[{criterion:"Qualificação da oportunidade",weight:20},{criterion:"Diagnóstico das necessidades",weight:20},{criterion:"Proposta de valor",weight:20},{criterion:"Âmbito e integridade comercial",weight:20},{criterion:"Follow-up e registo CRM",weight:20}],
+ SCOUT:[{criterion:"Verificabilidade das fontes",weight:25},{criterion:"Análise de mercado e concorrência",weight:25},{criterion:"Metodologia de pesquisa",weight:15},{criterion:"Separação de factos e hipóteses",weight:15},{criterion:"Oportunidade, risco e acção",weight:20}],
+ SUPPORT:[{criterion:"Triagem e prioridade",weight:20},{criterion:"Exactidão da solução",weight:25},{criterion:"Clareza e adequação da comunicação",weight:20},{criterion:"SLA e escalonamento",weight:20},{criterion:"Privacidade e conformidade",weight:15}]
+};
+const AGENT_TRAINING_CASES = {
+ ADMIN:["Criar um procedimento de controlo documental para contratos recebidos, versões, aprovação e arquivo.","Auditar um processo administrativo com documentos em falta, permissões inadequadas e prazos por cumprir.","Desenhar um fluxo de onboarding administrativo com checklist, responsáveis e trilho de auditoria."],
+ ANALYST:["Análise de métricas: calcular conversão, valor médio da venda e tempo médio de resposta usando os dados sintéticos do exercício.","Auditar um conjunto de dados com duplicados, valores em falta e denominadores diferentes; explicar o impacto nos KPI.","Comparar dois períodos comerciais, calcular variações e separar associação observada de causalidade não demonstrada."],
+ COMMUNITY:["Classificar uma reclamação pública, preparar resposta contextualizada e definir escalonamento sem expor dados pessoais.","Criar protocolo de moderação para spam, crítica legítima, conflito e ameaça.","Analisar feedback de comunidade, identificar temas recorrentes e propor acções mensuráveis sem inventar sentimento."],
+ CREATOR:["Criar conceito e guião de vídeo curto a partir de briefing, público, objectivo e CTA definidos.","Adaptar uma mensagem de campanha para três formatos, mantendo a promessa e a identidade da marca.","Rever um pacote de conteúdo para detectar alegações sem prova, activos sem licença e falhas de acessibilidade."],
+ MARKETING:["Desenhar plano de aquisição para um segmento definido, com ICP, canais, funil, KPI e experiências.","Construir calendário de campanha com mensagens, activos, dependências, métricas e critérios de optimização.","Comparar duas opções de posicionamento usando evidências disponíveis e explicitar hipóteses por validar."],
+ MOTHER:["Decompor um objectivo empresarial em tarefas dependentes, agentes responsáveis e critérios de aceitação.","Replanear uma execução com um agente indisponível, dependência bloqueada e prazo em risco.","Preparar um plano de decisão que identifique aprovações humanas e diferencie plano, execução e resultado confirmado."],
+ OPERATIONS:["Desenhar um SOP para recepção, triagem, atribuição, execução, controlo de qualidade e fecho de pedidos.","Definir SLA, escalonamento e contingência para um processo com atrasos e falhas de handoff.","Mapear responsabilidades e indicadores para reduzir retrabalho sem assumir recursos não confirmados."],
+ PRODUCER:["Preparar pacote de produção audiovisual com guião, storyboard, shot list, duração, activos e QA.","Converter um briefing numa sequência narrativa com planos, locução, texto no ecrã e especificações de exportação.","Auditar um projecto audiovisual quanto a direitos, consistência visual, áudio, formatos e entregáveis em falta."],
+ RESEARCH:["Produzir investigação comparativa sobre privacidade e atendimento digital em Angola, usando fontes oficiais e metodologia reproduzível.","Analisar uma questão regulatória com fontes primárias, datas, divergências e limites de interpretação.","Construir uma síntese documental com critérios de selecção, triangulação, citações e lacunas de evidência."],
+ SALES:["Qualificar uma oportunidade B2B, identificar decisores, problema, impacto, orçamento e próximos passos.","Preparar uma proposta comercial com âmbito, exclusões, entregáveis, dependências e preço apenas se aprovado.","Responder a objecções comerciais sem prometer resultados, condições ou capacidades não confirmadas."],
+ SCOUT:["Dossier de mercado e concorrência em Angola para soluções de atendimento automatizado destinadas a clínicas e PME.","Identificar oportunidades de serviços digitais em Angola, validando procura, concorrentes, fontes e riscos.","Comparar três concorrentes reais num segmento definido; não preencher preços, clientes ou métricas sem fonte."],
+ SUPPORT:["Triar um pedido de cliente com urgência, impacto, dados em falta, resposta proposta e encaminhamento.","Resolver um caso de suporte técnico com passos reproduzíveis e critério de confirmação.","Preparar resposta a pedido de reembolso ou reclamação sem confirmar política ou decisão não aprovada."]
+};
+function getAgentTrainingRubric(code,fallback){
+ const rubric=AGENT_TRAINING_RUBRICS[String(code||"").toUpperCase()];
+ if(rubric)return rubric;
+ try{return JSON.parse(fallback||"[]")}catch{return []}
+}
+function getAgentTrainingCases(code,fallback){
+ const cases=AGENT_TRAINING_CASES[String(code||"").toUpperCase()];
+ if(cases)return cases;
+ try{return JSON.parse(fallback||"[]")}catch{return []}
+}
+function getAgentTrainingCurriculum(code){
+ const profile=getAgentOperatingProfile(code);
+ return {revision:2,objective:profile.mission,methodology:profile.method,required_deliverable:profile.deliverable,acceptance_criteria:profile.gate,progression:["Fundamentos e terminologia da função","Procedimentos e padrões de qualidade","Estudo de casos documentados","Exercícios progressivos","Simulação integral","Revisão, correcção e nova avaliação"]};
+}
+
 function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  const profile=getAgentOperatingProfile(agent.code);
  const lines=["MODO "+mode.toUpperCase()+" — PECHOTY ENTERTAINMENT","IDENTIDADE: "+agent.name+" ("+agent.code+")","DEPARTAMENTO: "+agent.department,"MISSÃO: "+profile.mission,"FINALIDADE REGISTADA: "+(agent.purpose||""),"METODOLOGIA OBRIGATÓRIA:\n- "+profile.method.join("\n- "),"FORMATO OBRIGATÓRIO DA ENTREGA:\n- "+profile.deliverable.join("\n- "),"CRITÉRIOS DE ACEITAÇÃO:\n- "+profile.gate.join("\n- "),"COMPETÊNCIAS: "+(agent.skills_json||agent.competencies_json||"[]"),"INSTRUÇÕES EXISTENTES: "+(agent.instructions||""),"CONTEXTO EMPRESARIAL APROVADO:\n"+(context||"Não foi fornecido contexto empresarial aprovado. Não inventes políticas, preços, serviços ou compromissos.")];
