@@ -36,6 +36,8 @@ class Phase8VerificationTests(unittest.TestCase):
         self.assertIn('reviewed_by:session.actor_id', source)
         self.assertIn('task.human_verification_', source)
         self.assertIn('WHERE changes()=1', source)
+        self.assertIn('LEGACY_DELIVERY_REQUIRES_REVIEW', source)
+        self.assertIn('Legacy task has no deliverable to review.', source)
 
     def run_verifier(self, criteria, deliverable="A sufficiently long and factual deliverable.", tools=None):
         source=VERIFIER.read_text(encoding="utf-8")
