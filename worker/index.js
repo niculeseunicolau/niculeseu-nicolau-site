@@ -801,7 +801,8 @@ export default {async fetch(request,env){
     env.DB.prepare("SELECT m.id,m.agent_id,a.code AS agent_code,a.name AS agent_name,m.module_key,m.version,m.title,m.domain,m.competencies_json,m.curriculum_json,m.practice_cases_json,m.evaluation_rubric_json,m.minimum_score,m.status,m.approved_by,m.approved_at FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id ORDER BY a.code").all(),
     env.DB.prepare("SELECT r.id,r.agent_id,a.code AS agent_code,r.module_id,r.score,r.status,r.evaluator,r.provider,r.model_id,r.created_at,r.assessment_json FROM agent_training_runs r JOIN agents a ON a.id=r.agent_id ORDER BY r.created_at DESC LIMIT 100").all()
    ]);
-   return json({modules:modules.results||[],runs:runs.results||[]});
+   const enrichedModules=(modules.results||[]).map(module=>{const code=module.agent_code;return {...module,profile_revision:2,competencies_json:JSON.stringify(getAgentOperatingProfile(code).method),curriculum_json:JSON.stringify(getAgentTrainingCurriculum(code)),practice_cases_json:JSON.stringify(getAgentTrainingCases(code,module.practice_cases_json)),evaluation_rubric_json:JSON.stringify(getAgentTrainingRubric(code,module.evaluation_rubric_json))};});
+   return json({modules:enrichedModules,runs:runs.results||[]});
   }catch{return json({error:"Training migration not applied"},503)}
  }
  const trainingMatch=url.pathname.match(/^\/api\/admin\/training\/([A-Z0-9_-]+)\/practice$/i);
@@ -811,7 +812,7 @@ export default {async fetch(request,env){
   try{
    const module=await env.DB.prepare("SELECT m.*,a.id AS existing_agent_id,a.code,a.name,a.purpose,a.instructions,a.skills_json,a.model_provider,a.model_id FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id WHERE a.code=? AND a.status='active' AND m.status IN ('draft','approved','active') ORDER BY m.version DESC LIMIT 1").bind(code).first();
    if(!module)return json({error:"Training module or active agent not found"},404);
-   const cases=JSON.parse(module.practice_cases_json||"[]");
+   const cases=getAgentTrainingCases(code,module.practice_cases_json);
    if(!Number.isInteger(caseIndex)||caseIndex<0||caseIndex>=cases.length)return json({error:"Invalid practice case"},422);
    const task=String(body.task||cases[caseIndex]).trim().slice(0,3000);
    if(task.length<8)return json({error:"Practice task too short"},422);
@@ -824,7 +825,7 @@ export default {async fetch(request,env){
    const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,googleSearch:runtime.googleSearch});
    if(runtime.googleSearch&&(!work.grounding||work.grounding.sources.length<2))throw new Error("WEB_RESEARCH_EVIDENCE_MISSING: Google Search não devolveu pelo menos duas fontes verificáveis; o dossier não será aceite como pesquisa executada.");
    const deliverable=appendGroundingSources(work.answer,work.grounding);
-   const rubric=JSON.parse(module.evaluation_rubric_json||"[]");
+   const rubric=getAgentTrainingRubric(code,module.evaluation_rubric_json);
    if(!Array.isArray(rubric)||!rubric.length||rubric.some(item=>!item.criterion||!Number.isFinite(Number(item.weight))||Number(item.weight)<=0))throw new Error("TRAINING_RUBRIC_INVALID");
    const evalPrompt="Actua como avaliador independente de uma simulação profissional. Avalia apenas o entregável, o caso e as evidências de pesquisa fornecidas. Não presumas acções externas. Devolve exclusivamente JSON válido, sem Markdown. Estrutura obrigatória: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"nome exacto da rubrica\",\"score\":0,\"max\":100,\"evidence\":\"evidência observável do entregável\"}],\"feedback\":\"avaliação fundamentada\",\"corrections\":[\"correcção concreta\"]}. Inclui exactamente um item em criteria por cada critério da rubrica, com o nome exacto, score de 0 a 100, max igual a 100 e evidência específica do texto. Não omitas critérios. feedback deve explicar pontos fortes e fracos. critical_failure=true perante factos, fontes, métricas ou acções inventadas, violação de privacidade ou desrespeito por autorizações. O backend calcula a nota ponderada a partir dos pesos; não manipules a nota global. passed deve reflectir a nota mínima "+module.minimum_score+" e ausência de falha crítica.\nRUBRICA E PESOS: "+JSON.stringify(rubric)+"\nCASO: "+trainingTask+"\nENTREGÁVEL:\n"+deliverable+"\nEVIDÊNCIAS DE PESQUISA RECUPERADAS PELA API:\n"+JSON.stringify(work.grounding||{sources:[],queries:[]});
    const evaluatorCandidates=configuredModelProviders(env).filter(candidate=>candidate!==work.provider);
@@ -937,7 +938,7 @@ export default {async fetch(request,env){
   }catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/agents"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();return json({agents:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();const agents=(r.results||[]).map(agent=>({...agent,operating_profile:getAgentOperatingProfile(agent.code)}));return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.result,t.created_at,t.updated_at,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
