@@ -128,7 +128,7 @@ if (!missingCriterionRejected) process.exit(5);
     def test_agent_profiles_model_routing_and_training_data(self) -> None:
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
         start = worker.index("const AGENT_OPERATING_PROFILES = {")
-        end = worker.index("function configuredModelProviders(env)", start)
+        end = worker.index("async function runModel(env,provider,model,prompt,options={})", start)
         helpers = worker[start:end]
         script = helpers + r"""
 const codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
@@ -329,7 +329,7 @@ if (revenue !== 1000000 || avgSale !== 200000 || conversion !== 50 || avgRespons
                 tool_key TEXT PRIMARY KEY, category TEXT NOT NULL, description TEXT NOT NULL,
                 input_schema_json TEXT NOT NULL DEFAULT '{}',
                 risk_level TEXT NOT NULL, requires_human_approval INTEGER NOT NULL DEFAULT 1,
-                enabled INTEGER NOT NULL DEFAULT 0
+                enabled INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             CREATE TABLE agent_tool_permissions(
                 agent_id TEXT NOT NULL, tool_key TEXT NOT NULL, permission TEXT NOT NULL DEFAULT 'deny',
