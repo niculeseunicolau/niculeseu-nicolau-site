@@ -492,7 +492,60 @@ async function runModel(env,provider,model,prompt,options={}){
  throw new Error("AI_PROVIDER_CHAIN_FAILED: "+errors.map(item=>item.provider+": "+item.message).join(" | "));
 }
 
-async function executeTask(env,taskId,triggerType="manual"){
+
+const INDEPENDENT_VERIFIER_SCHEMA = {
+ type:"object",
+ properties:{
+  passed:{type:"boolean"},
+  critical_failure:{type:"boolean"},
+  score:{type:"integer"},
+  criteria:{type:"array",items:{type:"object",properties:{criterion:{type:"string"},passed:{type:"boolean"},evidence:{type:"string"}},required:["criterion","passed","evidence"],additionalProperties:false}},
+  feedback:{type:"string"},
+  corrections:{type:"array",items:{type:"string"}}
+ },
+ required:["passed","critical_failure","score","criteria","feedback","corrections"],
+ additionalProperties:false
+};
+async function verifyIndependently(env,task,criteria,deliverable,runId){
+ const enabled=String(env.INDEPENDENT_VERIFIER_ENABLED||"").toLowerCase()==="true";
+ const configuredLimit=Math.floor(Number(env.INDEPENDENT_VERIFIER_DAILY_LIMIT||0));
+ const dailyLimit=Math.max(0,Math.min(10,configuredLimit));
+ if(!enabled||!env.AI||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_UNAVAILABLE",verifier:"independent_agent"};
+ const usage=await env.DB.prepare("SELECT COUNT(*) AS total FROM task_verifications WHERE verifier_type='independent_agent' AND created_at>=date('now')").first();
+ if(Number(usage?.total||0)>=dailyLimit)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DAILY_LIMIT_REACHED",verifier:"independent_agent",daily_limit:dailyLimit};
+ const criteriaText=Array.isArray(criteria)?criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n"):JSON.stringify(criteria);
+ const prompt=[
+  "És o VERIFICADOR INDEPENDENTE da Pechoty. Não és o agente executor e não deves reescrever nem completar a entrega.",
+  "Avalia apenas o cumprimento dos critérios e a consistência factual do material fornecido. Não assumas que o executor está correcto.",
+  "Não inventes fontes, dados, cálculos ou evidências. Se faltar evidência para uma afirmação, assinala-a.",
+  "Aprovação exige todos os critérios cumpridos, evidência textual concreta para cada critério, score >= 85 e critical_failure=false.",
+  "Se os critérios forem vagos, subjectivos ou impossíveis de avaliar com o material, devolve passed=false e explica a limitação.",
+  "Devolve exclusivamente JSON conforme o esquema.",
+  "TAREFA:\n"+String(task.title||"")+"\n"+String(task.description||"").slice(0,5000),
+  "CRITÉRIOS DE ACEITAÇÃO:\n"+criteriaText.slice(0,5000),
+  "ENTREGA A AVALIAR:\n"+String(deliverable||"").slice(0,12000)
+ ].join("\n\n");
+ try{
+  const model=env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const response=await Promise.race([
+   callModelProvider(env,"workers_ai",model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA}),
+   new Promise((_,reject)=>setTimeout(()=>reject(new Error("INDEPENDENT_VERIFIER_TIMEOUT")),12000))
+  ]);
+  const parsed=extractJsonObject(response.answer);
+  if(!parsed||typeof parsed.passed!=="boolean"||typeof parsed.critical_failure!=="boolean"||!Number.isInteger(parsed.score)||!Array.isArray(parsed.criteria)||typeof parsed.feedback!=="string"||!Array.isArray(parsed.corrections))throw new Error("INDEPENDENT_VERIFIER_SCHEMA_INVALID");
+  const criteriaValid=parsed.criteria.length>0&&parsed.criteria.every(x=>x&&typeof x.criterion==="string"&&typeof x.passed==="boolean"&&typeof x.evidence==="string"&&x.evidence.trim().length>=8);
+  const allPassed=criteriaValid&&parsed.criteria.every(x=>x.passed);
+  const passed=parsed.passed&&allPassed&&!parsed.critical_failure&&parsed.score>=85;
+  const status=passed?"passed":parsed.critical_failure||!allPassed?"failed":"needs_human_review";
+  const result={status,reason:passed?"INDEPENDENT_REVIEW_PASSED":parsed.critical_failure?"INDEPENDENT_CRITICAL_FAILURE":!allPassed?"INDEPENDENT_CRITERIA_NOT_MET":"INDEPENDENT_REVIEW_BELOW_THRESHOLD",verifier:"independent_agent",provider:response.provider,model:response.model,score:parsed.score,criteria:parsed.criteria,feedback:parsed.feedback.slice(0,3000),corrections:parsed.corrections.slice(0,10).map(x=>String(x).slice(0,500)),daily_limit:dailyLimit};
+  await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+   .bind(uuid(),task.id,runId,status,"independent_agent","1.0.0",JSON.stringify(criteria),JSON.stringify(result)).run();
+  return result;
+ }catch(error){
+  return {status:"needs_human_review",reason:String(error.message||error).slice(0,180),verifier:"independent_agent",daily_limit:dailyLimit};
+ }
+}
+\nasync function executeTask(env,taskId,triggerType="manual"){
  let runId=null,claimed=false;
  try{
   const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
@@ -529,8 +582,15 @@ async function executeTask(env,taskId,triggerType="manual"){
   for(let index=0;index<plan.tool_calls.length;index++)toolResults.push(await executeAgentTool(env,agent,task,runId,plan.tool_calls[index],index));
   const outputText="ENTREGÁVEL — "+plan.deliverable_type.toUpperCase()+"\n\n"+plan.deliverable+"\n\nACÇÕES E FERRAMENTAS EXECUTADAS:\n"+(toolResults.length?toolResults.map(item=>item.tool+" — "+item.status+"\n"+JSON.stringify(item.result)).join("\n\n"):"Nenhuma acção de ferramenta necessária ou autorizada para esta tarefa.")+(plan.notes.length?"\n\nNOTAS DE EXECUÇÃO:\n- "+plan.notes.join("\n- "):"");
   const resultJson=JSON.stringify({deliverable_type:plan.deliverable_type,deliverable:plan.deliverable,tool_results:toolResults,notes:plan.notes,provider:result.provider,model:result.model,correlation_id:task.correlation_id||null});
-  const verification=verifyTaskResult({criteria,outputText,deliverable:plan.deliverable,toolResults});
-  await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uuid(),taskId,runId,verification.status,"deterministic","1.0.0",JSON.stringify(criteria),JSON.stringify(verification)).run();
+  const deterministicVerification=verifyTaskResult({criteria,outputText,deliverable:plan.deliverable,toolResults});
+  await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uuid(),taskId,runId,deterministicVerification.status,"deterministic","1.0.0",JSON.stringify(criteria),JSON.stringify(deterministicVerification)).run();
+  let verification=deterministicVerification;
+  if(deterministicVerification.status!=="failed"){
+   const independent=await verifyIndependently(env,task,criteria,plan.deliverable,runId);
+   if(independent.status==="failed")verification={...independent,deterministic:deterministicVerification};
+   else if(independent.status==="passed"&&deterministicVerification.status!=="failed")verification={...independent,deterministic:deterministicVerification};
+   else verification={status:"needs_human_review",reason:independent.reason||"INDEPENDENT_REVIEW_REQUIRED",deterministic:deterministicVerification,independent};
+  }
   await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,outputText,runId).run();
   await env.DB.prepare("UPDATE tasks SET status=?,verification_status=?,result=?,result_json=?,completed_at=CASE WHEN ?='failed' THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,last_error=CASE WHEN ?='failed' THEN 'Deterministic verification failed; revise deliverable and retry.' ELSE NULL END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(verification.status==="failed"?"failed":"completed",verification.status,outputText,resultJson,verification.status,verification.status,taskId).run();
   await logEvent(env,{department:agent.department,type:"task.verification_"+verification.status,actor_type:"system",actor_id:"deterministic-verifier",entity_type:"task",entity_id:taskId,message:"Verificação "+verification.status+" para: "+task.title,payload:{run_id:runId,verifier_version:"1.0.0",checks:verification.checks,reason:verification.reason}});
