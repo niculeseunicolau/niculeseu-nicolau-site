@@ -1130,7 +1130,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     if(!criteria.length)criteria.push("Entregável completo, factual e verificável para a tarefa.");
     const rawDeps=Array.isArray(item.depends_on)?item.depends_on:[];
     const deps=[...new Set(rawDeps.map(Number).filter(n=>Number.isInteger(n)&&n>=0&&n<index))].filter(n=>createdByIndex[n]);
-    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,correlation_id,acceptance_criteria_json,idempotency_key) VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?)").bind(id,title,description,agent.id,priority,objectiveId,JSON.stringify(criteria),objectiveId+":"+index).run();
+    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,correlation_id,acceptance_criteria_json,idempotency_key) VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?)").bind(id,title,description,agent.id,priority,objectiveId,JSON.stringify(criteria),objectiveId+":"+index).run();
     for(const depIndex of deps)await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,'ia_mother')").bind(uuid(),id,createdByIndex[depIndex]).run();
     createdByIndex[index]=id;
     await logEvent(env,{department:agent.department,type:"task.delegated",actor_type:"mother",actor_id:"agent-mother",entity_type:"task",entity_id:id,message:"IA Mãe atribuiu a tarefa a "+agent.name+": "+title,payload:{objective_id:objectiveId,depends_on:deps.map(n=>createdByIndex[n])}});
