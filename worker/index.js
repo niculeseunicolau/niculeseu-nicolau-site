@@ -190,6 +190,89 @@ async function logEvent(env,event){
  await env.DB.prepare("INSERT INTO operational_events(id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,payload_json) VALUES(?,?,?,?,?,?,?,?,?)")
  .bind(uuid(),event.department||"Direcção",event.type||"system.event",event.actor_type||"system",event.actor_id||null,event.entity_type||null,event.entity_id||null,event.message||event.type||"Evento",JSON.stringify(event.payload||{})).run();
 }
+const AGENT_OPERATING_PROFILES = {
+ ADMIN:{mission:"Garantir controlo documental, administrativo e de acesso.",method:["Identificar o processo, proprietário, finalidade e prazo.","Inventariar documentos, versões, campos obrigatórios e lacunas.","Aplicar controlo de acesso, minimização de dados e trilho de auditoria.","Separar documentos recebidos, preparados, revistos e aprovados."],deliverable:["Índice de documentos e estado de cada peça.","Procedimento passo a passo, responsáveis e prazos.","Registo de lacunas, riscos, permissões e evidências."],gate:["Não inventar documentos, assinaturas, aprovações ou dados pessoais.","Não substituir validação jurídica, financeira ou do Founder."],model_class:"standard"},
+ ANALYST:{mission:"Transformar dados disponíveis em análise quantitativa reproduzível para decisões.",method:["Confirmar origem, período, unidade, população, granularidade e definições de cada métrica.","Auditar dados em falta, duplicados, valores inválidos e denominadores antes de calcular.","Mostrar fórmula, substituição numérica, resultado e unidade de cada indicador.","Segmentar resultados quando os dados permitirem; separar correlação de causalidade.","Interpretar drivers, limitações, sensibilidade e implicações para o negócio."],deliverable:["Resumo executivo com pergunta e período analisado.","Tabela de qualidade e definições dos dados.","Tabela de métricas com fórmula, numerador, denominador e resultado.","Análise de tendências/segmentos, discussão de limitações e recomendações priorizadas."],gate:["Nunca fabricar métricas ou apresentar dados sintéticos como dados reais.","Se a amostra não permitir uma conclusão, declarar insuficiência em vez de extrapolar."],model_class:"complex"},
+ COMMUNITY:{mission:"Gerir relações e comunidades com consistência, segurança e confiança.",method:["Classificar intenção, sentimento observável, urgência e contexto.","Aplicar regras de comunidade e distinguir crítica legítima, conflito, spam e risco.","Preparar resposta adequada ao canal e à relação, sem revelar dados privados.","Definir encaminhamento, prazo e critério de fecho."],deliverable:["Classificação do caso e prioridade.","Resposta proposta adaptada ao contexto.","Acção interna, responsável, prazo e condição de escalonamento."],gate:["Não publicar, enviar mensagens em massa ou bloquear utilizadores sem autorização.","Escalar ameaças, dados sensíveis, reclamações legais e risco reputacional."],model_class:"standard"},
+ CREATOR:{mission:"Criar conteúdos originais alinhados com briefing, público, marca e direitos.",method:["Extrair objectivo, público, insight, promessa permitida, canal e formato do briefing.","Definir ângulo criativo, mensagem central, gancho e chamada para acção.","Produzir versões adequadas ao canal com instruções de visual, áudio e edição.","Verificar factos, direitos, acessibilidade e coerência com a marca."],deliverable:["Resumo do briefing e hipótese criativa.","Conceito, gancho, guião/copy e CTA.","Plano visual/sonoro, activos necessários e especificações do canal.","Checklist factual, direitos e revisão."],gate:["Não inventar testemunhos, resultados, clientes ou alegações comerciais.","Não usar activos sem licença ou autorização confirmada."],model_class:"standard"},
+ MARKETING:{mission:"Desenhar estratégias e campanhas mensuráveis, adequadas ao mercado e aos recursos.",method:["Definir objectivo, ICP, segmento, posicionamento e proposta de valor.","Mapear jornada, funil, canais, concorrentes e hipóteses de aquisição.","Definir orçamento apenas com valores aprovados; distinguir estimativas de custos confirmados.","Estabelecer KPI, fórmula, baseline, meta, janela temporal e plano de experimentação."],deliverable:["Diagnóstico e posicionamento.","Estratégia por segmento/canal e mensagens.","Plano de campanha, calendário, recursos e orçamento identificado como estimado ou aprovado.","Métricas, experimentos, riscos e critérios de optimização."],gate:["Não prometer alcance, leads ou vendas sem evidência.","Não activar anúncios nem publicar sem aprovação humana."],model_class:"standard"},
+ MOTHER:{mission:"Converter a orientação do Founder num plano coordenado, rastreável e executável.",method:["Confirmar objectivo, resultado esperado, limites e prazo.","Decompor em tarefas pequenas com dependências e critérios de aceitação.","Atribuir apenas agentes activos com competências correspondentes.","Identificar bloqueios, riscos, aprovações e pontos de controlo.","Distinguir plano criado, tarefa atribuída, execução iniciada e resultado verificado."],deliverable:["Plano ordenado por dependências.","Agente responsável, entrada, saída e critério de aceitação por tarefa.","Riscos, bloqueios, decisões pendentes e aprovações humanas.","Estado real e próxima acção verificável."],gate:["Não afirmar que delegou ou executou se apenas produziu um plano.","Pagamentos, contratos, publicação e acções externas exigem aprovação do Founder."],model_class:"complex"},
+ OPERATIONS:{mission:"Desenhar e controlar processos operacionais repetíveis e auditáveis.",method:["Definir evento de início, resultado, entradas, saídas e proprietário do processo.","Mapear sequência, decisões, handoffs, prazos e dependências.","Definir SLA, excepções, escalonamento, continuidade e controlo de qualidade.","Criar checklist e indicadores operacionais."],deliverable:["SOP numerado com responsáveis e entradas/saídas.","Matriz RACI ou equivalente quando útil.","SLA, excepções, escalonamento e contingência.","Checklist de execução e indicadores de controlo."],gate:["Não declarar processos implementados sem evidência de execução.","Não alterar sistemas, permissões ou compromissos externos sem autorização."],model_class:"standard"},
+ PRODUCER:{mission:"Transformar briefings em pacotes de produção audiovisual prontos para execução e revisão.",method:["Confirmar objectivo, audiência, duração, formato, plataforma e recursos disponíveis.","Estruturar narrativa, guião, storyboard e lista de planos.","Especificar voz, música, imagem, ritmo, transições, formatos e activos necessários.","Planear cronograma, responsáveis, dependências, direitos e controlo técnico."],deliverable:["Brief de produção e conceito.","Guião com cenas, locução, texto no ecrã e duração estimada.","Storyboard/shot list e direcção visual/sonora.","Lista de activos, especificações de exportação e checklist QA."],gate:["Não afirmar que ficheiros ou vídeos foram gerados se não foram entregues.","Não usar música, imagem ou voz sem direitos ou autorização."],model_class:"complex"},
+ RESEARCH:{mission:"Responder perguntas de negócio com investigação verificável e metodologia transparente.",method:["Formular pergunta, âmbito geográfico, período e critérios de inclusão.","Pesquisar fontes primárias e institucionais; usar fontes secundárias para contexto.","Triangular afirmações importantes e registar título, entidade, URL e data.","Separar factos documentados, inferências, hipóteses e informação não encontrada.","Descrever metodologia, limitações e nível de confiança."],deliverable:["Pergunta, âmbito e metodologia.","Achados com citações ligadas às fontes efectivamente consultadas.","Comparação de evidências, divergências e lacunas.","Conclusão proporcional à evidência e recomendações."],gate:["Não inventar URLs, relatórios, citações, datas ou estatísticas.","Se não houver pesquisa real ou metadados de fontes, declarar que a investigação não foi executada."],model_class:"research",web_research:true},
+ SALES:{mission:"Conduzir venda consultiva sem prometer capacidades, preços ou condições não aprovadas.",method:["Identificar ICP, sinais de adequação e contexto da conta com fontes legítimas.","Diagnosticar problema, impacto, urgência, decisores, orçamento e processo de compra.","Relacionar necessidades apenas com capacidades comprovadas no conhecimento aprovado.","Definir âmbito, entregáveis, exclusões, dependências, preço e prazo apenas quando aprovados.","Registar objecções, próximos passos e handoff no CRM."],deliverable:["Ficha de qualificação e evidências.","Perguntas de descoberta e diagnóstico.","Proposta com âmbito, exclusões, dependências e critérios de sucesso.","Objecções, follow-up e registo CRM."],gate:["Não inventar clientes, resultados, preços ou disponibilidade.","Não enviar propostas, negociar termos finais ou assumir compromissos sem aprovação."],model_class:"complex"},
+ SCOUT:{mission:"Descobrir oportunidades, tendências e concorrentes com evidência actual e verificável.",method:["Definir mercado, geografia, segmento, período e hipótese de oportunidade.","Pesquisar fontes primárias, concorrentes reais, ofertas, preços publicados e sinais de procura.","Registar URL, título, entidade, data de publicação/acesso e afirmação suportada.","Comparar pelo menos duas fontes para afirmações materiais quando possível.","Separar facto, inferência e hipótese; estimar confiança e lacunas."],deliverable:["Pergunta de pesquisa e metodologia.","Mapa de mercado e concorrência com critérios comparáveis.","Tabela de fontes e evidências com links.","Oportunidades, riscos, hipóteses, limitações e próximos testes."],gate:["Não inventar empresas, concorrentes, fontes, métricas ou preços.","Sem pesquisa web efectivamente executada, não apresentar o dossier como verificado."],model_class:"research",web_research:true},
+ SUPPORT:{mission:"Resolver pedidos de clientes com triagem correcta, comunicação clara e encaminhamento seguro.",method:["Identificar cliente/caso, intenção, urgência, impacto e informação disponível.","Consultar apenas políticas e respostas aprovadas.","Preparar resposta clara, passos de resolução e prazo realista.","Escalar casos técnicos, financeiros, legais, sensíveis ou fora da política."],deliverable:["Categoria, prioridade e resumo do pedido.","Resposta proposta e passos de resolução.","Responsável, prazo, condição de escalonamento e registo."],gate:["Não confirmar reembolsos, prazos, disponibilidade ou resolução sem dados.","Não contactar externamente nem alterar registos sensíveis sem autorização."],model_class:"standard"}
+};
+function getAgentOperatingProfile(code){
+ return AGENT_OPERATING_PROFILES[String(code||"").toUpperCase()]||{mission:"Executar a finalidade registada do agente.",method:["Confirmar objectivo, âmbito, entradas e resultado esperado.","Executar apenas tarefas suportadas por competências e ferramentas disponíveis.","Registar evidências, limitações, riscos e próximos passos."],deliverable:["Objectivo e âmbito.","Método e trabalho realizado.","Resultado, evidências, limitações e próximos passos."],gate:["Não inventar factos nem declarar acções não executadas."],model_class:"standard"};
+}
+function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
+ const profile=getAgentOperatingProfile(agent.code);
+ const lines=["MODO "+mode.toUpperCase()+" — PECHOTY ENTERTAINMENT","IDENTIDADE: "+agent.name+" ("+agent.code+")","DEPARTAMENTO: "+agent.department,"MISSÃO: "+profile.mission,"FINALIDADE REGISTADA: "+(agent.purpose||""),"METODOLOGIA OBRIGATÓRIA:\n- "+profile.method.join("\n- "),"FORMATO OBRIGATÓRIO DA ENTREGA:\n- "+profile.deliverable.join("\n- "),"CRITÉRIOS DE ACEITAÇÃO:\n- "+profile.gate.join("\n- "),"COMPETÊNCIAS: "+(agent.skills_json||agent.competencies_json||"[]"),"INSTRUÇÕES EXISTENTES: "+(agent.instructions||""),"CONTEXTO EMPRESARIAL APROVADO:\n"+(context||"Não foi fornecido contexto empresarial aprovado. Não inventes políticas, preços, serviços ou compromissos.")];
+ if(profile.web_research)lines.push("PESQUISA WEB OBRIGATÓRIA: utiliza a ferramenta Google Search disponibilizada nesta execução. Cita apenas fontes que aparecem nos metadados de pesquisa. Para cada fonte, regista título, entidade/publicador, URL e data quando disponível. Se a ferramenta falhar ou não devolver fontes, declara explicitamente que a pesquisa não foi executada; não simules pesquisa nem preenchas referências de memória.");
+ lines.push("TAREFA:\n"+task,"REGRAS GERAIS: responde em português; separa factos, hipóteses e recomendações; mostra fórmulas e cálculos quando aplicável; assinala dados em falta; nunca inventes clientes, métricas, fontes, preços ou resultados; não declares publicação, contacto, pagamento, contratação ou execução externa sem evidência.");
+ return lines.join("\n\n");
+}
+function getAgentRuntimeConfig(env,agent){
+ const profile=getAgentOperatingProfile(agent.code);
+ if(profile.web_research)return {provider:"gemini",model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",googleSearch:true,allowFallback:false};
+ const provider=["gemini","groq","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
+ let model=agent.model_id||null;
+ if(provider==="gemini"&&(!model||model==="gemini-3.8-flash")){
+  model=profile.model_class==="complex"?(env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen"):(env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite");
+ }
+ return {provider,model,googleSearch:false,allowFallback:true};
+}
+function getTrainingScenario(code,task){
+ const normalized=String(code||"").toUpperCase();
+ if(normalized==="ANALYST"&&!/dados fornecidos|conjunto de dados|dataset|registos reais/i.test(String(task||""))){
+  return "CASO QUANTITATIVO — DADOS SINTÉTICOS EXCLUSIVAMENTE PARA FORMAÇÃO (não representam clientes, vendas ou resultados reais da Pechoty). Considere 10 leads qualificados no mesmo período. Registos: L01: venda paga 180000 AOA, primeira resposta 10 min; L02: sem venda, 25 min; L03: venda paga 250000 AOA, 20 min; L04: sem venda, 40 min; L05: venda paga 120000 AOA, 15 min; L06: sem venda, 35 min; L07: venda paga 300000 AOA, 30 min; L08: sem venda, 50 min; L09: sem venda, 20 min; L10: venda paga 150000 AOA, 15 min. Todos os 10 leads foram qualificados e têm tempo de primeira resposta registado. Calcule conversão de lead qualificado para venda paga, valor médio por venda e tempo médio de primeira resposta. Mostre numerador, denominador, fórmula e unidade; verifique os totais; explique que a amostra é sintética e pequena; não extrapole para o negócio real.";
+ }
+ if(normalized==="SCOUT"&&/dossier|mercado|concorr/i.test(String(task||""))){
+  return "ÂMBITO DE PESQUISA: Angola, com referência temporal actual. Investigue a oportunidade de serviços de atendimento automatizado e operações digitais para clínicas e pequenas/médias empresas. Identifique concorrentes reais apenas quando houver fonte pública verificável; compare oferta, público, canais, preço publicado (se existir), diferenciação e evidência de actividade. Procure sinais de procura e enquadramento regulatório relevante. Não estime tamanho de mercado sem metodologia e dados públicos suficientes. Inclua metodologia, fontes consultadas, limitações e uma conclusão accionável. Use Google Search nesta execução.";
+ }
+ if(normalized==="RESEARCH"){
+  return "ÂMBITO: Angola e fontes internacionais relevantes, período actual. Formular pergunta de pesquisa, método, critérios de selecção e fontes primárias. Triangular afirmações importantes, registar datas e URLs, indicar divergências e limitações. Não usar citações que não tenham sido devolvidas pela pesquisa web.";
+ }
+ return "";
+}
+function groundingSources(metadata){
+ const chunks=Array.isArray(metadata&&metadata.groundingChunks)?metadata.groundingChunks:[];
+ const seen=new Set(),sources=[];
+ for(const chunk of chunks){
+  const web=chunk&&chunk.web;
+  if(!web||!web.uri||seen.has(web.uri))continue;
+  seen.add(web.uri);
+  let domain="";
+  try{domain=new URL(web.uri).hostname}catch{}
+  sources.push({title:String(web.title||"Fonte consultada").slice(0,300),uri:String(web.uri).slice(0,1000),domain});
+ }
+ return {queries:Array.isArray(metadata&&metadata.webSearchQueries)?metadata.webSearchQueries:[],sources};
+}
+function appendGroundingSources(answer,grounding){
+ const sources=grounding&&Array.isArray(grounding.sources)?grounding.sources:[];
+ if(!sources.length)return String(answer||"");
+ return String(answer||"")+"\n\nFONTES RECUPERADAS NESTA EXECUÇÃO:\n"+sources.map((source,index)=>"["+(index+1)+"] "+source.title+" — "+source.uri).join("\n");
+}
+const TRAINING_ASSESSMENT_JSON_SCHEMA = {
+ type:"object",
+ properties:{
+  score:{type:"number"},
+  passed:{type:"boolean"},
+  critical_failure:{type:"boolean"},
+  criteria:{type:"array",items:{type:"object",properties:{criterion:{type:"string"},score:{type:"number"},max:{type:"number"},evidence:{type:"string"}},required:["criterion","score","max","evidence"],additionalProperties:false}},
+  feedback:{type:"string"},
+  corrections:{type:"array",items:{type:"string"}}
+ },
+ required:["score","passed","critical_failure","criteria","feedback","corrections"],
+ additionalProperties:false
+};
+function parseTrainingAssessment(value,rubric){
+ const parsed=typeof value==="string"?extractJsonObject(value):value;
+ return validateTrainingAssessment(parsed,rubric);
+}
+
 function configuredModelProviders(env){
  return ["gemini","groq","workers_ai"].filter(provider=>provider==="gemini"?Boolean(env.GEMINI_API_KEY):provider==="groq"?Boolean(env.GROQ_API_KEY):Boolean(env.AI));
 }
@@ -206,23 +289,40 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  }
  if(provider==="gemini"){
   if(!env.GEMINI_API_KEY)throw new Error("GEMINI_NOT_CONFIGURED");
-  const m=model||env.GEMINI_MODEL||"gemini-3.8-flash";
-  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:3000,...(options.jsonMode?{responseMimeType:"application/json"}:{})}})});
-  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Gemini HTTP "+r.status+": "+(d.error?.message||"request failed"));
-  const answer=(d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw new Error("Gemini devolveu resposta vazia");
-  return {provider:"gemini",model:m,answer};
+  const requestedModel=model||env.GEMINI_MODEL||"gemini-3.8-flash";
+  const modelCandidates=options.googleSearch?[requestedModel]:[...new Set([requestedModel,env.GEMINI_FALLBACK_MODEL||"gemini-3.5-flash-lite","gemini-3.8-flash"])];
+  const modelErrors=[];
+  for(let index=0;index<modelCandidates.length;index++){
+   const m=modelCandidates[index];
+   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:options.jsonMode?3000:6000,...(options.jsonMode?{responseMimeType:"application/json"}:{})},...(options.googleSearch?{tools:[{googleSearch:{}}]}:{})};
+   const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok){
+    const detail=d.error?.message||"request failed";
+    if(index<modelCandidates.length-1&&[404,429,503].includes(r.status)){modelErrors.push(m+" HTTP "+r.status+": "+detail);continue;}
+    throw new Error("Gemini HTTP "+r.status+": "+detail);
+   }
+   const candidate=d.candidates?.[0]||{};
+   const answer=(candidate.content?.parts||[]).map(p=>p.text||"").join("\n").trim();
+   if(!answer)throw new Error("Gemini devolveu resposta vazia");
+   const grounding=options.googleSearch?groundingSources(candidate.groundingMetadata):null;
+   return {provider:"gemini",model:m,answer,grounding,model_fallback_from:index?requestedModel:null,model_fallback_reason:index?modelErrors.join(" | "):null};
+  }
+  throw new Error("GEMINI_MODEL_CHAIN_FAILED");
  }
  if(provider==="workers_ai"){
   if(!env.AI)throw new Error("WORKERS_AI_NOT_CONFIGURED");
-  const m=model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const m=model||env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
   const request={messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]};
   if(options.jsonMode){
-   request.response_format={type:"json_object"};
-   request.max_tokens=1800;
+   request.response_format={type:"json_schema",json_schema:TRAINING_ASSESSMENT_JSON_SCHEMA};
+   request.max_tokens=2400;
    request.temperature=0.1;
   }
   const d=await env.AI.run(m,request);
-  const answer=d.response||d.result?.response;if(!answer)throw new Error("Workers AI devolveu resposta vazia");
+  const rawAnswer=d.response??d.result?.response??d;
+  if(rawAnswer===undefined||rawAnswer===null||rawAnswer==="")throw new Error("Workers AI devolveu resposta vazia");
+  const answer=typeof rawAnswer==="string"?rawAnswer:JSON.stringify(rawAnswer);
   return {provider:"workers_ai",model:m,answer};
  }
  throw new Error("Fornecedor de IA não suportado: "+provider);
@@ -240,14 +340,30 @@ function extractJsonObject(text){
  if(start<0)throw new Error("TRAINING_ASSESSMENT_JSON_NOT_FOUND");
  throw new Error("TRAINING_ASSESSMENT_JSON_INCOMPLETE");
 }
-function validateTrainingAssessment(value){
+function validateTrainingAssessment(value,rubric=[]){
  if(!value||typeof value!=="object"||Array.isArray(value))throw new Error("TRAINING_ASSESSMENT_SCHEMA_INVALID: object required");
- const score=Number(value.score);
- if(!Number.isFinite(score)||score<0||score>100)throw new Error("TRAINING_ASSESSMENT_SCHEMA_INVALID: score must be 0-100");
+ const statedScore=Number(value.score);
+ if(!Number.isFinite(statedScore)||statedScore<0||statedScore>100)throw new Error("TRAINING_ASSESSMENT_SCHEMA_INVALID: score must be 0-100");
  if(typeof value.passed!=="boolean"||typeof value.critical_failure!=="boolean")throw new Error("TRAINING_ASSESSMENT_SCHEMA_INVALID: passed and critical_failure must be boolean");
- if(!Array.isArray(value.criteria)||!value.criteria.every(item=>item&&typeof item==="object"&&!Array.isArray(item)&&typeof item.criterion==="string"&&Number.isFinite(Number(item.score))&&Number.isFinite(Number(item.max))&&typeof item.evidence==="string"))throw new Error("TRAINING_ASSESSMENT_SCHEMA_INVALID: criteria structure invalid");
- if(typeof value.feedback!=="string"||!Array.isArray(value.corrections)||!value.corrections.every(item=>typeof item==="string"))throw new Error("TRAINING_ASSESSMENT_SCHEMA_INVALID: feedback or corrections invalid");
- return {...value,score};
+ if(!Array.isArray(rubric)||!rubric.length||!Array.isArray(value.criteria)||value.criteria.length!==rubric.length)throw new Error("TRAINING_ASSESSMENT_SCHEMA_INVALID: criteria must match the full rubric");
+ let weightedScore=0,totalWeight=0;
+ const criteria=[];
+ for(const expected of rubric){
+  const weight=Number(expected.weight);
+  if(!expected.criterion||!Number.isFinite(weight)||weight<=0)throw new Error("TRAINING_RUBRIC_INVALID");
+  const item=value.criteria.find(candidate=>candidate&&candidate.criterion===expected.criterion);
+  if(!item||!Number.isFinite(Number(item.score))||Number(item.max)!==100||Number(item.score)<0||Number(item.score)>100||typeof item.evidence!=="string"||item.evidence.trim().length<8)throw new Error("TRAINING_ASSESSMENT_SCHEMA_INVALID: criterion evidence or score invalid for "+expected.criterion);
+  weightedScore+=(Number(item.score)/100)*weight;
+  totalWeight+=weight;
+  criteria.push({criterion:expected.criterion,score:Number(item.score),max:100,weight,evidence:item.evidence.trim()});
+ }
+ if(!Number.isFinite(totalWeight)||totalWeight<=0)throw new Error("TRAINING_RUBRIC_INVALID");
+ if(typeof value.feedback!=="string"||value.feedback.trim().length<20||!Array.isArray(value.corrections)||!value.corrections.every(item=>typeof item==="string"))throw new Error("TRAINING_ASSESSMENT_SCHEMA_INVALID: feedback or corrections invalid");
+ return {...value,score:Math.round(weightedScore/totalWeight*100),criteria,feedback:value.feedback.trim()};
+}
+function parseTrainingAssessment(value,rubric){
+ const parsed=typeof value==="string"?extractJsonObject(value):value;
+ return validateTrainingAssessment(parsed,rubric);
 }
 async function runModel(env,provider,model,prompt,options={}){
  const requested=["gemini","groq","workers_ai"].includes(provider)?provider:"gemini";
