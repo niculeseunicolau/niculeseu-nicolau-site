@@ -563,7 +563,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    await env.DB.prepare("SELECT 1 AS ok").first();
    const phase5Required=["0006_identity_training_customer_operations","0007_agent_curricula_and_tool_catalog","0008_sales_complete_playbook","0009_webchat_runtime_guardrails","0010_customer_operations_permission"];
    const phase6Required=["0011_central_knowledge_operational_memory"];
-   const phase7Required=["0012_agent_execution_tools"];\n   const phase7bRequired=["0013_founder_reviewable_company_knowledge","0014_durable_task_dispatch"];
+   const phase7Required=["0012_agent_execution_tools"];
+   const phase7bRequired=["0013_founder_reviewable_company_knowledge","0014_durable_task_dispatch"];
    const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>"?").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
