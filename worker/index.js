@@ -510,6 +510,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
  const enabled=String(env.INDEPENDENT_VERIFIER_ENABLED||"").toLowerCase()==="true";
  const configuredLimit=Math.floor(Number(env.INDEPENDENT_VERIFIER_DAILY_LIMIT||0));
  const dailyLimit=Math.max(0,Math.min(10,configuredLimit));
+ if(!Array.isArray(criteria)||criteria.length===0||!criteria.every(item=>typeof item==="string"&&item.trim().length>=4))return {status:"needs_human_review",reason:"ACCEPTANCE_CRITERIA_NOT_REVIEWABLE",verifier:"independent_agent"};
  if(!enabled||!env.AI||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_UNAVAILABLE",verifier:"independent_agent"};
  const usage=await env.DB.prepare("SELECT COUNT(*) AS total FROM task_verifications WHERE verifier_type='independent_agent' AND created_at>=date('now')").first();
  if(Number(usage?.total||0)>=dailyLimit)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DAILY_LIMIT_REACHED",verifier:"independent_agent",daily_limit:dailyLimit};
