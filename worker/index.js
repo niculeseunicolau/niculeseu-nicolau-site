@@ -571,7 +571,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase5Missing=missing.filter(id=>phase5Required.includes(id)),phase6Missing=missing.filter(id=>phase6Required.includes(id)),phase7Missing=missing.filter(id=>phase7Required.includes(id));
    const evaluatorReady=configuredModelProviders(env).length>=2;
    const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",phase7_agent_execution:phase7Missing.length?"pending":"ready",phase7b_task_dispatch:phase7bRequired.every(id=>present.has(id))?"ready":"pending",independent_training_evaluator:evaluatorReady?"ready":"not_configured",configured_ai_providers:configuredModelProviders(env).length};
-   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[]),...(phase7Missing.length?["phase7_agent_execution"]:[])];
+   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[]),...(phase7Missing.length?["phase7_agent_execution"]:[]),...(phase7bMissing.length?["phase7b_task_dispatch"]:[])];
    if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,blockers},503);
    return json({status:"ok",checks});
   }catch{return json({status:"unavailable"},503)}
