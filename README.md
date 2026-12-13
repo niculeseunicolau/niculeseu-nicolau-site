@@ -42,7 +42,8 @@ The production D1 database contains a legacy history with two different files pr
 | `0010_customer_operations_permission.sql` | Founder-only customer operations permission | Applied in production on 12 Dec 2026 |
 | `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified in production on 13 Dec 2026 |
 | `0012_agent_execution_tools.sql` | Auditable, idempotent execution records and permission-gated knowledge, web-search and CRM tools | Applied and verified in production on 13 Dec 2026 |
-| `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Applied and verified in production on 13 Dec 2026 |\n| `0014_durable_task_dispatch.sql` | Task dependencies, acceptance criteria, retries, leases, correlation IDs and scheduled dispatch | Proposed on branch `phase-7b-durable-task-dispatch`; not applied to production |
+| `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Applied and verified in production on 13 Dec 2026 |
+| `0014_durable_task_dispatch.sql` | Task dependencies, acceptance criteria, retries, leases, correlation IDs and scheduled dispatch | Proposed on branch `phase-7b-durable-task-dispatch`; not applied to production |
 
 Migrations `0004`–`0013` are applied in production. Migration `0013` adds one company-profile record as `draft`; it does not create approved knowledge. Migration `0014` is proposed on an isolated branch and must not be described as deployed until its tests pass, its preview deployment is validated, a fresh production export is completed and it is applied.
 
