@@ -196,7 +196,9 @@ function configuredModelProviders(env){
 async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="groq"){
   if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
-  const m=model||env.GROQ_MODEL||"llama-3.3-70b-versatile";
+  const configuredModel=model||env.GROQ_MODEL||"openai/gpt-oss-20b";
+  // llama-3.3-70b-versatile foi desligado no Groq em 16/08/2026.
+  const m=configuredModel==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":configuredModel;
   const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
   const answer=d.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("Groq devolveu resposta vazia");
