@@ -44,7 +44,7 @@ The production D1 database contains a legacy history with two different files pr
 | `0012_agent_execution_tools.sql` | Auditable, idempotent execution records and permission-gated knowledge, web-search and CRM tools | Applied and verified in production on 13 Dec 2026 |
 | `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Applied and verified in production on 13 Dec 2026 |
 | `0014_durable_task_dispatch.sql` | Task dependencies, acceptance criteria, retries, leases, correlation IDs and scheduled dispatch | Applied and verified in production on 13 Dec 2026 |
-| `0015_independent_task_verification.sql` | Explicit verification state and task verification evidence history | Pending validation; not applied to production |
+| `0015_independent_task_verification.sql` | Explicit verification state and task verification evidence history | Validated on isolated preview D1; not applied to production |
 | `0016_human_verification_idempotency.sql` | Prevents duplicate founder certification for the same task execution | Pending validation; not applied to production |
 
 Migrations `0004`–`0014` are applied in production. Migrations `0015`–`0016` are prepared on the Phase 8 branch and must not be applied until preview validation and smoke tests pass. Migration `0013` adds one company-profile record as `draft`; it does not create approved knowledge. Before applying `0014`, a complete production D1 SQL export was generated and its recovery bookmark recorded. The migration was first validated against the isolated preview D1, then applied to production and verified through the migration ledger and schema.
@@ -111,6 +111,7 @@ Tasks are recorded in D1. Autonomous scheduling is configured through a five-min
 - [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)
 - [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)
 - [Phase 7B — Durable task dispatch](docs/operating-model/phase-7b-durable-task-dispatch.md)
+- [Phase 8 — Independent verification](docs/operating-model/phase-8-independent-verification.md)
 
 Phase 6 code and migration `0011`, Phase 7A migration `0012`, and Phase 7B migrations `0013`–`0014` are integrated. Phase 7A is not yet certified: no successful production tool execution or Tavily-backed end-to-end research run has been recorded. Phase 7B dispatcher infrastructure is deployed, but its first scheduled production run and retry/lease recovery behaviour still require live verification. Dependent agents now receive the completed outputs of predecessor tasks. Independent deliverable verification remains future work. The production Pages deployment is built from `main`.
 
