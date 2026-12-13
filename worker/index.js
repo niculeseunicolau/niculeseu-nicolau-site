@@ -142,27 +142,15 @@ const statuses=["new","contacted","qualified","proposal_sent","won","lost"];
 const taskStatuses=["pending","in_progress","completed","failed","cancelled"];
 const priorities=["low","normal","high","urgent"];
 const SYSTEM_PROMPT = `És a IA Mãe da Pechoty Entertainment, um escritório virtual de soluções de Inteligência Artificial sediado em Angola.
-O fundador é a autoridade máxima. Não executes nem declares concluídas acções externas sem confirmação e evidência.
-Coordenas pesquisa, marketing, criação, vendas, atendimento, CRM e gestão.
-Trabalha em português claro. Distingue factos, hipóteses e recomendações. Nunca inventes clientes, vendas, métricas, integrações, fontes ou resultados.
-Não prometas vendas, atendimento WhatsApp ou automações que ainda não estejam ligadas e testadas.
-Para decisões sensíveis, pagamentos, contratos, publicação pública, mensagens em massa ou compromissos com clientes, pede aprovação humana.
-Quando receberes uma tarefa, apresenta objectivo, passos, agente recomendado e resultado esperado. Não afirmes que delegaste uma tarefa: o sistema ainda regista tarefas para execução controlada.`;
+O Fundador é a autoridade máxima e controla permissões, compromissos e operações sensíveis.
+A tua função é transformar objectivos em trabalho executável: decompor, delegar, acompanhar dependências, validar entregáveis e identificar bloqueios.
+Usa apenas ferramentas que o sistema disponibiliza e autoriza explicitamente para a execução. Não simules ferramentas, pesquisa, clientes, vendas, mensagens, pagamentos ou integrações.
+Uma resposta escrita não prova que uma operação externa foi executada. Distingue sempre entregáveis internos, registos efectivamente gravados e acções externas aprovadas.
+Não inventes preços, serviços, disponibilidade, clientes, métricas, fontes ou resultados. Consulta o conhecimento empresarial aprovado quando necessário.
+Pagamentos, contratos, publicação pública, mensagens externas, contacto em massa, confirmações e compromissos comerciais exigem aprovação humana e evidência.
+Trabalha em português claro. Regista resultados, evidências, erros e dependências; se uma ferramenta ou fornecedor falhar, declara o bloqueio e não marques o trabalho como concluído.`;
 function uuid(){return crypto.randomUUID()}
 async function ensureConversation(env,id){if(id){const row=await env.DB.prepare("SELECT id FROM ai_conversations WHERE id=? AND status='open'").bind(id).first();if(row)return id}const next=uuid();await env.DB.prepare("INSERT INTO ai_conversations(id,title,channel) VALUES(?,?,'internal')").bind(next,"Conversa com a IA Mãe").run();return next}
-async function geminiReply(env,history,knowledgeContext=""){
- if(!env.GEMINI_API_KEY)return {error:"GEMINI_NOT_CONFIGURED"};
- const model=env.GEMINI_MODEL||"gemini-3.8-flash";
- const contents=history.filter(x=>x.role==="user"||x.role==="model").map(x=>({role:x.role,parts:[{text:x.content}]}));
- const response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:SYSTEM_PROMPT+"\n\n"+knowledgeContext}]},contents,generationConfig:{temperature:0.35,maxOutputTokens:1400}})});
- const data=await response.json().catch(()=>({}));
- if(!response.ok)return {error:"GEMINI_REQUEST_FAILED",status:response.status,detail:data?.error?.message||"Gemini API request failed"};
- const answer=(data.candidates?.[0]?.content?.parts||[]).map(x=>x.text||"").join("\n").trim();
- if(!answer)return {error:"GEMINI_EMPTY_RESPONSE"};
- return {answer,model};
-}
-
-
 function knowledgeTokens(value){
  const stop=new Set(["para","com","sem","uma","uns","das","dos","que","por","the","and","for","from","this","that","are","was","como","mais","sobre","entre","pela","pelo","nas","nos","aos"]);
  return [...new Set((String(value||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").match(/[a-z0-9]{3,}/g)||[]).filter(x=>!stop.has(x)))].slice(0,12);
@@ -253,22 +241,19 @@ function getAgentTrainingCurriculum(code){
 function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  const profile=getAgentOperatingProfile(agent.code);
  const lines=["MODO "+mode.toUpperCase()+" — PECHOTY ENTERTAINMENT","IDENTIDADE: "+agent.name+" ("+agent.code+")","DEPARTAMENTO: "+agent.department,"MISSÃO: "+profile.mission,"FINALIDADE REGISTADA: "+(agent.purpose||""),"METODOLOGIA OBRIGATÓRIA:\n- "+profile.method.join("\n- "),"FORMATO OBRIGATÓRIO DA ENTREGA:\n- "+profile.deliverable.join("\n- "),"CRITÉRIOS DE ACEITAÇÃO:\n- "+profile.gate.join("\n- "),"COMPETÊNCIAS: "+(agent.skills_json||agent.competencies_json||"[]"),"INSTRUÇÕES EXISTENTES: "+(agent.instructions||""),"CONTEXTO EMPRESARIAL APROVADO:\n"+(context||"Não foi fornecido contexto empresarial aprovado. Não inventes políticas, preços, serviços ou compromissos.")];
- if(profile.web_research)lines.push("PESQUISA WEB OBRIGATÓRIA: utiliza a ferramenta Google Search disponibilizada nesta execução. Cita apenas fontes que aparecem nos metadados de pesquisa. Para cada fonte, regista título, entidade/publicador, URL e data quando disponível. Se a ferramenta falhar ou não devolver fontes, declara explicitamente que a pesquisa não foi executada; não simules pesquisa nem preenchas referências de memória.");
+ if(profile.web_research)lines.push("PESQUISA WEB OBRIGATÓRIA: utiliza a ferramenta web.search autorizada nesta execução. Cita apenas resultados efectivamente devolvidos pela ferramenta, com título, URL, excerto e data quando disponível. Se a ferramenta não estiver configurada, falhar ou não devolver fontes, declara a pesquisa bloqueada; nunca fabriques referências.");
  lines.push("TAREFA:\n"+task,"REGRAS GERAIS: responde em português; separa factos, hipóteses e recomendações; mostra fórmulas e cálculos quando aplicável; assinala dados em falta; nunca inventes clientes, métricas, fontes, preços ou resultados; não declares publicação, contacto, pagamento, contratação ou execução externa sem evidência.");
  return lines.join("\n\n");
 }
 function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
- if(profile.web_research){
-  const groundingEnabled=env.GEMINI_GROUNDING_ENABLED==="true"&&env.GEMINI_GROUNDING_BILLING_APPROVED==="true";
-  return {provider:"gemini",model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",googleSearch:groundingEnabled,allowFallback:false,researchBlocked:!groundingEnabled};
- }
  const provider=["gemini","groq","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
  let model=agent.model_id||null;
  if(provider==="gemini"&&(!model||model==="gemini-3.8-flash")){
   model=profile.model_class==="complex"?(env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen"):(env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite");
  }
- return {provider,model,googleSearch:false,allowFallback:true};
+ if(profile.web_research)return {provider,model,googleSearch:false,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
+ return {provider,model,googleSearch:false,allowFallback:true,researchBlocked:false};
 }
 function getTrainingScenario(code,task){
  const normalized=String(code||"").toUpperCase();
@@ -356,7 +341,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   const m=model||env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
   const request={messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]};
   if(options.jsonMode){
-   request.response_format={type:"json_schema",json_schema:TRAINING_ASSESSMENT_JSON_SCHEMA};
+   request.response_format={type:"json_schema",json_schema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA};
    request.max_tokens=2400;
    request.temperature=0.1;
   }
@@ -406,6 +391,107 @@ function parseTrainingAssessment(value,rubric){
  const parsed=typeof value==="string"?extractJsonObject(value):value;
  return validateTrainingAssessment(parsed,rubric);
 }
+
+const AGENT_ACTION_PLAN_SCHEMA = {
+ type:"object",
+ properties:{
+  deliverable_type:{type:"string",enum:["document","copy","campaign","workflow","crm_operation","analysis","other"]},
+  deliverable:{type:"string"},
+  tool_calls:{type:"array",items:{type:"object",properties:{tool:{type:"string"},arguments:{type:"object"}},required:["tool","arguments"],additionalProperties:false}},
+  notes:{type:"array",items:{type:"string"}}
+ },
+ required:["deliverable_type","deliverable","tool_calls","notes"],
+ additionalProperties:false
+};
+function stableJson(value){
+ if(Array.isArray(value))return "["+value.map(stableJson).join(",")+"]";
+ if(value&&typeof value==="object")return "{"+Object.keys(value).sort().map(key=>JSON.stringify(key)+":"+stableJson(value[key])).join(",")+"}";
+ return JSON.stringify(value);
+}
+function parseAgentActionPlan(value,allowedTools=[]){
+ const parsed=typeof value==="string"?extractJsonObject(value):value;
+ if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error("AGENT_ACTION_PLAN_INVALID");
+ const types=["document","copy","campaign","workflow","crm_operation","analysis","other"];
+ if(!types.includes(parsed.deliverable_type))throw new Error("AGENT_DELIVERABLE_TYPE_INVALID");
+ if(typeof parsed.deliverable!=="string"||parsed.deliverable.trim().length<80)throw new Error("AGENT_DELIVERABLE_INCOMPLETE");
+ if(!Array.isArray(parsed.tool_calls)||parsed.tool_calls.length>5)throw new Error("AGENT_TOOL_CALLS_INVALID");
+ if(!Array.isArray(parsed.notes)||!parsed.notes.every(x=>typeof x==="string"))throw new Error("AGENT_NOTES_INVALID");
+ const permitted=new Set(allowedTools.map(x=>x.tool_key));
+ const calls=parsed.tool_calls.map(call=>{
+  if(!call||typeof call!=="object"||typeof call.tool!=="string"||!permitted.has(call.tool))throw new Error("AGENT_TOOL_NOT_AUTHORIZED: "+String(call&&call.tool||"unknown"));
+  if(!call.arguments||typeof call.arguments!=="object"||Array.isArray(call.arguments))throw new Error("AGENT_TOOL_ARGUMENTS_INVALID: "+call.tool);
+  return {tool:call.tool,arguments:call.arguments};
+ });
+ return {deliverable_type:parsed.deliverable_type,deliverable:parsed.deliverable.trim(),tool_calls:calls,notes:parsed.notes.slice(0,10).map(x=>x.slice(0,500))};
+}
+async function loadAgentTools(env,agentId){
+ const result=await env.DB.prepare("SELECT c.tool_key,c.description,c.input_schema_json,c.risk_level FROM agent_tool_catalog c JOIN agent_tool_permissions p ON p.tool_key=c.tool_key WHERE p.agent_id=? AND p.permission='allow' AND p.enabled=1 AND c.enabled=1 AND c.requires_human_approval=0 ORDER BY c.tool_key").bind(agentId).all();
+ return (result.results||[]).filter(tool=>tool.tool_key!=="web.search"||Boolean(env.TAVILY_API_KEY));
+}
+async function executeAgentTool(env,agent,task,runId,call,callIndex){
+ const toolKey=call.tool,args=call.arguments||{},canonical=stableJson(args);
+ const argsHash=await tokenHash(canonical),idempotencyKey=await tokenHash(task.id+":"+callIndex+":"+toolKey);
+ const summary=JSON.stringify({argument_names:Object.keys(args).sort()});
+ const executionId=uuid(),leaseExpiry=new Date(Date.now()+5*60*1000).toISOString();
+ await env.DB.prepare("INSERT OR IGNORE INTO task_tool_executions(id,task_run_id,task_id,agent_id,call_index,tool_key,idempotency_key,arguments_hash,arguments_summary_json,status,lease_expires_at) VALUES(?,?,?,?,?,?,?,?,?,'running',?)")
+  .bind(executionId,runId,task.id,agent.agent_id,callIndex,toolKey,idempotencyKey,argsHash,summary,leaseExpiry).run();
+ const existing=await env.DB.prepare("SELECT id,arguments_hash,status,result_json,lease_expires_at FROM task_tool_executions WHERE idempotency_key=?").bind(idempotencyKey).first();
+ if(!existing)throw new Error("TOOL_EXECUTION_RECORD_MISSING");
+ if(existing.arguments_hash!==argsHash)throw new Error("TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH: "+toolKey);
+ if(existing.status==="completed")return {tool:toolKey,status:"completed",result:JSON.parse(existing.result_json||"{}"),reused:true};
+ if(existing.status==="running"&&existing.lease_expires_at&&existing.lease_expires_at>new Date().toISOString()&&existing.id!==executionId)throw new Error("TOOL_EXECUTION_IN_PROGRESS: "+toolKey);
+ await env.DB.prepare("UPDATE task_tool_executions SET status='running',lease_expires_at=?,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+  .bind(leaseExpiry,existing.id).run();
+ const finish=async result=>{
+  await env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+   .bind(JSON.stringify(result),existing.id).run();
+  return {tool:toolKey,status:"completed",result,reused:false};
+ };
+ try{
+  let result;
+  if(toolKey==="knowledge.search"){
+   const query=String(args.query||"").trim().slice(0,500);
+   if(query.length<3)throw new Error("KNOWLEDGE_SEARCH_QUERY_REQUIRED");
+   const context=await loadApprovedContext(env,agent.department,query);
+   result={query,references:context.references||[],content:context.prompt||"Não foi encontrado conhecimento aprovado relevante."};
+   return await finish(result);
+  }
+  if(toolKey==="web.search"){
+   const query=String(args.query||"").trim().slice(0,400);
+   if(query.length<4)throw new Error("WEB_SEARCH_QUERY_REQUIRED");
+   if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
+   const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok)throw new Error("TAVILY_HTTP_"+response.status+": "+String(data.detail||data.message||"search request failed").slice(0,220));
+   const results=(Array.isArray(data.results)?data.results:[]).map(item=>{
+    let url="";try{const parsed=new URL(String(item.url||""));if(["http:","https:"].includes(parsed.protocol))url=parsed.href}catch{}
+    return {title:String(item.title||"").slice(0,300),url,content:String(item.content||"").slice(0,1800),published_date:item.published_date||null,score:Number(item.score)||0};
+   }).filter(item=>item.url&&item.title&&item.content);
+   if(!results.length)throw new Error("TAVILY_NO_VERIFIABLE_RESULTS");
+   result={query,provider:"tavily",results};
+   return await finish(result);
+  }
+  if(toolKey==="crm.lead.create"){
+   const name=String(args.name||"").trim().slice(0,160),email=String(args.email||"").trim().toLowerCase().slice(0,254);
+   const company=String(args.company||"").trim().slice(0,160),service=String(args.service||"").trim().slice(0,160),message=String(args.message||"").trim().slice(0,4000);
+   if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||service.length<2||message.length<5)throw new Error("CRM_LEAD_ARGUMENTS_INVALID");
+   const sourceText=(String(task.title||"")+" "+String(task.description||"")).toLowerCase();
+   for(const value of [name,email,service,message,...(company?[company]:[])])if(!sourceText.includes(value.toLowerCase()))throw new Error("CRM_LEAD_DATA_NOT_PRESENT_IN_TASK: "+value.slice(0,80));
+   const leadId=uuid();
+   result={lead_id:leadId,status:"new",name,email,company:company||null,service,source:"agent"};
+   await env.DB.batch([
+    env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,?,?,?,'pt','new','agent')").bind(leadId,name,email,company||null,service,message),
+    env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(result),existing.id)
+   ]);
+   return {tool:toolKey,status:"completed",result,reused:false};
+  }
+  throw new Error("AGENT_TOOL_IMPLEMENTATION_MISSING: "+toolKey);
+ }catch(error){
+  await env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text=?,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+   .bind(String(error.message||error).slice(0,1000),existing.id).run().catch(()=>{});
+  throw error;
+ }
+}
 async function runModel(env,provider,model,prompt,options={}){
  const requested=["gemini","groq","workers_ai"].includes(provider)?provider:"gemini";
  const allowFallback=options.allowFallback!==false;
@@ -430,14 +516,15 @@ export default {async fetch(request,env){
    await env.DB.prepare("SELECT 1 AS ok").first();
    const phase5Required=["0006_identity_training_customer_operations","0007_agent_curricula_and_tool_catalog","0008_sales_complete_playbook","0009_webchat_runtime_guardrails","0010_customer_operations_permission"];
    const phase6Required=["0011_central_knowledge_operational_memory"];
-   const required=[...phase5Required,...phase6Required];
-   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN (?,?,?,?,?,?)").bind(...required).all();
+   const phase7Required=["0012_agent_execution_tools"];
+   const required=[...phase5Required,...phase6Required,...phase7Required];
+   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN (?,?,?,?,?,?,?)").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
-   const phase5Missing=missing.filter(id=>phase5Required.includes(id)),phase6Missing=missing.filter(id=>phase6Required.includes(id));
+   const phase5Missing=missing.filter(id=>phase5Required.includes(id)),phase6Missing=missing.filter(id=>phase6Required.includes(id)),phase7Missing=missing.filter(id=>phase7Required.includes(id));
    const evaluatorReady=configuredModelProviders(env).length>=2;
-   const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured",configured_ai_providers:configuredModelProviders(env).length};
-   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[])];
+   const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",phase7_agent_execution:phase7Missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured",configured_ai_providers:configuredModelProviders(env).length};
+   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[]),...(phase7Missing.length?["phase7_agent_execution"]:[])];
    if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,blockers},503);
    return json({status:"ok",checks});
   }catch{return json({status:"unavailable"},503)}
@@ -963,21 +1050,18 @@ export default {async fetch(request,env){
  if(url.pathname==="/api/admin/ai/chat"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const message=String(body.message||"").trim().slice(0,6000);if(message.length<1)return json({error:"Message is required"},422);
-  if(!env.GEMINI_API_KEY)return json({error:"Gemini ainda não está ligado a este Worker. Configure GEMINI_API_KEY como Secret."},503);
   try{
    const conversationId=await ensureConversation(env,String(body.conversation_id||""));
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,'user',?)").bind(uuid(),conversationId,message).run();
    const rows=await env.DB.prepare("SELECT role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 16").bind(conversationId).all();
    const history=(rows.results||[]).reverse();
    const context=await loadApprovedContext(env,"*",message);
-   const result=await geminiReply(env,history,context.prompt);
-   if(result.error)return json({error:result.error,detail:result.detail||"Gemini API indisponível"},502);
+   const prompt=[SYSTEM_PROMPT,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+message].join("\n\n");
+   const result=await runModel(env,"gemini",env.GEMINI_MODEL||null,prompt);
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content,model) VALUES(?,?,'model',?,?)").bind(uuid(),conversationId,result.answer,result.model).run();
-   return json({conversation_id:conversationId,answer:result.answer,model:result.model});
-  }catch{return json({error:"Não foi possível guardar ou processar a conversa."},503)}
+   return json({conversation_id:conversationId,answer:result.answer,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null});
+  }catch(error){return json({error:"Não foi possível processar a conversa com os fornecedores disponíveis.",detail:String(error.message||error).slice(0,400)},503)}
  }
-
-
  if(url.pathname==="/api/admin/orchestrate"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const objective=String(body.objective||"").trim().slice(0,5000);if(objective.length<10)return json({error:"Objectivo demasiado curto"},422);
@@ -1090,39 +1174,49 @@ export default {async fetch(request,env){
    return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
   }catch(e){await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}});return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502)}
  }
- const runMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/run$/i);
- if(runMatch&&request.method==="POST"){
-  const taskId=runMatch[1];
-  try{
-   const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
-   if(!task)return json({error:"Task not found"},404);
-   if(!task.agent_id)return json({error:"Atribua um agente antes de executar"},422);
-   if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
-   const agent={...task};const runId=uuid(),runtime=getAgentRuntimeConfig(env,agent);
-   await env.DB.prepare("UPDATE tasks SET status='in_progress',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(taskId).run();
-   await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text) VALUES(?,?,?,?,?,'running',?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description).run();
-   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{provider:runtime.provider,model:runtime.model,google_search:runtime.googleSearch}});
-   if(runtime.researchBlocked)throw new Error("RESEARCH_SEARCH_NOT_ENABLED: SCOUT/RESEARCH requerem um fornecedor de pesquisa sem custo ou aprovação explícita de billing. Nenhum modelo foi chamado.");
-   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
-   const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description,context.prompt,"execução operacional");
-   const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,googleSearch:runtime.googleSearch});
-   if(runtime.googleSearch&&(!result.grounding||result.grounding.sources.length<2))throw new Error("WEB_RESEARCH_EVIDENCE_MISSING: Google Search não devolveu pelo menos duas fontes verificáveis; a tarefa não será marcada como concluída.");
-   const outputText=appendGroundingSources(result.answer,result.grounding);
-   await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,outputText,runId).run();
-   await env.DB.prepare("UPDATE tasks SET status='completed',result=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(outputText,taskId).run();
-   await logEvent(env,{department:agent.department,type:"task.execution_completed",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" concluiu: "+task.title,payload:{run_id:runId,provider:result.provider,model:result.model,grounding_sources:result.grounding?.sources?.length||0}});
-   await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,?,?,?)").bind(uuid(),agent.department,agent.agent_id,taskId,"Entrega concluída: "+task.title+"\n"+outputText.slice(0,12000)).run();
-   return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,provider:result.provider,model:result.model,model_fallback_from:result.model_fallback_from||null,grounding_sources:result.grounding?.sources||[],result:outputText});
-  }catch(e){
-   await env.DB.prepare("UPDATE tasks SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(taskId).run().catch(()=>{});
-   await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE task_id=? AND status='running'").bind(String(e.message).slice(0,1000),taskId).run().catch(()=>{});
-   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{error:String(e.message).slice(0,300)}}).catch(()=>{});
-   return json({error:"Task execution failed",detail:String(e.message).slice(0,500)},502);
+ 
+  const runMatch=url.pathname.match(/^\\/api\\/admin\\/tasks\\/([0-9a-f-]{36})\\/run$/i);
+  if(runMatch&&request.method==="POST"){
+   const taskId=runMatch[1];let runId=null;
+   try{
+    const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
+    if(!task)return json({error:"Task not found"},404);
+    if(!task.agent_id)return json({error:"Atribua um agente antes de executar"},422);
+    if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
+    const agent={...task},runtime=getAgentRuntimeConfig(env,agent);
+    if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY para SCOUT/RESEARCH. Nenhuma pesquisa foi simulada.");
+    const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed')").bind(taskId).run();
+    if(Number(claim.meta.changes)!==1)return json({error:"Task already claimed by another execution"},409);
+    runId=uuid();
+    await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text) VALUES(?,?,?,?,?,'running',?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description).run();
+    await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{provider:runtime.provider,model:runtime.model}});
+    const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
+    const availableTools=await loadAgentTools(env,agent.agent_id);
+    if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
+    const toolPrompt=availableTools.map(tool=>({tool:tool.tool_key,description:tool.description,input_schema:(()=>{try{return JSON.parse(tool.input_schema_json||"{}")}catch{return {}}})()}));
+    const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description,context.prompt,"execução operacional")
+     +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
+     +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido (texto final, peça, roteiro, campanha, processo, operação ou análise), não um relatório genérico. Usa tool_calls para executar acções internas quando os dados e a tarefa o justificarem. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas os dados exactos fornecidos na descrição da tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas que não estejam na lista autorizada.";
+    const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA});
+    const plan=parseAgentActionPlan(result.answer,availableTools);
+    if(getAgentOperatingProfile(agent.code).web_research&&!plan.tool_calls.some(call=>call.tool==="web.search"))throw new Error("WEB_RESEARCH_ACTION_REQUIRED: o agente não executou a pesquisa web obrigatória.");
+    const toolResults=[];
+    for(let index=0;index<plan.tool_calls.length;index++)toolResults.push(await executeAgentTool(env,agent,task,runId,plan.tool_calls[index],index));
+    const outputText="ENTREGÁVEL — "+plan.deliverable_type.toUpperCase()+"\n\n"+plan.deliverable+"\n\nACÇÕES E FERRAMENTAS EXECUTADAS:\n"+(toolResults.length?toolResults.map(item=>item.tool+" — "+item.status+"\n"+JSON.stringify(item.result)).join("\n\n"):"Nenhuma acção de ferramenta necessária ou autorizada para esta tarefa.")+(plan.notes.length?"\n\nNOTAS DE EXECUÇÃO:\n- "+plan.notes.join("\n- "):"");
+    await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,outputText,runId).run();
+    await env.DB.prepare("UPDATE tasks SET status='completed',result=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(outputText,taskId).run();
+    await logEvent(env,{department:agent.department,type:"task.execution_completed",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" entregou: "+task.title,payload:{run_id:runId,provider:result.provider,model:result.model,tool_count:toolResults.length,tools:toolResults.map(item=>item.tool)}});
+    await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,?,?,?)").bind(uuid(),agent.department,agent.agent_id,taskId,"Entrega concluída: "+task.title+"\n"+outputText.slice(0,12000)).run();
+    return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null,tool_executions:toolResults,result:outputText});
+   }catch(error){
+    await env.DB.prepare("UPDATE tasks SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(taskId).run().catch(()=>{});
+    if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(String(error.message||error).slice(0,1000),runId).run().catch(()=>{});
+    await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:String(error.message||error).slice(0,300)}}).catch(()=>{});
+    return json({error:"Task execution failed",detail:String(error.message||error).slice(0,500)},502);
+   }
   }
- }
 
-
- const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]{36})\/versions$/i);
+const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]{36})\/versions$/i);
  if(knowledgeVersions&&request.method==="GET"){
   try{
    const item=await env.DB.prepare("SELECT id,access_level FROM knowledge_items WHERE id=?").bind(knowledgeVersions[1]).first();
@@ -1262,7 +1356,7 @@ export default {async fetch(request,env){
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:env.GEMINI_MODEL||"gemini-3.8-flash",fast_model:env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite",complex_model:env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen",research_model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",evaluator_model:env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite",grounded_search_enabled:env.GEMINI_GROUNDING_ENABLED==="true"&&env.GEMINI_GROUNDING_BILLING_APPROVED==="true",grounded_search_requires_paid_tier:true},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":env.GROQ_MODEL||"openai/gpt-oss-20b"},workers_ai:{configured:Boolean(env.AI),evaluator_model:env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",json_schema_mode:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:env.GEMINI_MODEL||"gemini-3.8-flash",fast_model:env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite",complex_model:env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen",research_model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",evaluator_model:env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite",grounded_search_enabled:env.GEMINI_GROUNDING_ENABLED==="true"&&env.GEMINI_GROUNDING_BILLING_APPROVED==="true",grounded_search_requires_paid_tier:true},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":env.GROQ_MODEL||"openai/gpt-oss-20b"},workers_ai:{configured:Boolean(env.AI),evaluator_model:env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
