@@ -24,7 +24,7 @@ class Phase6Validation(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
-        scripts = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", html, re.I | re.S)
+        scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", html, re.I | re.S)
         inline_scripts = [script for script in scripts if script.strip()]
         self.assertTrue(inline_scripts, "No inline admin JavaScript found")
         for index, script in enumerate(inline_scripts):
@@ -84,7 +84,7 @@ class Phase6Validation(unittest.TestCase):
         self.assertEqual(permissions, {"founder": 1, "operator": 0, "auditor": 0})
 
         title, content = "Validated test knowledge", "A temporary test record with no production policy value."
-        digest = hashlib.sha256((title + "\\n" + content).encode()).hexdigest()
+        digest = hashlib.sha256((title + "\n" + content).encode()).hexdigest()
         db.execute(
             """INSERT INTO knowledge_items
                (id,title,content,department,source_type,access_level,knowledge_type,status,version,tags_json,content_hash,created_by)
@@ -111,7 +111,7 @@ class Phase6Validation(unittest.TestCase):
         self.assertEqual(stale.rowcount, 0)
 
         revised_title, revised_content = "Validated test knowledge v2", "Edited test content requiring renewed approval."
-        revised_hash = hashlib.sha256((revised_title + "\\n" + revised_content).encode()).hexdigest()
+        revised_hash = hashlib.sha256((revised_title + "\n" + revised_content).encode()).hexdigest()
         edited = db.execute(
             """UPDATE knowledge_items SET title=?,content=?,version=2,status='draft',content_hash=?
                WHERE id='test-k1' AND version=1""",
@@ -134,7 +134,7 @@ class Phase6Validation(unittest.TestCase):
             """INSERT INTO operational_memory
                (id,memory_type,title,content,department,access_level,status,source_type,version,content_hash,created_by)
                VALUES('test-m1','lesson',?,?,'Legal','company','draft','founder',1,?,'ci')""",
-            (memory_title, memory_content, hashlib.sha256((memory_title + "\\n" + memory_content).encode()).hexdigest()),
+            (memory_title, memory_content, hashlib.sha256((memory_title + "\n" + memory_content).encode()).hexdigest()),
         )
         db.execute(
             """INSERT INTO operational_memory_versions
