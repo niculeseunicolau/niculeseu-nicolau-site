@@ -47,7 +47,7 @@ class Phase7BFoundationValidation(unittest.TestCase):
         self.assertEqual(status, "draft")
         self.assertEqual(access, "company")
         self.assertEqual(kind, "company_profile")
-        self.assertEqual(stored_hash, hashlib.sha256((title + "\\n" + content).encode("utf-8")).hexdigest())
+        self.assertEqual(stored_hash, hashlib.sha256((title + "\n" + content).encode("utf-8")).hexdigest())
         self.assertIn("README.md", sql)
         self.assertIn("não uma confirmação de registo legal", content)
         self.assertIn("Não inventar nem assumir esses dados.", content)
