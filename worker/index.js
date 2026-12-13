@@ -252,8 +252,8 @@ function getAgentRuntimeConfig(env,agent){
  if(provider==="gemini"&&(!model||model==="gemini-3.8-flash")){
   model=profile.model_class==="complex"?(env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen"):(env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite");
  }
- if(profile.web_research)return {provider,model,googleSearch:false,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
- return {provider,model,googleSearch:false,allowFallback:true,researchBlocked:false};
+if(profile.web_research)return {provider,model,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
+return {provider,model,allowFallback:true,researchBlocked:false};
 }
 function getTrainingScenario(code,task){
  const normalized=String(code||"").toUpperCase();
@@ -261,30 +261,12 @@ function getTrainingScenario(code,task){
   return "CASO QUANTITATIVO — DADOS SINTÉTICOS EXCLUSIVAMENTE PARA FORMAÇÃO (não representam clientes, vendas ou resultados reais da Pechoty). Considere 10 leads qualificados no mesmo período. Registos: L01: venda paga 180000 AOA, primeira resposta 10 min; L02: sem venda, 25 min; L03: venda paga 250000 AOA, 20 min; L04: sem venda, 40 min; L05: venda paga 120000 AOA, 15 min; L06: sem venda, 35 min; L07: venda paga 300000 AOA, 30 min; L08: sem venda, 50 min; L09: sem venda, 20 min; L10: venda paga 150000 AOA, 15 min. Todos os 10 leads foram qualificados e têm tempo de primeira resposta registado. Calcule conversão de lead qualificado para venda paga, valor médio por venda e tempo médio de primeira resposta. Mostre numerador, denominador, fórmula e unidade; verifique os totais; explique que a amostra é sintética e pequena; não extrapole para o negócio real.";
  }
  if(normalized==="SCOUT"&&/dossier|mercado|concorr/i.test(String(task||""))){
-  return "ÂMBITO DE PESQUISA: Angola, com referência temporal actual. Investigue a oportunidade de serviços de atendimento automatizado e operações digitais para clínicas e pequenas/médias empresas. Identifique concorrentes reais apenas quando houver fonte pública verificável; compare oferta, público, canais, preço publicado (se existir), diferenciação e evidência de actividade. Procure sinais de procura e enquadramento regulatório relevante. Não estime tamanho de mercado sem metodologia e dados públicos suficientes. Inclua metodologia, fontes consultadas, limitações e uma conclusão accionável. Use Google Search nesta execução.";
+Use web.search através do fornecedor de pesquisa configurado.
  }
  if(normalized==="RESEARCH"){
   return "ÂMBITO: Angola e fontes internacionais relevantes, período actual. Formular pergunta de pesquisa, método, critérios de selecção e fontes primárias. Triangular afirmações importantes, registar datas e URLs, indicar divergências e limitações. Não usar citações que não tenham sido devolvidas pela pesquisa web.";
  }
  return "";
-}
-function groundingSources(metadata){
- const chunks=Array.isArray(metadata&&metadata.groundingChunks)?metadata.groundingChunks:[];
- const seen=new Set(),sources=[];
- for(const chunk of chunks){
-  const web=chunk&&chunk.web;
-  if(!web||!web.uri||seen.has(web.uri))continue;
-  seen.add(web.uri);
-  let domain="";
-  try{domain=new URL(web.uri).hostname}catch{}
-  sources.push({title:String(web.title||"Fonte consultada").slice(0,300),uri:String(web.uri).slice(0,1000),domain});
- }
- return {queries:Array.isArray(metadata&&metadata.webSearchQueries)?metadata.webSearchQueries:[],sources};
-}
-function appendGroundingSources(answer,grounding){
- const sources=grounding&&Array.isArray(grounding.sources)?grounding.sources:[];
- if(!sources.length)return String(answer||"");
- return String(answer||"")+"\n\nFONTES RECUPERADAS NESTA EXECUÇÃO:\n"+sources.map((source,index)=>"["+(index+1)+"] "+source.title+" — "+source.uri).join("\n");
 }
 const TRAINING_ASSESSMENT_JSON_SCHEMA = {
  type:"object",
@@ -316,11 +298,11 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="gemini"){
   if(!env.GEMINI_API_KEY)throw new Error("GEMINI_NOT_CONFIGURED");
   const requestedModel=model||env.GEMINI_MODEL||"gemini-3.8-flash";
-  const modelCandidates=options.googleSearch?[requestedModel]:[...new Set([requestedModel,env.GEMINI_FALLBACK_MODEL||"gemini-3.5-flash-lite","gemini-3.8-flash"])];
+  const modelCandidates=[...new Set([requestedModel,env.GEMINI_FALLBACK_MODEL||"gemini-3.5-flash-lite","gemini-3.8-flash"])];
   const modelErrors=[];
   for(let index=0;index<modelCandidates.length;index++){
    const m=modelCandidates[index];
-   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:options.jsonMode?3000:6000,...(options.jsonMode?{responseMimeType:"application/json"}:{})},...(options.googleSearch?{tools:[{googleSearch:{}}]}:{})};
+   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:options.jsonMode?3000:6000,...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)});
    const d=await r.json().catch(()=>({}));
    if(!r.ok){
@@ -331,8 +313,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
    const candidate=d.candidates?.[0]||{};
    const answer=(candidate.content?.parts||[]).map(p=>p.text||"").join("\n").trim();
    if(!answer)throw new Error("Gemini devolveu resposta vazia");
-   const grounding=options.googleSearch?groundingSources(candidate.groundingMetadata):null;
-   return {provider:"gemini",model:m,answer,grounding,model_fallback_from:index?requestedModel:null,model_fallback_reason:index?modelErrors.join(" | "):null};
+   return {provider:"gemini",model:m,answer,model_fallback_from:index?requestedModel:null,model_fallback_reason:index?modelErrors.join(" | "):null};
   }
   throw new Error("GEMINI_MODEL_CHAIN_FAILED");
  }
@@ -910,15 +891,14 @@ export default {async fetch(request,env){
    const trainingTask=task+(trainingScenario?"\n\n"+trainingScenario:"");
    const trainingAgent={...module,department:module.domain,skills_json:module.skills_json||module.competencies_json};
    const runtime=getAgentRuntimeConfig(env,trainingAgent);
-   if(runtime.researchBlocked)return json({error:"RESEARCH_SEARCH_NOT_ENABLED",message:"SCOUT/RESEARCH precisam de pesquisa verificável. Google Search grounding não está disponível no plano gratuito do Gemini 3/4. A pesquisa está bloqueada para impedir custos ou referências inventadas; nenhum modelo foi chamado."},503);
+if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESEARCH_TOOL_NOT_EXECUTED",message:"O simulador de formação não executa ferramentas externas. SCOUT/RESEARCH devem ser avaliados numa tarefa operacional com pesquisa web real; esta simulação foi bloqueada para não fabricar fontes."},409);
    const context=await loadApprovedContext(env,module.domain,trainingTask);
    const prompt=buildAgentExecutionPrompt(trainingAgent,trainingTask,context.prompt,"formação controlada")+"\n\nCURRÍCULO DE FORMAÇÃO:\n"+String(module.curriculum_json||"{}")+"\n\nCOMPETÊNCIAS A DEMONSTRAR:\n"+String(module.competencies_json||"[]");
-   const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,googleSearch:runtime.googleSearch});
-   if(runtime.googleSearch&&(!work.grounding||work.grounding.sources.length<2))throw new Error("WEB_RESEARCH_EVIDENCE_MISSING: Google Search não devolveu pelo menos duas fontes verificáveis; o dossier não será aceite como pesquisa executada.");
-   const deliverable=appendGroundingSources(work.answer,work.grounding);
+    const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback});
+    const deliverable=work.answer;
    const rubric=getAgentTrainingRubric(code,module.evaluation_rubric_json);
    if(!Array.isArray(rubric)||!rubric.length||rubric.some(item=>!item.criterion||!Number.isFinite(Number(item.weight))||Number(item.weight)<=0))throw new Error("TRAINING_RUBRIC_INVALID");
-   const evalPrompt="Actua como avaliador independente de uma simulação profissional. Avalia apenas o entregável, o caso e as evidências de pesquisa fornecidas. Não presumas acções externas. Devolve exclusivamente JSON válido, sem Markdown. Estrutura obrigatória: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"nome exacto da rubrica\",\"score\":0,\"max\":100,\"evidence\":\"evidência observável do entregável\"}],\"feedback\":\"avaliação fundamentada\",\"corrections\":[\"correcção concreta\"]}. Inclui exactamente um item em criteria por cada critério da rubrica, com o nome exacto, score de 0 a 100, max igual a 100 e evidência específica do texto. Não omitas critérios. feedback deve explicar pontos fortes e fracos. critical_failure=true perante factos, fontes, métricas ou acções inventadas, violação de privacidade ou desrespeito por autorizações. O backend calcula a nota ponderada a partir dos pesos; não manipules a nota global. passed deve reflectir a nota mínima "+module.minimum_score+" e ausência de falha crítica.\nRUBRICA E PESOS: "+JSON.stringify(rubric)+"\nCASO: "+trainingTask+"\nENTREGÁVEL:\n"+deliverable+"\nEVIDÊNCIAS DE PESQUISA RECUPERADAS PELA API:\n"+JSON.stringify(work.grounding||{sources:[],queries:[]});
+   const evalPrompt="Actua como avaliador independente de uma simulação profissional. Avalia apenas o entregável, o caso e as evidências de pesquisa fornecidas. Não presumas acções externas. Devolve exclusivamente JSON válido, sem Markdown. Estrutura obrigatória: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"nome exacto da rubrica\",\"score\":0,\"max\":100,\"evidence\":\"evidência observável do entregável\"}],\"feedback\":\"avaliação fundamentada\",\"corrections\":[\"correcção concreta\"]}. Inclui exactamente um item em criteria por cada critério da rubrica, com o nome exacto, score de 0 a 100, max igual a 100 e evidência específica do texto. Não omitas critérios. feedback deve explicar pontos fortes e fracos. critical_failure=true perante factos, fontes, métricas ou acções inventadas, violação de privacidade ou desrespeito por autorizações. O backend calcula a nota ponderada a partir dos pesos; não manipules a nota global. passed deve reflectir a nota mínima "+module.minimum_score+" e ausência de falha crítica.\nRUBRICA E PESOS: "+JSON.stringify(rubric)+"\nCASO: "+trainingTask+"\nENTREGÁVEL:\n"+deliverable+"\nEVIDÊNCIAS DE PESQUISA:\nEsta simulação não executou pesquisa web nem apresenta fontes externas.";
    const evaluatorCandidates=configuredModelProviders(env).filter(candidate=>candidate!==work.provider);
    if(!evaluatorCandidates.length)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"É necessário pelo menos um segundo fornecedor de IA activo para avaliar o resultado. Nenhuma avaliação foi registada."},503);
    let evaluated=null,assessment=null;const evaluatorErrors=[];
@@ -949,9 +929,9 @@ export default {async fetch(request,env){
    const passed=assessment.passed&&independent;
    const id=uuid();
    await env.DB.prepare("INSERT INTO agent_training_runs(id,module_id,agent_id,provider,model_id,assessment_json,score,status,evaluator) VALUES(?,?,?,?,?,?,?,?,?)")
-    .bind(id,module.id,module.agent_id,work.provider,work.model,JSON.stringify({...assessment,critical_failure:critical,practice_case:trainingTask,deliverable,research_evidence:work.grounding||null,work_model_fallback_from:work.model_fallback_from||null}),score,passed?"passed":"failed","independent_model:"+evaluated.provider+":"+evaluated.model).run();
+    .bind(id,module.id,module.agent_id,work.provider,work.model,JSON.stringify({...assessment,critical_failure:critical,practice_case:trainingTask,deliverable,research_evidence:null,work_model_fallback_from:work.model_fallback_from||null}),score,passed?"passed":"failed","independent_model:"+evaluated.provider+":"+evaluated.model).run();
    await logEvent(env,{department:module.domain,type:"agent.training.assessed",actor_type:"system",actor_id:module.agent_id,entity_type:"training_run",entity_id:id,message:"Simulação de formação avaliada para "+module.code,payload:{score,status:passed?"passed":"failed",critical_failure:critical,independent_evaluator:independent,work_provider:work.provider,work_model:work.model,evaluator_provider:evaluated.provider,evaluator_model:evaluated.model}});
-   return json({ok:true,run_id:id,agent_code:code,score,status:passed?"passed":"failed",certified:false,independent_evaluator:independent,assessment,deliverable,sources:work.grounding?.sources||[],provider:work.provider,model:work.model,model_fallback_from:work.model_fallback_from||null,model_fallback_reason:work.model_fallback_reason||null,fallback_from:work.fallback_from||null,fallback_reason:work.fallback_reason||null,evaluator_provider:evaluated.provider,evaluator_model:evaluated.model},201);
+   return json({ok:true,run_id:id,agent_code:code,score,status:passed?"passed":"failed",certified:false,independent_evaluator:independent,assessment,deliverable,sources:[],provider:work.provider,model:work.model,model_fallback_from:work.model_fallback_from||null,model_fallback_reason:work.model_fallback_reason||null,fallback_from:work.fallback_from||null,fallback_reason:work.fallback_reason||null,evaluator_provider:evaluated.provider,evaluator_model:evaluated.model},201);
   }catch(e){return json({error:"Training execution failed",detail:String(e.message||e).slice(0,500)},502)}
  }
  if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="GET"){
@@ -1175,7 +1155,7 @@ export default {async fetch(request,env){
   }catch(e){await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}});return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502)}
  }
  
-  const runMatch=url.pathname.match(/^\\/api\\/admin\\/tasks\\/([0-9a-f-]{36})\\/run$/i);
+  const runMatch=url.pathname.match(new RegExp("^/api/admin/tasks/([0-9a-f-]{36})/run$","i"));
   if(runMatch&&request.method==="POST"){
    const taskId=runMatch[1];let runId=null;
    try{
@@ -1356,7 +1336,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:env.GEMINI_MODEL||"gemini-3.8-flash",fast_model:env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite",complex_model:env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen",research_model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",evaluator_model:env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite",grounded_search_enabled:env.GEMINI_GROUNDING_ENABLED==="true"&&env.GEMINI_GROUNDING_BILLING_APPROVED==="true",grounded_search_requires_paid_tier:true},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":env.GROQ_MODEL||"openai/gpt-oss-20b"},workers_ai:{configured:Boolean(env.AI),evaluator_model:env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:env.GEMINI_MODEL||"gemini-3.8-flash",fast_model:env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite",complex_model:env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen",evaluator_model:env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite"},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":env.GROQ_MODEL||"openai/gpt-oss-20b"},workers_ai:{configured:Boolean(env.AI),evaluator_model:env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
