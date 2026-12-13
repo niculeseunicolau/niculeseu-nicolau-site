@@ -44,7 +44,7 @@ Nova migração aditiva: `0011_central_knowledge_operational_memory.sql`.
 - Acrescenta `knowledge.approve`, concedida apenas ao Founder.
 - A verificação `/health` passa a exigir o marcador da migração 0011.
 
-A migração 0011 foi executada e validada numa D1 isolada de restauração. A D1 de produção continua sem o marcador 0011. A aplicação em produção exige backup recente, confirmação de restauração e autorização expressa do Founder. O PR #17 não executou migrações nem publicou Worker/Pages.
+A migração 0011 consta no ledger da D1 de produção em 13 Dec 2026 e as tabelas de conhecimento, versões e memória operacional existem na base de produção. A presença do esquema não significa que existam registos aprovados: a última consulta confirmou zero itens de conhecimento aprovados. O perfil inicial de empresa da Fase 7B está proposto como rascunho numa branch e ainda não foi aplicado.
 
 ## Critérios de aceitação
 
@@ -65,9 +65,9 @@ A migração 0011 foi executada e validada numa D1 isolada de restauração. A D
 
 - Código e interface integrados em `main` pelo PR #17.
 - Migração 0011 validada numa D1 isolada de restauração: tabelas, backfill histórico, snapshots imutáveis, revisão condicional e permissões Founder-only.
-- Worker `niculeseu-company-api`: Cloudflare reporta a versão 69 activa com 100% do tráfego; o bundle publicado contém as rotas e estruturas de Fase 6. A correspondência exacta entre o bundle e um SHA de Git ainda não foi demonstrada.
-- D1 de produção: migração 0011 ainda não registada. Não certificar `/health`, CRUD de conhecimento/memória nem contexto operacional como funcionais em produção até a migração ser aplicada e os testes HTTP autenticados passarem.
+- Worker `niculeseu-company-api`: o código de Fase 6 está presente no repositório e a D1 contém a migração correspondente. A versão actualmente publicada e a correspondência exacta entre bundle e SHA Git devem ser verificadas no momento de cada certificação.
+- D1 de produção: migração 0011 registada e tabelas presentes. A última consulta confirmou que não há conhecimento aprovado. Não certificar CRUD, autorização e injecção de contexto apenas pela presença do esquema; manter testes HTTP autenticados como gate operacional.
 - `admin_users` não tem atributo `department`; por isso, `operator` e `auditor` só podem ler conhecimento/memória com âmbito `company`. Acesso departamental por utilizador requer uma evolução explícita do modelo de identidade; não deve ser improvisado com base no nome do cargo.
 - Os testes automatizados desta alteração de hardening serão executados pelo workflow de GitHub Actions adicionado nesta branch.
 
-A Fase 6 só pode ser certificada operacional após backup verificável, autorização expressa para migração de produção, aplicação controlada da migração, health check saudável e testes HTTP autenticados das permissões e operações.
+A Fase 6 tem o esquema aplicado em produção. A certificação funcional completa continua dependente de testes HTTP autenticados de CRUD, controlo de acesso, validade, versões, revisão Founder-only e injecção de contexto aprovado.
