@@ -88,6 +88,7 @@ Tasks are recorded in D1. An assigned task can be executed explicitly by its age
 - Public `/health` reports availability only; it does not expose internal counts.
 - Approval decisions are bound to the action type, title and exact payload hash, and expire after 24 hours. Legacy approvals without integrity metadata cannot be decided.
 - Agent tool permissions default to deny. No external tool executor is active, and no agent has a tool grant.
+- Agent training evaluations request structured JSON from Gemini/Groq, parse balanced JSON objects, validate the assessment schema and try the next independent provider when a response is malformed. Invalid assessments are not persisted as training results.
 - The roles `operator` and `auditor` are defined, but individual user accounts and role assignment are not yet provisioned.
 - Sensitive external actions require founder approval. Approval alone does not execute an external action.
 - Never store credentials in GitHub, Pages assets, browser storage or source files.
