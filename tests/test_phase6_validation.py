@@ -102,6 +102,15 @@ if (!invalidSchemaRejected) process.exit(3);
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_password_hashing_respects_cloudflare_workers_limit(self) -> None:
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        self.assertIn("async function passwordDigest(password,salt,iterations=100000)", worker)
+        self.assertNotIn("310000", worker)
+        self.assertIn("password_iterations=100000", worker)
+        self.assertIn("Number(user.password_iterations||100000)", worker)
+        self.assertIn("password_salt,password_iterations,created_by,status", worker)
+        self.assertIn(".bind(id,email,name,role,placeholder,salt,100000,session.actor_id,role)", worker)
+
     def test_phase6_migration_and_governance_invariants(self) -> None:
         migration = (ROOT / "migrations" / "0011_central_knowledge_operational_memory.sql").read_text(encoding="utf-8")
         db = sqlite3.connect(":memory:")
