@@ -3,7 +3,8 @@ name: Phase 6 validation
 on:
   push:
     paths:
-      - "worker/index.js"\n      - "worker/verification.js"
+      - "worker/index.js"
+      - "worker/verification.js"
       - "admin.html"
       - "index.html"
       - "app.js"
