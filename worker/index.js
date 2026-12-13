@@ -213,7 +213,13 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="workers_ai"){
   if(!env.AI)throw new Error("WORKERS_AI_NOT_CONFIGURED");
   const m=model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-  const d=await env.AI.run(m,{messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]});
+  const request={messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]};
+  if(options.jsonMode){
+   request.response_format={type:"json_object"};
+   request.max_tokens=1800;
+   request.temperature=0.1;
+  }
+  const d=await env.AI.run(m,request);
   const answer=d.response||d.result?.response;if(!answer)throw new Error("Workers AI devolveu resposta vazia");
   return {provider:"workers_ai",model:m,answer};
  }
