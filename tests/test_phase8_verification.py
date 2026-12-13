@@ -6,6 +6,8 @@ import json
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "0015_independent_task_verification.sql"
+MIGRATION_0016 = ROOT / "migrations" / "0016_human_verification_idempotency.sql"
+WORKER = ROOT / "worker" / "index.js"
 VERIFIER = ROOT / "worker" / "verification.js"
 
 class Phase8VerificationTests(unittest.TestCase):
@@ -22,9 +24,18 @@ class Phase8VerificationTests(unittest.TestCase):
         INSERT INTO tasks(id,status) VALUES('old','completed');
         """)
         db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        db.executescript(MIGRATION_0016.read_text(encoding="utf-8"))
         self.assertEqual(db.execute("SELECT status,verification_status FROM tasks WHERE id='old'").fetchone(),("completed","needs_human_review"))
         self.assertIsNotNone(db.execute("SELECT name FROM sqlite_master WHERE name='task_verifications'").fetchone())
         self.assertEqual(db.execute("SELECT enabled FROM role_permissions WHERE role='founder' AND permission_key='tasks.verify'").fetchone(),(1,))
+
+    def test_human_review_endpoint_is_founder_only_and_auditable(self):
+        source=WORKER.read_text(encoding="utf-8")
+        self.assertIn('return "tasks.verify"', source)
+        self.assertIn('if(session.role!=="founder")', source)
+        self.assertIn('reviewed_by:session.actor_id', source)
+        self.assertIn('task.human_verification_', source)
+        self.assertIn('WHERE changes()=1', source)
 
     def run_verifier(self, criteria, deliverable="A sufficiently long and factual deliverable.", tools=None):
         source=VERIFIER.read_text(encoding="utf-8")
