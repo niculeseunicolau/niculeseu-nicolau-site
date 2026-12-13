@@ -42,9 +42,9 @@ The production D1 database contains a legacy history with two different files pr
 | `0010_customer_operations_permission.sql` | Founder-only customer operations permission | Applied in production on 12 Dec 2026 |
 | `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified in production on 13 Dec 2026 |
 | `0012_agent_execution_tools.sql` | Auditable, idempotent execution records and permission-gated knowledge, web-search and CRM tools | Applied and verified in production on 13 Dec 2026 |
-| `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Proposed on branch `phase-7b-foundation-hardening`; not applied to production |
+| `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Applied and verified in production on 13 Dec 2026 |\n| `0014_durable_task_dispatch.sql` | Task dependencies, acceptance criteria, retries, leases, correlation IDs and scheduled dispatch | Proposed on branch `phase-7b-durable-task-dispatch`; not applied to production |
 
-Migrations `0004`–`0012` are applied in production. Migration `0011` adds governed knowledge, immutable version history and Founder-approved operational memory. Migration `0012` adds auditable tool executions and permission grants for `knowledge.search`, `web.search` (SCOUT/RESEARCH) and `crm.lead.create` (SALES/SUPPORT). Migration `0013` is only proposed on an isolated branch; it must not be described as deployed until reviewed, tested, backed up and applied.
+Migrations `0004`–`0013` are applied in production. Migration `0013` adds one company-profile record as `draft`; it does not create approved knowledge. Migration `0014` is proposed on an isolated branch and must not be described as deployed until its tests pass, its preview deployment is validated, a fresh production export is completed and it is applied.
 
 ## Worker secrets and variables
 
@@ -80,7 +80,7 @@ Modules:
 - Integration readiness
 - Security and permissions: role matrix, session controls, agent tool grants (deny by default) and security audit
 
-Tasks are recorded in D1. An assigned task can be executed explicitly by its agent from the task queue; provider, model, output and errors are recorded in D1. Tool calls are recorded in `task_tool_executions` with idempotency keys. The implemented tools are `knowledge.search`, Tavily-backed `web.search`, and `crm.lead.create`; CRM creation requires the exact lead data to be present in the task. This is controlled, explicitly initiated execution, not unattended autonomous scheduling or a complete multi-agent handoff engine. WhatsApp and Notion remain pending integrations until their complete flows are implemented and tested. Payments, outbound messaging, booking confirmation and other sensitive external actions remain disabled; approval alone does not execute an external action.
+Tasks are recorded in D1. The current production Worker still executes tasks only through an explicit authenticated request. The `phase-7b-durable-task-dispatch` branch adds a five-minute Cron Trigger, a Luanda 07:00–23:00 operating window, task dependencies, acceptance criteria, correlation IDs, bounded retries and lease recovery. These capabilities remain branch-only until the Worker version, D1 migration `0014` and Cron Trigger are all deployed and verified together. Tool calls are recorded in `task_tool_executions` with idempotency keys. The implemented tools are `knowledge.search`, Tavily-backed `web.search`, and `crm.lead.create`; CRM creation requires exact lead data in the task. This is not yet a certified multi-agent handoff or independent-verification engine. WhatsApp and Notion remain pending integrations until their complete flows are implemented and tested. Payments, outbound messaging, booking confirmation and other sensitive external actions remain disabled; approval alone does not execute an external action.
 
 ## Security principles
 
@@ -106,7 +106,7 @@ Tasks are recorded in D1. An assigned task can be executed explicitly by its age
 - [Phase 4B — Security, permissions and operational control](docs/operating-model/phase-4b-security-access-control.md)
 - [Phase 5 — Agent training and customer operations](docs/operating-model/phase-5-agent-training-customer-operations.md)
 - [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)
-- [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)
+- [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)\n- [Phase 7B — Durable task dispatch](docs/operating-model/phase-7b-durable-task-dispatch.md)
 
 Phase 6 code and migration `0011` are integrated and applied in production. Phase 7A migration `0012` is also applied, but a non-zero tool-execution record and successful end-to-end research run have not yet been demonstrated. Orchestration currently creates pending tasks; each task is still explicitly executed from the admin workspace. Autonomous scheduling, durable multi-agent handoffs, independent deliverable verification and automatic recovery are not certified. The production Pages deployment is built from `main`; branch-only changes are not live.
 
