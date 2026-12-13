@@ -46,15 +46,15 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("allowFallback", worker)
         self.assertIn("INDEPENDENT_EVALUATOR_UNAVAILABLE", worker)
         self.assertIn("function extractJsonObject(text)", worker)
-        self.assertIn("function validateTrainingAssessment(value)", worker)
+        self.assertIn("function validateTrainingAssessment(value,rubric=[])", worker)
         self.assertIn("responseMimeType", worker)
         self.assertIn("response_format", worker)
         self.assertIn("jsonMode:true", worker)
         self.assertIn('const configuredModel=model||env.GROQ_MODEL||"openai/gpt-oss-20b";', worker)
         self.assertIn('configuredModel==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":configuredModel', worker)
         workers_ai = worker[worker.index('if(provider==="workers_ai"){'):worker.index('throw new Error("Fornecedor de IA não suportado:')]
-        self.assertIn('request.response_format={type:"json_object"}', workers_ai)
-        self.assertIn("request.max_tokens=1800", workers_ai)
+        self.assertIn('request.response_format={type:"json_schema",json_schema:TRAINING_ASSESSMENT_JSON_SCHEMA}', workers_ai)
+        self.assertIn("request.max_tokens=2400", workers_ai)
         self.assertIn("request.temperature=0.1", workers_ai)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
         self.assertIn('{allowFallback:false}', worker)
@@ -83,22 +83,70 @@ class Phase6Validation(unittest.TestCase):
         end = worker.index("async function runModel", start)
         helpers = worker[start:end]
         script = helpers + r"""
+const rubric = [{criterion: "Rigor", weight: 60}, {criterion: "Completude", weight: 40}];
 const valid = {
   score: 91,
   passed: true,
   critical_failure: false,
-  criteria: [{criterion: "Rigor", score: 9, max: 10, evidence: "Evidence includes {nested} braces"}],
-  feedback: "Text containing {braces} and a closing } character",
+  criteria: [
+    {criterion: "Rigor", score: 90, max: 100, evidence: "Evidence includes nested braces"},
+    {criterion: "Completude", score: 80, max: 100, evidence: "All required sections are present"}
+  ],
+  feedback: "The review identifies strengths and weaknesses with concrete evidence.",
   corrections: []
 };
-const parsed = validateTrainingAssessment(extractJsonObject("prefix\n```json\n" + JSON.stringify(valid) + "\n```"));
-if (parsed.score !== 91 || parsed.criteria.length !== 1) process.exit(1);
+const parsed = parseTrainingAssessment("prefix " + JSON.stringify(valid), rubric);
+if (parsed.score !== 86 || parsed.criteria.length !== 2) process.exit(1);
+const direct = parseTrainingAssessment(valid, rubric);
+if (direct.score !== 86) process.exit(2);
 let malformedRejected = false;
 try { extractJsonObject('prefix {"score":91,}'); } catch { malformedRejected = true; }
-if (!malformedRejected) process.exit(2);
+if (!malformedRejected) process.exit(3);
 let invalidSchemaRejected = false;
-try { validateTrainingAssessment({score: 101, passed: true, critical_failure: false, criteria: [], feedback: "x", corrections: []}); } catch { invalidSchemaRejected = true; }
-if (!invalidSchemaRejected) process.exit(3);
+try { validateTrainingAssessment({score: 101, passed: true, critical_failure: false, criteria: [], feedback: "x", corrections: []}, rubric); } catch { invalidSchemaRejected = true; }
+if (!invalidSchemaRejected) process.exit(4);
+let missingCriterionRejected = false;
+try { validateTrainingAssessment({...valid, criteria: valid.criteria.slice(0, 1)}, rubric); } catch { missingCriterionRejected = true; }
+if (!missingCriterionRejected) process.exit(5);
+"""
+        result = subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_agent_profiles_model_routing_and_training_data(self) -> None:
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        start = worker.index("const AGENT_OPERATING_PROFILES = {")
+        end = worker.index("function configuredModelProviders(env)", start)
+        helpers = worker[start:end]
+        script = helpers + r"""
+const codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
+if (Object.keys(AGENT_OPERATING_PROFILES).length !== 12) process.exit(1);
+for (const code of codes) {
+  const profile = getAgentOperatingProfile(code);
+  if (!profile.mission || !profile.method.length || !profile.deliverable.length || !profile.gate.length) process.exit(2);
+}
+const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",department:"BI",purpose:"Metrics",skills_json:"[]",instructions:""}, "Analyse", "Approved context", "training");
+const scoutPrompt = buildAgentExecutionPrompt({code:"SCOUT",name:"Scout",department:"Research",purpose:"Research",skills_json:"[]",instructions:""}, "Market scan", "Approved context", "training");
+if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("Google Search")) process.exit(3);
+const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
+if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.googleSearch) process.exit(4);
+const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
+if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || !scoutRuntime.googleSearch || scoutRuntime.allowFallback) process.exit(5);
+const analystCase = getTrainingScenario("ANALYST", "Análise reproduzível sem inferir causalidade sem evidência.");
+if (!analystCase.includes("DADOS SINTÉTICOS") || !analystCase.includes("180000 AOA") || !analystCase.includes("300000 AOA")) process.exit(6);
+const scoutCase = getTrainingScenario("SCOUT", "Dossier de mercado com fontes verificáveis.");
+if (!scoutCase.includes("Angola") || !scoutCase.includes("Use Google Search")) process.exit(7);
+const rows = [[180000,10],[0,25],[250000,20],[0,40],[120000,15],[0,35],[300000,30],[0,50],[0,20],[150000,15]];
+const wins = rows.filter(row => row[0] > 0);
+const revenue = wins.reduce((sum,row) => sum + row[0],0);
+const avgSale = revenue / wins.length;
+const conversion = wins.length / rows.length * 100;
+const avgResponse = rows.reduce((sum,row) => sum + row[1],0) / rows.length;
+if (revenue !== 1000000 || avgSale !== 200000 || conversion !== 50 || avgResponse !== 26) process.exit(8);
 """
         result = subprocess.run(
             ["node", "--input-type=module", "-e", script],
