@@ -1,8 +1,8 @@
 # Fase 8 — Verificação independente
 
-**Estado:** revisão determinística e humana implementadas; migrações 0015/0016 aplicadas e verificadas na D1 isolada de preview; código não publicado nem aplicado à produção.
+**Estado:** código integrado na `main` pelo PR #24 e Worker actualizado no Cloudflare. A Fase 8 NÃO está certificada como operacional em produção: as migrações 0015/0016 ainda não foram aplicadas à D1 de produção, o verificador semântico independente por segundo agente não está implementado e o smoke test integrado do runtime não foi concluído.
 
-## Implementado
+## Implementado e integrado
 - Estado explícito por tarefa: `pending`, `passed`, `failed`, `needs_human_review`.
 - Histórico de verificações ligado à tarefa e à execução.
 - Verificador determinístico local, sem chamada a modelo/API paga.
@@ -15,24 +15,33 @@
 - Tarefas históricas sem linha em `task_verifications` podem ser revistas a partir da entrega guardada e dos critérios existentes; entregas vazias não podem ser certificadas.
 - Revisão adiciona nova linha ao histórico; a evidência original não é sobrescrita.
 - Revisão em batch e protecção contra dupla certificação da mesma execução.
-- Migrações 0015/0016 executadas na D1 isolada de preview; esquema, permissões e histórico confirmados.
-- Smoke test SQL confirmou a revisão em batch e bloqueou a segunda certificação da mesma execução; os registos temporários de teste foram removidos.
-- CI GitHub Actions passou (19 testes) no commit `58951c2c7c096662aaf1582d2f68a96f06f7bcc6`.
 - Interface mostra estado, avaliador e evidência; apresenta Aprovar/Rejeitar apenas quando aguarda revisão humana.
 - Eventos operacionais registam decisões humanas.
+- PR #24 integrado na `main`; merge commit `0026ead21b9ee6c56a595d02bf3ef6b0d7cae4a7`.
+- GitHub Actions do commit do PR terminou com sucesso.
+- Cloudflare confirmou nova versão do Worker após o merge.
+- Migrações 0015/0016, tabela, índices e permissão do fundador foram verificadas na D1 isolada `restore-test`.
+
+## Bloqueios de produção — não considerar a fase operacional
+- A D1 de produção `niculeseu-company-crm` não contém os registos das migrações 0015/0016 e não contém a tabela `task_verifications` nem os índices correspondentes. O Worker actualizado e a base de dados estão, portanto, fora de sincronização para as rotas/consultas da Fase 8.
+- Verificador semântico independente por segundo agente ainda não implementado. A implementação actual é determinística + revisão humana.
+- Smoke test integrado no runtime real do Worker para execução, falha, retry, revisão humana e bloqueio/libertação de dependências ainda não foi concluído.
+- Não foram aplicadas migrações à D1 de produção durante esta validação.
 
 ## Auditoria dos nomes dos agentes
 - Os 12 agentes activos têm códigos e nomes de apresentação distintos e consistentes na base de dados.
 - As tabs Equipa, Tarefas, Formação e Mensagens obtêm os nomes da API/joins da tabela `agents`; não foi encontrada lista de nomes divergente hardcoded na interface.
 - `agent_role_mappings.profile_key` identifica o perfil funcional legado, não é um nome alternativo do agente. Não foram feitas renomeações desnecessárias.
 
-## Ainda necessário para encerrar a fase
-- Verificador semântico independente por segundo agente. Não foi ligado automaticamente a chamadas de modelo porque não há garantia de quota gratuita permanente nem autorização para consumir créditos.
-- Smoke test integrado no runtime real do Worker para execução, retry, revisão humana e dependências; a validação de esquema e SQL já passou em preview.
-- Smoke test de execução, falha, retry, revisão humana e bloqueio/libertação de dependências.
-- Deploy do Worker e aplicação das migrações só depois dos testes e de autorização explícita de produção.
+## Próximas acções obrigatórias
+1. Fazer backup/exportação verificável da D1 de produção e registar o ponto de recuperação.
+2. Validar e aplicar 0015/0016 na D1 de produção, sem repetir migrações legadas.
+3. Implementar o verificador semântico independente com limites de quota/custo e comportamento fail-closed.
+4. Executar smoke tests no Worker e confirmar dependências, revisão, retries e trilho de auditoria.
+5. Confirmar o estado final de Pages, Worker e D1 antes de declarar a Fase 8 operacional.
 
 ## Segurança
-- Esta branch ainda não está publicada nem aplicada à produção.
+- Não executar migrações de produção sem backup e autorização explícita.
+- Não activar consumo de API/créditos sem quota gratuita disponível e configuração explícita.
 - Acções externas, pagamentos, contratos e publicação continuam sujeitas a aprovação humana.
 - Nenhuma entrega é certificada apenas porque um modelo devolveu texto.
