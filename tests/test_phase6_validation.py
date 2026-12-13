@@ -145,7 +145,11 @@ if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !sco
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.googleSearch) process.exit(4);
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
-if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || !scoutRuntime.googleSearch || scoutRuntime.allowFallback) process.exit(5);
+if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || scoutRuntime.googleSearch || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback) process.exit(5);
+const approvedSearchRuntime = getAgentRuntimeConfig({GEMINI_GROUNDING_ENABLED:"true",GEMINI_GROUNDING_BILLING_APPROVED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
+if (!approvedSearchRuntime.googleSearch || approvedSearchRuntime.researchBlocked) process.exit(11);
+const oneFlagOnly = getAgentRuntimeConfig({GEMINI_GROUNDING_ENABLED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
+if (oneFlagOnly.googleSearch || !oneFlagOnly.researchBlocked) process.exit(12);
 const analystCase = getTrainingScenario("ANALYST", getAgentTrainingCases("ANALYST", "[]")[0]);
 if (!analystCase.includes("DADOS SINTÉTICOS") || !analystCase.includes("180000 AOA") || !analystCase.includes("300000 AOA")) process.exit(6);
 const scoutCase = getTrainingScenario("SCOUT", getAgentTrainingCases("SCOUT", "[]")[0]);
