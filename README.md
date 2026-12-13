@@ -19,7 +19,8 @@ The founder retains approval authority for public publishing, payments, contract
 - Private office: `admin.html` on Cloudflare Pages.
 - API: Cloudflare Worker `niculeseu-company-api`.
 - Database: Cloudflare D1 `niculeseu-company-crm`.
-- AI providers: Gemini, Groq and optional Cloudflare Workers AI, called server-side by the Worker.\n- Research provider: Tavily through the permission-gated `web.search` tool for SCOUT and RESEARCH.
+- AI providers: Gemini, Groq and optional Cloudflare Workers AI, called server-side by the Worker.
+- Research provider: Tavily through the permission-gated `web.search` tool for SCOUT and RESEARCH.
 - Credentials: Cloudflare Worker Secrets only.
 
 ## Database migrations
@@ -54,7 +55,8 @@ For Gemini chat:
 - `GEMINI_API_KEY` — Secret. Never expose it in frontend code.
 - Optional `GEMINI_MODEL` — plain-text variable; defaults to `gemini-3.8-flash`.
 - Optional `GROQ_API_KEY` — Secret. Agents may prefer Groq; failed requests fall back to Gemini or Cloudflare Workers AI. The integration test remains strict and reports the actual Groq failure.
-- Optional `GROQ_MODEL` — plain-text variable; defaults to `llama-3.3-70b-versatile`.\n- Optional `TAVILY_API_KEY` — Secret used by the `web.search` tool for SCOUT and RESEARCH. A configured secret does not prove a successful search.
+- Optional `GROQ_MODEL` — plain-text variable; defaults to `llama-3.3-70b-versatile`.
+- Optional `TAVILY_API_KEY` — Secret used by the `web.search` tool for SCOUT and RESEARCH. A configured secret does not prove a successful search.
 - Optional `AI` — Cloudflare Workers AI binding; used only when configured.
 
 WhatsApp Cloud API is not active until these are configured and end-to-end tests pass:
