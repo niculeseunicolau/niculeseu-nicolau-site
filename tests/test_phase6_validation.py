@@ -141,19 +141,23 @@ for (const code of codes) {
 }
 const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",department:"BI",purpose:"Metrics",skills_json:"[]",instructions:""}, "Analyse", "Approved context", "training");
 const scoutPrompt = buildAgentExecutionPrompt({code:"SCOUT",name:"Scout",department:"Research",purpose:"Research",skills_json:"[]",instructions:""}, "Market scan", "Approved context", "training");
-if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("Google Search")) process.exit(3);
+if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("web.search")) process.exit(3);
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.googleSearch) process.exit(4);
+if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) process.exit(4);
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
-if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || scoutRuntime.googleSearch || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback) process.exit(5);
-const approvedSearchRuntime = getAgentRuntimeConfig({GEMINI_GROUNDING_ENABLED:"true",GEMINI_GROUNDING_BILLING_APPROVED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (!approvedSearchRuntime.googleSearch || approvedSearchRuntime.researchBlocked) process.exit(11);
-const oneFlagOnly = getAgentRuntimeConfig({GEMINI_GROUNDING_ENABLED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (oneFlagOnly.googleSearch || !oneFlagOnly.researchBlocked) process.exit(12);
+if (scoutRuntime.provider !== "groq" || scoutRuntime.model !== "llama-3.3-70b-versatile" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) process.exit(5);
+const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
+if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.allowFallback !== true) process.exit(11);
+const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"RESEARCH",model_provider:"workers_ai",model_id:"model"});
+if (!noSearchKey.researchBlocked) process.exit(12);
+const actionPlan = parseAgentActionPlan({deliverable_type:"crm_operation",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"knowledge.search",arguments:{query:"approved company services"}}],notes:[]},[{tool_key:"knowledge.search"}]);
+if (actionPlan.tool_calls.length !== 1 || actionPlan.tool_calls[0].tool !== "knowledge.search") process.exit(13);
+let unauthorizedToolRejected=false;try{parseAgentActionPlan({deliverable_type:"document",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"payment.execute",arguments:{amount:1}}],notes:[]},[{tool_key:"knowledge.search"}]);}catch{unauthorizedToolRejected=true;}
+if (!unauthorizedToolRejected) process.exit(14);
 const analystCase = getTrainingScenario("ANALYST", getAgentTrainingCases("ANALYST", "[]")[0]);
 if (!analystCase.includes("DADOS SINTÉTICOS") || !analystCase.includes("180000 AOA") || !analystCase.includes("300000 AOA")) process.exit(6);
 const scoutCase = getTrainingScenario("SCOUT", getAgentTrainingCases("SCOUT", "[]")[0]);
-if (!scoutCase.includes("Angola") || !scoutCase.includes("Use Google Search")) process.exit(7);
+if (!scoutCase.includes("Angola") || !scoutCase.includes("web.search")) process.exit(7);
 const rows = [[180000,10],[0,25],[250000,20],[0,40],[120000,15],[0,35],[300000,30],[0,50],[0,20],[150000,15]];
 const wins = rows.filter(row => row[0] > 0);
 const revenue = wins.reduce((sum,row) => sum + row[0],0);
@@ -294,6 +298,62 @@ if (revenue !== 1000000 || avgSale !== 200000 || conversion !== 50 || avgRespons
         self.assertIsNotNone(migration_row)
         db.close()
 
+
+
+    def test_agent_execution_contract_and_tool_migration(self) -> None:
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        syntax = subprocess.run(
+            ["node", "--check", str(ROOT / "worker" / "index.js")],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(syntax.returncode, 0, syntax.stderr)
+        self.assertIn("task_tool_executions", worker)
+        self.assertIn("AGENT_ACTION_PLAN_SCHEMA", worker)
+        self.assertIn("CRM_LEAD_DATA_NOT_PRESENT_IN_TASK", worker)
+        self.assertIn("TAVILY_API_KEY", worker)
+        self.assertNotIn("googleSearch", worker)
+        self.assertNotIn("geminiReply", worker)
+
+        migration = (ROOT / "migrations" / "0012_agent_execution_tools.sql").read_text(encoding="utf-8")
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+            CREATE TABLE d1_migrations(migration_id TEXT PRIMARY KEY, checksum TEXT, description TEXT);
+            CREATE TABLE agents(id TEXT PRIMARY KEY, code TEXT NOT NULL, status TEXT NOT NULL);
+            CREATE TABLE tasks(id TEXT PRIMARY KEY);
+            CREATE TABLE task_runs(id TEXT PRIMARY KEY);
+            CREATE TABLE agent_tool_catalog(
+                tool_key TEXT PRIMARY KEY, category TEXT NOT NULL, description TEXT NOT NULL,
+                input_schema_json TEXT NOT NULL DEFAULT '{}',
+                risk_level TEXT NOT NULL, requires_human_approval INTEGER NOT NULL DEFAULT 1,
+                enabled INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE agent_tool_permissions(
+                agent_id TEXT NOT NULL, tool_key TEXT NOT NULL, permission TEXT NOT NULL DEFAULT 'deny',
+                enabled INTEGER NOT NULL DEFAULT 0, scope_json TEXT NOT NULL DEFAULT '{}',
+                granted_by TEXT, PRIMARY KEY(agent_id,tool_key)
+            );
+            INSERT INTO agent_tool_catalog VALUES
+              ('booking.confirm','booking','Confirm booking','{}','high',1,0),
+              ('crm.lead.create','crm','Create CRM lead','{}','medium',1,0),
+              ('knowledge.search','knowledge','Search approved knowledge','{}','low',1,0),
+              ('messaging.send','messaging','Send message','{}','high',1,0),
+              ('payment.execute','finance','Execute payment','{}','critical',1,0);
+        """)
+        codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"]
+        for code in codes:
+            db.execute("INSERT INTO agents(id,code,status) VALUES(?,?, 'active')", (code.lower(), code))
+        db.executescript(migration)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM task_tool_executions").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM agent_tool_permissions WHERE tool_key='knowledge.search' AND permission='allow' AND enabled=1").fetchone()[0], 12)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM agent_tool_permissions WHERE tool_key='crm.lead.create' AND permission='allow' AND enabled=1").fetchone()[0], 2)
+        self.assertEqual(db.execute("SELECT COUNT(*) FROM agent_tool_permissions WHERE tool_key='web.search' AND permission='allow' AND enabled=1").fetchone()[0], 2)
+        self.assertEqual(db.execute("SELECT enabled FROM agent_tool_catalog WHERE tool_key='payment.execute'").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT enabled FROM agent_tool_catalog WHERE tool_key='messaging.send'").fetchone()[0], 0)
+        self.assertEqual(db.execute("SELECT enabled FROM agent_tool_catalog WHERE tool_key='booking.confirm'").fetchone()[0], 0)
+        self.assertIsNotNone(db.execute("SELECT migration_id FROM d1_migrations WHERE migration_id='0012_agent_execution_tools'").fetchone())
+        db.close()
 
 if __name__ == "__main__":
     unittest.main()
