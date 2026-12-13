@@ -83,7 +83,7 @@ class Phase6Validation(unittest.TestCase):
 
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.assertIn("Applied and verified in production on 13 Dec 2026", readme)
-        self.assertIn("Migrations `0004`–`0014` are applied in production.", readme)
+        self.assertIn("Migrations `0004`–`0016` are applied in production.", readme)
         self.assertIn("Migration `0013` adds one company-profile record as `draft`", readme)
         self.assertIn("Autonomous scheduling", readme)
 
