@@ -869,7 +869,7 @@ export default {async fetch(request,env){
  }
 
  if(url.pathname==="/api/admin/events"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,created_at FROM operational_events ORDER BY created_at DESC LIMIT 60").all();return json({events:r.results||[]})}catch{return json({error:"Operational migration 0003 not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,created_at FROM operational_events WHERE event_type NOT IN ('architecture.initialized') AND event_type NOT LIKE 'integration.test_%' ORDER BY created_at DESC LIMIT 60").all();return json({events:r.results||[]})}catch{return json({error:"Operational migration 0003 not applied"},503)}
  }
  if(url.pathname==="/api/admin/integrations/test"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}

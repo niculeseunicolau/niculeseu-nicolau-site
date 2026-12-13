@@ -47,6 +47,8 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("INDEPENDENT_EVALUATOR_UNAVAILABLE", worker)
         self.assertIn('{allowFallback:false}', worker)
         self.assertNotIn("Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY)", worker)
+        self.assertIn("integration.test_%", worker)
+        self.assertIn("architecture.initialized", worker)
 
         index = (ROOT / "index.html").read_text(encoding="utf-8")
         app = (ROOT / "app.js").read_text(encoding="utf-8")
