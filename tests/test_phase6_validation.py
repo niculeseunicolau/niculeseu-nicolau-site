@@ -50,6 +50,12 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("responseMimeType", worker)
         self.assertIn("response_format", worker)
         self.assertIn("jsonMode:true", worker)
+        self.assertIn("getAgentTrainingRubric(code,module.evaluation_rubric_json)", worker)
+        self.assertIn("getAgentTrainingCases(code,module.practice_cases_json)", worker)
+        self.assertIn("operating_profile:getAgentOperatingProfile(agent.code)", worker)
+        self.assertIn("profile_revision:2", worker)
+        self.assertIn("groundingMetadata", worker)
+        self.assertIn("WEB_RESEARCH_EVIDENCE_MISSING", worker)
         self.assertIn('const configuredModel=model||env.GROQ_MODEL||"openai/gpt-oss-20b";', worker)
         self.assertIn('configuredModel==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":configuredModel', worker)
         workers_ai = worker[worker.index('if(provider==="workers_ai"){'):worker.index('throw new Error("Fornecedor de IA não suportado:')]
@@ -128,6 +134,10 @@ if (Object.keys(AGENT_OPERATING_PROFILES).length !== 12) process.exit(1);
 for (const code of codes) {
   const profile = getAgentOperatingProfile(code);
   if (!profile.mission || !profile.method.length || !profile.deliverable.length || !profile.gate.length) process.exit(2);
+  const rubric = getAgentTrainingRubric(code, "[]");
+  const cases = getAgentTrainingCases(code, "[]");
+  if (rubric.length !== 5 || rubric.reduce((sum,item) => sum + item.weight, 0) !== 100 || cases.length !== 3) process.exit(9);
+  if (!getAgentTrainingCurriculum(code).methodology.length) process.exit(10);
 }
 const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",department:"BI",purpose:"Metrics",skills_json:"[]",instructions:""}, "Analyse", "Approved context", "training");
 const scoutPrompt = buildAgentExecutionPrompt({code:"SCOUT",name:"Scout",department:"Research",purpose:"Research",skills_json:"[]",instructions:""}, "Market scan", "Approved context", "training");
@@ -136,9 +146,9 @@ const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:
 if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.googleSearch) process.exit(4);
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
 if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || !scoutRuntime.googleSearch || scoutRuntime.allowFallback) process.exit(5);
-const analystCase = getTrainingScenario("ANALYST", "Análise reproduzível sem inferir causalidade sem evidência.");
+const analystCase = getTrainingScenario("ANALYST", getAgentTrainingCases("ANALYST", "[]")[0]);
 if (!analystCase.includes("DADOS SINTÉTICOS") || !analystCase.includes("180000 AOA") || !analystCase.includes("300000 AOA")) process.exit(6);
-const scoutCase = getTrainingScenario("SCOUT", "Dossier de mercado com fontes verificáveis.");
+const scoutCase = getTrainingScenario("SCOUT", getAgentTrainingCases("SCOUT", "[]")[0]);
 if (!scoutCase.includes("Angola") || !scoutCase.includes("Use Google Search")) process.exit(7);
 const rows = [[180000,10],[0,25],[250000,20],[0,40],[120000,15],[0,35],[300000,30],[0,50],[0,20],[150000,15]];
 const wins = rows.filter(row => row[0] > 0);
