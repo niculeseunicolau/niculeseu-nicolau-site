@@ -50,6 +50,10 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("responseMimeType", worker)
         self.assertIn("response_format", worker)
         self.assertIn("jsonMode:true", worker)
+        workers_ai = worker[worker.index('if(provider==="workers_ai"){'):worker.index('throw new Error("Fornecedor de IA não suportado:')]
+        self.assertIn('request.response_format={type:"json_object"}', workers_ai)
+        self.assertIn("request.max_tokens=1800", workers_ai)
+        self.assertIn("request.temperature=0.1", workers_ai)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
         self.assertIn('{allowFallback:false}', worker)
         self.assertNotIn("Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY)", worker)
