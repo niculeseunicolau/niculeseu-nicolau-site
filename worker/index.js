@@ -536,7 +536,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
   ]);
   const parsed=extractJsonObject(response.answer);
   if(!parsed||typeof parsed.passed!=="boolean"||typeof parsed.critical_failure!=="boolean"||!Number.isInteger(parsed.score)||!Array.isArray(parsed.criteria)||typeof parsed.feedback!=="string"||!Array.isArray(parsed.corrections))throw new Error("INDEPENDENT_VERIFIER_SCHEMA_INVALID");
-  const criteriaValid=parsed.criteria.length>0&&parsed.criteria.every(x=>x&&typeof x.criterion==="string"&&typeof x.passed==="boolean"&&typeof x.evidence==="string"&&x.evidence.trim().length>=8);
+  const criteriaValid=parsed.score>=0&&parsed.score<=100&&parsed.criteria.length===criteria.length&&parsed.criteria.every((x,index)=>x&&typeof x.criterion==="string"&&x.criterion.trim()===criteria[index].trim()&&typeof x.passed==="boolean"&&typeof x.evidence==="string"&&x.evidence.trim().length>=8);
   const allPassed=criteriaValid&&parsed.criteria.every(x=>x.passed);
   const passed=parsed.passed&&allPassed&&!parsed.critical_failure&&parsed.score>=85;
   const status=passed?"passed":parsed.critical_failure||!allPassed?"failed":"needs_human_review";
