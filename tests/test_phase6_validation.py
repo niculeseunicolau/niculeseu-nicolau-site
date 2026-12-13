@@ -336,7 +336,7 @@ if (revenue !== 1000000 || avgSale !== 200000 || conversion !== 50 || avgRespons
                 enabled INTEGER NOT NULL DEFAULT 0, scope_json TEXT NOT NULL DEFAULT '{}',
                 granted_by TEXT, PRIMARY KEY(agent_id,tool_key)
             );
-            INSERT INTO agent_tool_catalog VALUES
+            INSERT INTO agent_tool_catalog(tool_key,category,description,input_schema_json,risk_level,requires_human_approval,enabled) VALUES
               ('booking.confirm','booking','Confirm booking','{}','high',1,0),
               ('crm.lead.create','crm','Create CRM lead','{}','medium',1,0),
               ('knowledge.search','knowledge','Search approved knowledge','{}','low',1,0),
