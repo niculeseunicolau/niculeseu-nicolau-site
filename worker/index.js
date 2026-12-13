@@ -500,8 +500,10 @@ async function executeTask(env,taskId,triggerType="manual"){
   if(Number(task.attempt_count||0)>=Number(task.max_attempts||3))return json({error:"TASK_RETRY_LIMIT_REACHED"},409);
   const deps=await env.DB.prepare("SELECT COUNT(*) AS pending,SUM(CASE WHEN p.status IN ('failed','cancelled') THEN 1 ELSE 0 END) AS failed FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND p.status<>'completed'").bind(taskId).first();
   if(Number(deps?.pending||0)>0)return json({error:Number(deps.failed||0)>0?"TASK_DEPENDENCY_FAILED":"TASK_DEPENDENCIES_PENDING"},409);
+  const predecessors=await env.DB.prepare("SELECT p.id,p.title,p.result FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND p.status='completed' ORDER BY p.created_at LIMIT 5").bind(taskId).all();
+  const dependencyContext=(predecessors.results||[]).map((item,index)=>"\n\nENTREGA DA ETAPA ANTERIOR "+(index+1)+" — "+item.title+"\n"+String(item.result||"").slice(0,10000)).join("").slice(0,40000);
   const agent={...task},runtime=getAgentRuntimeConfig(env,agent);
-  const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=datetime('now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
+  const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
   if(Number(claim.meta.changes)!==1)return json({error:"Task already claimed, delayed or retry limit reached"},409);
   claimed=true;
   const attempt=Number(task.attempt_count||0)+1;
