@@ -5,6 +5,9 @@ on:
     paths:
       - "worker/index.js"
       - "admin.html"
+      - "index.html"
+      - "app.js"
+      - "README.md"
       - "migrations/**"
       - "tests/**"
       - ".github/workflows/phase6-validation.yml"

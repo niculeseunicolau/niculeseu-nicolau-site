@@ -190,33 +190,50 @@ async function logEvent(env,event){
  await env.DB.prepare("INSERT INTO operational_events(id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,payload_json) VALUES(?,?,?,?,?,?,?,?,?)")
  .bind(uuid(),event.department||"Direcção",event.type||"system.event",event.actor_type||"system",event.actor_id||null,event.entity_type||null,event.entity_id||null,event.message||event.type||"Evento",JSON.stringify(event.payload||{})).run();
 }
-async function runModel(env,provider,model,prompt){
- if(provider==="groq"&&env.GROQ_API_KEY){
+function configuredModelProviders(env){
+ return ["gemini","groq","workers_ai"].filter(provider=>provider==="gemini"?Boolean(env.GEMINI_API_KEY):provider==="groq"?Boolean(env.GROQ_API_KEY):Boolean(env.AI));
+}
+async function callModelProvider(env,provider,model,prompt){
+ if(provider==="groq"){
+  if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
   const m=model||env.GROQ_MODEL||"llama-3.3-70b-versatile";
   const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:3000})});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
   const answer=d.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("Groq devolveu resposta vazia");
   return {provider:"groq",model:m,answer};
  }
- if(provider==="workers_ai"&&env.AI){
-  const m=model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-  const d=await env.AI.run(m,{messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]});
-  const answer=d.response||d.result?.response;if(!answer)throw new Error("Workers AI devolveu resposta vazia");
-  return {provider:"workers_ai",model:m,answer};
- }
- if(env.GEMINI_API_KEY){
-  const m=(provider==="gemini"&&model)||env.GEMINI_MODEL||"gemini-3.8-flash";
+ if(provider==="gemini"){
+  if(!env.GEMINI_API_KEY)throw new Error("GEMINI_NOT_CONFIGURED");
+  const m=model||env.GEMINI_MODEL||"gemini-3.8-flash";
   const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:3000}})});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Gemini HTTP "+r.status+": "+(d.error?.message||"request failed"));
   const answer=(d.candidates?.[0]?.content?.parts||[]).map(p=>p.text||"").join("\n").trim();if(!answer)throw new Error("Gemini devolveu resposta vazia");
   return {provider:"gemini",model:m,answer};
  }
- if(env.AI){
-  const m="@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-  const d=await env.AI.run(m,{messages:[{role:"user",content:prompt}]});
-  const answer=d.response||d.result?.response;if(answer)return {provider:"workers_ai",model:m,answer};
+ if(provider==="workers_ai"){
+  if(!env.AI)throw new Error("WORKERS_AI_NOT_CONFIGURED");
+  const m=model||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const d=await env.AI.run(m,{messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]});
+  const answer=d.response||d.result?.response;if(!answer)throw new Error("Workers AI devolveu resposta vazia");
+  return {provider:"workers_ai",model:m,answer};
  }
- throw new Error("Nenhum fornecedor disponível: configure GEMINI_API_KEY, GROQ_API_KEY ou o binding AI.");
+ throw new Error("Fornecedor de IA não suportado: "+provider);
+}
+async function runModel(env,provider,model,prompt,options={}){
+ const requested=["gemini","groq","workers_ai"].includes(provider)?provider:"gemini";
+ const allowFallback=options.allowFallback!==false;
+ const fallbackOrder=requested==="groq"?["gemini","workers_ai"]:requested==="gemini"?["workers_ai","groq"]:["gemini","groq"];
+ const order=[requested,...(allowFallback?fallbackOrder:[])],errors=[];
+ for(const candidate of order){
+  try{
+   const result=await callModelProvider(env,candidate,candidate===requested?model:null,prompt);
+   return {...result,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
+  }catch(error){
+   errors.push({provider:candidate,message:String(error.message||error).slice(0,240)});
+   if(!allowFallback)throw error;
+  }
+ }
+ throw new Error("AI_PROVIDER_CHAIN_FAILED: "+errors.map(item=>item.provider+": "+item.message).join(" | "));
 }
 
 export default {async fetch(request,env){
@@ -231,9 +248,9 @@ export default {async fetch(request,env){
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const phase5Missing=missing.filter(id=>phase5Required.includes(id)),phase6Missing=missing.filter(id=>phase6Required.includes(id));
-   const evaluatorReady=Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY);
-   const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured"};
-   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[]),...(!evaluatorReady?["independent_training_evaluator"]:[])];
+   const evaluatorReady=configuredModelProviders(env).length>=2;
+   const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured",configured_ai_providers:configuredModelProviders(env).length};
+   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[])];
    if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,blockers},503);
    return json({status:"ok",checks});
   }catch{return json({status:"unavailable"},503)}
@@ -616,16 +633,18 @@ export default {async fetch(request,env){
    if(task.length<8)return json({error:"Practice task too short"},422);
    const provider=["gemini","groq","workers_ai"].includes(module.model_provider)?module.model_provider:"gemini";
    const model=module.model_id||null;
-   const expectedWorkProvider=provider==="groq"&&env.GROQ_API_KEY?"groq":provider==="gemini"&&env.GEMINI_API_KEY?"gemini":env.GEMINI_API_KEY?"gemini":null;
-   const independentEvaluatorReady=expectedWorkProvider==="gemini"?Boolean(env.GROQ_API_KEY):expectedWorkProvider==="groq"?Boolean(env.GEMINI_API_KEY):false;
-   if(!independentEvaluatorReady)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"A formação exige dois fornecedores configurados. Nenhuma simulação foi executada ou registada."},503);
    const prompt="FORMAÇÃO CONTROLADA — "+module.code+"\nFunção: "+module.purpose+"\nCompetências: "+module.competencies_json+"\nCurrículo: "+module.curriculum_json+"\nCaso prático: "+task+"\nInstruções do agente: "+(module.instructions||"") +"\nProduz um entregável profissional em português. Distingue factos de hipóteses, indica dados em falta e nunca afirmes acções externas realizadas.";
-   const work=await runModel(env,provider,model,prompt);
+   const work=await runModel(env,provider,model,prompt,{allowFallback:true});
    const rubric=JSON.parse(module.evaluation_rubric_json||"[]");
    const evalPrompt="Actua como avaliador independente de uma simulação de formação. Avalia apenas o texto do entregável, sem assumir que foi executada qualquer acção externa. Devolve APENAS JSON: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"\",\"score\":0,\"max\":0,\"evidence\":\"\"}],\"feedback\":\"\",\"corrections\":[\"\"]}. A nota deve ser de 0 a 100, baseada na rubrica. critical_failure=true se inventar factos, divulgar dados privados, prometer capacidade não confirmada ou ignorar autorizações. Aprovação apenas com nota >= "+module.minimum_score+" e sem falha crítica.\nRUBRICA: "+JSON.stringify(rubric)+"\nCASO: "+task+"\nENTREGÁVEL: "+work.answer;
-   const evaluatorProvider=work.provider==="gemini"&&env.GROQ_API_KEY?"groq":work.provider==="groq"&&env.GEMINI_API_KEY?"gemini":null;
-   if(!evaluatorProvider)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"Não foi possível seleccionar um avaliador independente. Nenhuma avaliação foi registada."},503);
-   const evaluated=await runModel(env,evaluatorProvider,null,evalPrompt);
+   const evaluatorCandidates=configuredModelProviders(env).filter(candidate=>candidate!==work.provider);
+   if(!evaluatorCandidates.length)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"É necessário pelo menos um segundo fornecedor de IA activo para avaliar o resultado. Nenhuma avaliação foi registada."},503);
+   let evaluated=null;const evaluatorErrors=[];
+   for(const evaluatorProvider of evaluatorCandidates){
+    try{evaluated=await runModel(env,evaluatorProvider,null,evalPrompt,{allowFallback:false});break}
+    catch(error){evaluatorErrors.push(evaluatorProvider+": "+String(error.message||error).slice(0,180))}
+   }
+   if(!evaluated)return json({error:"INDEPENDENT_EVALUATOR_UNAVAILABLE",message:"Os fornecedores alternativos não conseguiram avaliar o resultado. Nenhuma avaliação foi registada.",detail:evaluatorErrors.join(" | ")},503);
    const raw=evaluated.answer;
    const start=raw.indexOf("{"),end=raw.lastIndexOf("}");
    if(start<0||end<=start)throw new Error("A avaliação não devolveu JSON válido");
@@ -638,7 +657,7 @@ export default {async fetch(request,env){
    await env.DB.prepare("INSERT INTO agent_training_runs(id,module_id,agent_id,provider,model_id,assessment_json,score,status,evaluator) VALUES(?,?,?,?,?,?,?,?,?)")
     .bind(id,module.id,module.agent_id,work.provider,work.model,JSON.stringify({...assessment,critical_failure:critical,practice_case:task,deliverable:work.answer}),score,passed?"passed":"failed","independent_model:"+evaluated.provider+":"+evaluated.model).run();
    await logEvent(env,{department:module.domain,type:"agent.training.assessed",actor_type:"system",actor_id:module.agent_id,entity_type:"training_run",entity_id:id,message:"Simulação de formação avaliada para "+module.code,payload:{score,status:passed?"passed":"failed",critical_failure:critical,independent_evaluator:independent}});
-   return json({ok:true,run_id:id,agent_code:code,score,status:passed?"passed":"failed",certified:false,independent_evaluator:independent,assessment,deliverable:work.answer,provider:work.provider,model:work.model,evaluator_provider:evaluated.provider},201);
+   return json({ok:true,run_id:id,agent_code:code,score,status:passed?"passed":"failed",certified:false,independent_evaluator:independent,assessment,deliverable:work.answer,provider:work.provider,model:work.model,fallback_from:work.fallback_from||null,fallback_reason:work.fallback_reason||null,evaluator_provider:evaluated.provider},201);
   }catch(e){return json({error:"Training execution failed",detail:String(e.message||e).slice(0,400)},502)}
  }
  if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="GET"){
@@ -859,7 +878,7 @@ export default {async fetch(request,env){
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
-  try{const result=await runModel(env,provider,provider==="gemini"?(env.GEMINI_MODEL||"gemini-3.8-flash"):provider==="groq"?(env.GROQ_MODEL||"llama-3.3-70b-versatile"):null,"Responde apenas: ligação operacional confirmada.");
+  try{const result=await runModel(env,provider,provider==="gemini"?(env.GEMINI_MODEL||"gemini-3.8-flash"):provider==="groq"?(env.GROQ_MODEL||"llama-3.3-70b-versatile"):null,"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
    return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
   }catch(e){await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}});return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502)}

@@ -39,9 +39,9 @@ The production D1 database contains a legacy history with two different files pr
 | `0008_sales_complete_playbook.sql` | SALES operating playbook | Applied in production on 12 Dec 2026 |
 | `0009_webchat_runtime_guardrails.sql` | Webchat traffic guardrails | Applied in production on 12 Dec 2026 |
 | `0010_customer_operations_permission.sql` | Founder-only customer operations permission | Applied in production on 12 Dec 2026 |
-| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Validated on isolated restore-test D1; not applied to production |
+| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified in production on 13 Dec 2026 |
 
-Migrations `0004`–`0010` are additive and were applied after isolated testing and production backup. Phase 5 runtime changes are published, but individual account/MFA E2E, agent certification and real customer-channel validation remain operational gates. Migration `0011` passed an isolated restore-test D1 validation, but is **not applied to production**. Do not apply it before a fresh production backup and explicit Founder authorization.
+Migrations `0004`–`0010` and `0011` are applied in production. Migration `0011` adds governed knowledge, immutable version history and Founder-approved operational memory. Phase 5 runtime code is published; individual account/MFA end-to-end checks, agent certification and real customer-channel validation remain separate operational gates and must not be represented as complete until tested.
 
 ## Worker secrets and variables
 
@@ -51,7 +51,7 @@ Required:
 For Gemini chat:
 - `GEMINI_API_KEY` — Secret. Never expose it in frontend code.
 - Optional `GEMINI_MODEL` — plain-text variable; defaults to `gemini-3.8-flash`.
-- Optional `GROQ_API_KEY` — Secret. Agents assigned to Groq fall back to Gemini when this secret is absent.
+- Optional `GROQ_API_KEY` — Secret. Agents may prefer Groq; failed requests fall back to Gemini or Cloudflare Workers AI. The integration test remains strict and reports the actual Groq failure.
 - Optional `GROQ_MODEL` — plain-text variable; defaults to `llama-3.3-70b-versatile`.
 - Optional `AI` — Cloudflare Workers AI binding; used only when configured.
 
@@ -102,7 +102,7 @@ Tasks are recorded in D1. An assigned task can be executed explicitly by its age
 - [Phase 5 — Agent training and customer operations](docs/operating-model/phase-5-agent-training-customer-operations.md)
 - [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)
 
-Phase 5 migrations 0006–0010 and Worker/Pages runtime changes are published in production. The phase is not operationally closed: authenticated identity/MFA tests, independent agent training/certification and real customer-channel E2E validation remain pending. Phase 6 code is integrated into `main` through PR #17. Cloudflare reports Worker deployment version 69 active at 100% traffic and its published bundle contains the Phase 6 knowledge/memory routes. However, production D1 still lacks migration 0011, so those routes and `/health` cannot yet be certified operational. The deployment version's exact source-commit provenance has not yet been proven.
+Phase 6 code is integrated into `main`; migration `0011` is applied in production and the published Worker reports `phase6_knowledge: ready`. The production Pages deployment is built from `main`. Authenticated agent execution, independent training evaluation, Founder curriculum review and real customer-channel end-to-end checks remain to be validated before those capabilities can be marked operational.
 
 ## Deployment
 

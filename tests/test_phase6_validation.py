@@ -39,6 +39,30 @@ class Phase6Validation(unittest.TestCase):
                 )
             self.assertEqual(result.returncode, 0, f"admin inline script {index + 1}: {result.stderr}")
 
+    def test_operational_provider_fallback_and_public_site_hygiene(self) -> None:
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        self.assertIn("function configuredModelProviders(env)", worker)
+        self.assertIn("async function callModelProvider", worker)
+        self.assertIn("allowFallback", worker)
+        self.assertIn("INDEPENDENT_EVALUATOR_UNAVAILABLE", worker)
+        self.assertIn('{allowFallback:false}', worker)
+        self.assertNotIn("Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY)", worker)
+
+        index = (ROOT / "index.html").read_text(encoding="utf-8")
+        app = (ROOT / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn('id="projectos"', index)
+        self.assertNotIn('data-i18n="navProjects"', index)
+        self.assertNotIn("EXPLORAÇÕES", index + app)
+        self.assertNotIn("CONCEITO", index + app)
+        admin = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertNotIn("0002_ai_office.sql", admin)
+        self.assertNotIn("3.º cérebro", admin)
+        self.assertNotIn("4.º cérebro", admin)
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("Applied and verified in production on 13 Dec 2026", readme)
+        self.assertNotIn("not applied to production", readme)
+
     def test_phase6_migration_and_governance_invariants(self) -> None:
         migration = (ROOT / "migrations" / "0011_central_knowledge_operational_memory.sql").read_text(encoding="utf-8")
         db = sqlite3.connect(":memory:")
