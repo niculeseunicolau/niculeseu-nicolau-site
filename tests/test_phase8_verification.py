@@ -39,6 +39,19 @@ class Phase8VerificationTests(unittest.TestCase):
         self.assertIn('LEGACY_DELIVERY_REQUIRES_REVIEW', source)
         self.assertIn('Legacy task has no deliverable to review.', source)
 
+    def test_independent_verifier_is_separate_and_fail_closed(self):
+        source=WORKER.read_text(encoding="utf-8")
+        self.assertIn("async function verifyIndependently", source)
+        self.assertIn('callModelProvider(env,"workers_ai"', source)
+        self.assertIn('INDEPENDENT_VERIFIER_ENABLED', source)
+        self.assertIn('INDEPENDENT_VERIFIER_DAILY_LIMIT', source)
+        self.assertIn('ACCEPTANCE_CRITERIA_NOT_REVIEWABLE', source)
+        self.assertIn('INDEPENDENT_VERIFIER_DAILY_LIMIT_REACHED', source)
+        self.assertIn('INDEPENDENT_VERIFIER_TIMEOUT', source)
+        self.assertIn('verifier_type=\'independent_agent\'', source)
+        self.assertIn('score>=85', source)
+        self.assertIn('critical_failure', source)
+
     def run_verifier(self, criteria, deliverable="A sufficiently long and factual deliverable.", tools=None):
         source=VERIFIER.read_text(encoding="utf-8")
         script=source+"\nconsole.log(JSON.stringify(verifyTaskResult("+json.dumps({"criteria":criteria,"outputText":deliverable,"deliverable":deliverable,"toolResults":tools or []})+")));"
