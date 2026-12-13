@@ -508,7 +508,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   claimed=true;
   const attempt=Number(task.attempt_count||0)+1;
   runId=uuid();
-  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description,attempt,task.correlation_id||null,triggerType).run();
+  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
   if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY para SCOUT/RESEARCH. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
@@ -516,7 +516,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
   const toolPrompt=availableTools.map(tool=>({tool:tool.tool_key,description:tool.description,input_schema:(()=>{try{return JSON.parse(tool.input_schema_json||"{}")}catch{return {}}})()}));
   let criteria=[];try{criteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{}
-  const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description,context.prompt,"execução operacional")
+  const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description+dependencyContext,context.prompt,"execução operacional")
    +"\n\nCRITÉRIOS DE ACEITAÇÃO:\n"+(Array.isArray(criteria)&&criteria.length?criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n"):"Entregável completo, factual e verificável.")
    +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
