@@ -546,7 +546,8 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
   return {status:"needs_human_review",reason:String(error.message||error).slice(0,180),verifier:"independent_agent",daily_limit:dailyLimit};
  }
 }
-\nasync function executeTask(env,taskId,triggerType="manual"){
+
+async function executeTask(env,taskId,triggerType="manual"){
  let runId=null,claimed=false;
  try{
   const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
