@@ -107,7 +107,8 @@ Tasks are recorded in D1. The current production Worker still executes tasks onl
 - [Phase 4B — Security, permissions and operational control](docs/operating-model/phase-4b-security-access-control.md)
 - [Phase 5 — Agent training and customer operations](docs/operating-model/phase-5-agent-training-customer-operations.md)
 - [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)
-- [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)\n- [Phase 7B — Durable task dispatch](docs/operating-model/phase-7b-durable-task-dispatch.md)
+- [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)
+- [Phase 7B — Durable task dispatch](docs/operating-model/phase-7b-durable-task-dispatch.md)
 
 Phase 6 code and migration `0011` are integrated and applied in production. Phase 7A migration `0012` is also applied, but a non-zero tool-execution record and successful end-to-end research run have not yet been demonstrated. Orchestration currently creates pending tasks; each task is still explicitly executed from the admin workspace. Autonomous scheduling, durable multi-agent handoffs, independent deliverable verification and automatic recovery are not certified. The production Pages deployment is built from `main`; branch-only changes are not live.
 
