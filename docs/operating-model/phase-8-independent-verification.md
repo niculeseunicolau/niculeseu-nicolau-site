@@ -1,6 +1,6 @@
 # Fase 8 — Verificação independente
 
-**Estado:** código integrado na `main` pelo PR #24 e Worker actualizado no Cloudflare. A Fase 8 NÃO está certificada como operacional em produção: as migrações 0015/0016 ainda não foram aplicadas à D1 de produção, o verificador semântico independente por segundo agente não está implementado e o smoke test integrado do runtime não foi concluído.
+**Estado:** migrações de produção aplicadas e verificadas. A Fase 8 continua em validação: o verificador semântico independente por segundo agente não está implementado e o smoke test integrado do runtime real do Worker não foi concluído.
 
 ## Implementado e integrado
 - Estado explícito por tarefa: `pending`, `passed`, `failed`, `needs_human_review`.
@@ -19,29 +19,29 @@
 - Eventos operacionais registam decisões humanas.
 - PR #24 integrado na `main`; merge commit `0026ead21b9ee6c56a595d02bf3ef6b0d7cae4a7`.
 - GitHub Actions do commit do PR terminou com sucesso.
-- Cloudflare confirmou nova versão do Worker após o merge.
-- Migrações 0015/0016, tabela, índices e permissão do fundador foram verificadas na D1 isolada `restore-test`.
+- Worker actualizado no Cloudflare após o merge.
+- Exportação SQL integral da D1 de produção concluída antes das alterações; bookmark de recuperação: `0000005e-00000000-00005140-6ec75694844ebff088e102d05334efe5`.
+- Migrações `0015` e `0016` aplicadas à D1 de produção `niculeseu-company-crm`; ledger, coluna, tabela, três índices e permissão `founder/tasks.verify` confirmados.
+- As 15 tarefas existentes ficaram em `needs_human_review`; nenhuma foi certificada automaticamente.
 
-## Bloqueios de produção — não considerar a fase operacional
-- A D1 de produção `niculeseu-company-crm` não contém os registos das migrações 0015/0016 e não contém a tabela `task_verifications` nem os índices correspondentes. O Worker actualizado e a base de dados estão, portanto, fora de sincronização para as rotas/consultas da Fase 8.
-- Verificador semântico independente por segundo agente ainda não implementado. A implementação actual é determinística + revisão humana.
+## Bloqueios de validação
+- Verificador semântico independente por segundo agente ainda não implementado. A implementação actual é determinística + revisão humana. Não se deve chamar a isto verificação independente por segundo agente.
 - Smoke test integrado no runtime real do Worker para execução, falha, retry, revisão humana e bloqueio/libertação de dependências ainda não foi concluído.
-- Não foram aplicadas migrações à D1 de produção durante esta validação.
+- A consulta SQL de produção confirmou as migrações e o esquema; a tentativa de executar `PRAGMA integrity_check` pela API D1 foi recusada por autorização e não conta como teste de integridade concluído.
+- A disponibilidade do Worker após o deployment foi observada, mas não foi possível concluir um pedido HTTP de smoke test através da ferramenta de gestão Cloudflare.
 
 ## Auditoria dos nomes dos agentes
 - Os 12 agentes activos têm códigos e nomes de apresentação distintos e consistentes na base de dados.
 - As tabs Equipa, Tarefas, Formação e Mensagens obtêm os nomes da API/joins da tabela `agents`; não foi encontrada lista de nomes divergente hardcoded na interface.
 - `agent_role_mappings.profile_key` identifica o perfil funcional legado, não é um nome alternativo do agente. Não foram feitas renomeações desnecessárias.
 
-## Próximas acções obrigatórias
-1. Fazer backup/exportação verificável da D1 de produção e registar o ponto de recuperação.
-2. Validar e aplicar 0015/0016 na D1 de produção, sem repetir migrações legadas.
-3. Implementar o verificador semântico independente com limites de quota/custo e comportamento fail-closed.
-4. Executar smoke tests no Worker e confirmar dependências, revisão, retries e trilho de auditoria.
-5. Confirmar o estado final de Pages, Worker e D1 antes de declarar a Fase 8 operacional.
+## Próximas acções
+1. Implementar verificador semântico independente com limites explícitos de quota/custo e comportamento fail-closed. Não activar chamadas adicionais pagas sem quota gratuita confirmada.
+2. Executar smoke tests no Worker para execução, falha, retry, revisão humana, auditoria e bloqueio/libertação de dependências.
+3. Confirmar estado final de Pages, Worker e D1 antes de certificar a Fase 8.
 
 ## Segurança
-- Não executar migrações de produção sem backup e autorização explícita.
-- Não activar consumo de API/créditos sem quota gratuita disponível e configuração explícita.
+- Exportação de produção concluída antes das migrações 0015/0016.
+- Não activar consumo adicional de API/créditos sem quota gratuita disponível e configuração explícita.
 - Acções externas, pagamentos, contratos e publicação continuam sujeitas a aprovação humana.
 - Nenhuma entrega é certificada apenas porque um modelo devolveu texto.
