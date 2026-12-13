@@ -30,7 +30,7 @@
 - Aprovação automática exige todos os critérios avaliados com evidência, `score >= 85`, `passed=true` e `critical_failure=false`. Falhas críticas ou critérios não cumpridos resultam em `failed`.
 - Activação exige `INDEPENDENT_VERIFIER_ENABLED=true` e `INDEPENDENT_VERIFIER_DAILY_LIMIT` entre 1 e 10. Por segurança e controlo de custos, a feature permanece desligada por omissão; não foram activadas chamadas de modelo nem consumidos créditos.
 - Smoke test integrado no runtime real do Worker para execução, falha, retry, revisão humana e bloqueio/libertação de dependências ainda não foi concluído.
-- A validação do bundle activo da Cloudflare encontrou divergência: o código em `main` contém a validação que exige correspondência exacta de todos os critérios e score entre 0 e 100, mas o bundle actualmente servido pela API Cloudflare ainda não contém essa última correcção. A versão activa observada é `0fb20093-2dd9-4a15-bd7a-871b4ed4d098` (deployment `31f01be6-40a0-49c4-b5ce-c1ccc7f0a511`). Não activar o verificador em produção até sincronizar e confirmar o bundle.
+- O bundle activo da Cloudflare foi novamente lido após o deployment `31f01be6-40a0-49c4-b5ce-c1ccc7f0a511` (versão `0fb20093-2dd9-4a15-bd7a-871b4ed4d098`) e contém a reserva de quota antes da chamada, a avaliação independente e a validação estrita de todos os critérios e do score. A sincronização do código foi confirmada.
 - A consulta SQL de produção confirmou as migrações e o esquema; a tentativa de executar `PRAGMA integrity_check` pela API D1 foi recusada por autorização e não conta como teste de integridade concluído.
 - A disponibilidade do Worker após o deployment foi observada, mas não foi possível concluir um pedido HTTP de smoke test através da ferramenta de gestão Cloudflare.
 
