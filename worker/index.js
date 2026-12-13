@@ -510,11 +510,13 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
  const enabled=String(env.INDEPENDENT_VERIFIER_ENABLED||"").toLowerCase()==="true";
  const configuredLimit=Math.floor(Number(env.INDEPENDENT_VERIFIER_DAILY_LIMIT||0));
  const dailyLimit=Math.max(0,Math.min(10,configuredLimit));
- if(!Array.isArray(criteria)||criteria.length===0||!criteria.every(item=>typeof item==="string"&&item.trim().length>=4))return {status:"needs_human_review",reason:"ACCEPTANCE_CRITERIA_NOT_REVIEWABLE",verifier:"independent_agent"};
  if(!enabled||!env.AI||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_UNAVAILABLE",verifier:"independent_agent"};
- const usage=await env.DB.prepare("SELECT COUNT(*) AS total FROM task_verifications WHERE verifier_type='independent_agent' AND created_at>=date('now')").first();
- if(Number(usage?.total||0)>=dailyLimit)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DAILY_LIMIT_REACHED",verifier:"independent_agent",daily_limit:dailyLimit};
- const criteriaText=Array.isArray(criteria)?criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n"):JSON.stringify(criteria);
+ if(!Array.isArray(criteria)||criteria.length===0||!criteria.every(item=>typeof item==="string"&&item.trim().length>=4))return {status:"needs_human_review",reason:"ACCEPTANCE_CRITERIA_NOT_REVIEWABLE",verifier:"independent_agent"};
+ const verificationId=uuid();
+ const reserve=await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) SELECT ?,?,?, 'needs_human_review','independent_agent','1.0.0',?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE (SELECT COUNT(*) FROM task_verifications WHERE verifier_type='independent_agent' AND created_at>=date('now')) < ?")
+  .bind(verificationId,task.id,runId,JSON.stringify(criteria),JSON.stringify({reason:"INDEPENDENT_VERIFIER_ATTEMPT_RESERVED"}),dailyLimit).run();
+ if(Number(reserve.meta?.changes)!==1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DAILY_LIMIT_REACHED",verifier:"independent_agent",daily_limit:dailyLimit};
+ const criteriaText=criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n");
  const prompt=[
   "És o VERIFICADOR INDEPENDENTE da Pechoty. Não és o agente executor e não deves reescrever nem completar a entrega.",
   "Avalia apenas o cumprimento dos critérios e a consistência factual do material fornecido. Não assumas que o executor está correcto.",
@@ -539,14 +541,14 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
   const passed=parsed.passed&&allPassed&&!parsed.critical_failure&&parsed.score>=85;
   const status=passed?"passed":parsed.critical_failure||!allPassed?"failed":"needs_human_review";
   const result={status,reason:passed?"INDEPENDENT_REVIEW_PASSED":parsed.critical_failure?"INDEPENDENT_CRITICAL_FAILURE":!allPassed?"INDEPENDENT_CRITERIA_NOT_MET":"INDEPENDENT_REVIEW_BELOW_THRESHOLD",verifier:"independent_agent",provider:response.provider,model:response.model,score:parsed.score,criteria:parsed.criteria,feedback:parsed.feedback.slice(0,3000),corrections:parsed.corrections.slice(0,10).map(x=>String(x).slice(0,500)),daily_limit:dailyLimit};
-  await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
-   .bind(uuid(),task.id,runId,status,"independent_agent","1.0.0",JSON.stringify(criteria),JSON.stringify(result)).run();
+  await env.DB.prepare("UPDATE task_verifications SET status=?,result_json=? WHERE id=? AND verifier_type='independent_agent'").bind(status,JSON.stringify(result),verificationId).run();
   return result;
  }catch(error){
-  return {status:"needs_human_review",reason:String(error.message||error).slice(0,180),verifier:"independent_agent",daily_limit:dailyLimit};
+  const result={status:"needs_human_review",reason:String(error.message||error).slice(0,180),verifier:"independent_agent",daily_limit:dailyLimit};
+  await env.DB.prepare("UPDATE task_verifications SET status='needs_human_review',result_json=? WHERE id=? AND verifier_type='independent_agent'").bind(JSON.stringify(result),verificationId).run().catch(()=>{});
+  return result;
  }
 }
-
 async function executeTask(env,taskId,triggerType="manual"){
  let runId=null,claimed=false;
  try{
