@@ -259,7 +259,10 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
 }
 function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
- if(profile.web_research)return {provider:"gemini",model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",googleSearch:true,allowFallback:false};
+ if(profile.web_research){
+  const groundingEnabled=env.GEMINI_GROUNDING_ENABLED==="true"&&env.GEMINI_GROUNDING_BILLING_APPROVED==="true";
+  return {provider:"gemini",model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",googleSearch:groundingEnabled,allowFallback:false,researchBlocked:!groundingEnabled};
+ }
  const provider=["gemini","groq","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
  let model=agent.model_id||null;
  if(provider==="gemini"&&(!model||model==="gemini-3.8-flash")){
@@ -820,6 +823,7 @@ export default {async fetch(request,env){
    const trainingTask=task+(trainingScenario?"\n\n"+trainingScenario:"");
    const trainingAgent={...module,department:module.domain,skills_json:module.skills_json||module.competencies_json};
    const runtime=getAgentRuntimeConfig(env,trainingAgent);
+   if(runtime.researchBlocked)return json({error:"RESEARCH_SEARCH_NOT_ENABLED",message:"SCOUT/RESEARCH precisam de pesquisa verificável. Google Search grounding não está disponível no plano gratuito do Gemini 3/4. A pesquisa está bloqueada para impedir custos ou referências inventadas; nenhum modelo foi chamado."},503);
    const context=await loadApprovedContext(env,module.domain,trainingTask);
    const prompt=buildAgentExecutionPrompt(trainingAgent,trainingTask,context.prompt,"formação controlada")+"\n\nCURRÍCULO DE FORMAÇÃO:\n"+String(module.curriculum_json||"{}")+"\n\nCOMPETÊNCIAS A DEMONSTRAR:\n"+String(module.competencies_json||"[]");
    const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,googleSearch:runtime.googleSearch});
@@ -1098,6 +1102,7 @@ export default {async fetch(request,env){
    await env.DB.prepare("UPDATE tasks SET status='in_progress',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(taskId).run();
    await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text) VALUES(?,?,?,?,?,'running',?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description).run();
    await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{provider:runtime.provider,model:runtime.model,google_search:runtime.googleSearch}});
+   if(runtime.researchBlocked)throw new Error("RESEARCH_SEARCH_NOT_ENABLED: SCOUT/RESEARCH requerem um fornecedor de pesquisa sem custo ou aprovação explícita de billing. Nenhum modelo foi chamado.");
    const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
    const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description,context.prompt,"execução operacional");
    const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,googleSearch:runtime.googleSearch});
@@ -1257,7 +1262,7 @@ export default {async fetch(request,env){
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:env.GEMINI_MODEL||"gemini-3.8-flash",fast_model:env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite",complex_model:env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen",research_model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",evaluator_model:env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite",grounded_search_supported:true},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":env.GROQ_MODEL||"openai/gpt-oss-20b"},workers_ai:{configured:Boolean(env.AI),evaluator_model:env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",json_schema_mode:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:env.GEMINI_MODEL||"gemini-3.8-flash",fast_model:env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite",complex_model:env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen",research_model:env.GEMINI_RESEARCH_MODEL||"gemini-3.8-flash",evaluator_model:env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite",grounded_search_enabled:env.GEMINI_GROUNDING_ENABLED==="true"&&env.GEMINI_GROUNDING_BILLING_APPROVED==="true",grounded_search_requires_paid_tier:true},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":env.GROQ_MODEL||"openai/gpt-oss-20b"},workers_ai:{configured:Boolean(env.AI),evaluator_model:env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",json_schema_mode:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
