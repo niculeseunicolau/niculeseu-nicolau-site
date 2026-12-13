@@ -506,6 +506,7 @@ const INDEPENDENT_VERIFIER_SCHEMA = {
  required:["passed","critical_failure","score","criteria","feedback","corrections"],
  additionalProperties:false
 };
+// Phase 8: second-agent review; reserve quota and require evidence for every criterion.
 async function verifyIndependently(env,task,criteria,deliverable,runId){
  const enabled=String(env.INDEPENDENT_VERIFIER_ENABLED||"").toLowerCase()==="true";
  const configuredLimit=Math.floor(Number(env.INDEPENDENT_VERIFIER_DAILY_LIMIT||0));
