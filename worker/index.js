@@ -1103,9 +1103,11 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const evidence=await env.DB.prepare("SELECT run_id,criteria_json,result_json FROM task_verifications WHERE task_id=? ORDER BY created_at DESC LIMIT 1").bind(taskId).first();
    if(!evidence)return json({error:"Verification evidence is missing."},409);
    const now=new Date().toISOString(),review={decision,note,reviewed_by:session.actor_id,reviewed_at:now};
-   const update=await env.DB.prepare("UPDATE tasks SET verification_status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='completed' AND verification_status='needs_human_review'").bind(status,taskId).run();
-   if(Number(update.meta?.changes||0)!==1)return json({error:"Task review was already processed; refresh the task list."},409);
-   await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,reviewed_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(uuid(),taskId,evidence.run_id,status,"human","1.0.0",evidence.criteria_json,JSON.stringify({previous_result:JSON.parse(evidence.result_json||"{}"),human_review:review}),session.actor_id,now).run();
+   const commands=await env.DB.batch([
+    env.DB.prepare("UPDATE tasks SET verification_status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='completed' AND verification_status='needs_human_review'").bind(status,taskId),
+    env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,reviewed_by,created_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes()=1").bind(uuid(),taskId,evidence.run_id,status,"human","1.0.0",evidence.criteria_json,JSON.stringify({previous_result:JSON.parse(evidence.result_json||"{}"),human_review:review}),session.actor_id,now)
+   ]);
+   if(Number(commands?.[0]?.meta?.changes||0)!==1||Number(commands?.[1]?.meta?.changes||0)!==1)return json({error:"Task review was already processed; refresh the task list."},409);
    await logEvent(env,{department:"Direcção",type:"task.human_verification_"+status,actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:taskId,message:"Revisão humana "+(decision==="approved"?"aprovou":"rejeitou")+" a entrega: "+task.title,payload:{decision,note,run_id:evidence.run_id}});
    return json({ok:true,task_id:taskId,verification_status:status,review});
   }catch(error){return json({error:"Unable to record human verification.",detail:String(error.message||error).slice(0,300)},503)}
