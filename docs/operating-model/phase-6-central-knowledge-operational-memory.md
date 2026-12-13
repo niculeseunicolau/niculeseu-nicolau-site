@@ -27,12 +27,12 @@ A arquitectura já contém `knowledge_items`, a página Memória Empresarial, pe
 - `POST /api/admin/knowledge`: cria rascunho e primeira versão.
 - `PATCH /api/admin/knowledge/:id`: actualiza com controlo optimista de versão; invalida aprovação anterior.
 - `POST /api/admin/knowledge/:id/review`: aprova, rejeita ou arquiva; apenas Founder.
-- `GET /api/admin/knowledge/:id/versions`: consulta versões imutáveis respeitando o âmbito de acesso.
+- `GET /api/admin/knowledge/:id/versions`: consulta versões imutáveis; Founder consulta todos os âmbitos, enquanto operator/auditor consultam apenas registos `company`.
 - `GET /api/admin/memory`: consulta a memória operacional.
 - `POST /api/admin/memory`: cria memória como rascunho.
 - `PATCH /api/admin/memory/:id`: cria nova versão, invalida a aprovação anterior e exige nova revisão.
 - `POST /api/admin/memory/:id/review`: revisão apenas Founder.
-- `GET /api/admin/memory/:id/versions`: consulta versões imutáveis respeitando o âmbito de acesso.
+- `GET /api/admin/memory/:id/versions`: consulta versões imutáveis; Founder consulta todos os âmbitos, enquanto operator/auditor consultam apenas registos `company`.
 
 ## Migração
 
@@ -44,7 +44,7 @@ Nova migração aditiva: `0011_central_knowledge_operational_memory.sql`.
 - Acrescenta `knowledge.approve`, concedida apenas ao Founder.
 - A verificação `/health` passa a exigir o marcador da migração 0011.
 
-A migração deve ser testada numa cópia isolada da D1 e aplicada em produção apenas após backup e autorização expressa. O PR não executa migrações nem publica Worker/Pages.
+A migração 0011 foi executada e validada numa D1 isolada de restauração. A D1 de produção continua sem o marcador 0011. A aplicação em produção exige backup recente, confirmação de restauração e autorização expressa do Founder. O PR #17 não executou migrações nem publicou Worker/Pages.
 
 ## Critérios de aceitação
 
@@ -52,15 +52,22 @@ A migração deve ser testada numa cópia isolada da D1 e aplicada em produção
 2. Operator não consegue aprovar; Founder consegue aprovar, rejeitar e arquivar.
 3. Editar conhecimento ou memória cria uma nova versão, preserva a anterior e devolve o registo a `draft`.
 4. Histórico de versões é consultável na interface, sem permitir alteração dos snapshots.
-4. Versão esperada desactualizada é recusada com HTTP 409.
-5. Registos expirados, rejeitados, arquivados ou restritos não são injectados.
-6. Agente não recebe conhecimento de outro departamento.
-7. IA Mãe, orquestrador e executor recebem contexto aprovado e limitado.
-8. Sem registos relevantes, o sistema declara ausência de fonte aprovada.
-9. Conteúdo histórico não é automaticamente tratado como verdade aprovada.
-10. A revisão confirma versão, hash e estado no mesmo UPDATE condicional para impedir aprovações concorrentes desactualizadas.
-11. Testar permissões, integridade, idempotência, limites de contexto e regressão das rotas.
+5. Versão esperada desactualizada é recusada com HTTP 409.
+6. Registos expirados, rejeitados, arquivados ou restritos não são injectados.
+7. Agente não recebe conhecimento de outro departamento.
+8. IA Mãe, orquestrador e executor recebem contexto aprovado e limitado.
+9. Sem registos relevantes, o sistema declara ausência de fonte aprovada.
+10. Conteúdo histórico não é automaticamente tratado como verdade aprovada.
+11. A revisão confirma versão, hash e estado no mesmo UPDATE condicional para impedir aprovações concorrentes desactualizadas.
+12. Testar permissões, integridade, idempotência, limites de contexto e regressão das rotas.
 
-## Estado
+## Estado técnico verificado
 
-Migração, backend e interface preparados nesta branch para revisão. Não declarar a Fase 6 operacional até concluir testes isolados, aplicar a migração com autorização, validar rotas autenticadas e confirmar `/health`. Nenhuma alteração de produção, dado real ou segredo é executada por este PR.
+- Código e interface integrados em `main` pelo PR #17.
+- Migração 0011 validada numa D1 isolada de restauração: tabelas, backfill histórico, snapshots imutáveis, revisão condicional e permissões Founder-only.
+- Worker `niculeseu-company-api`: Cloudflare reporta a versão 69 activa com 100% do tráfego; o bundle publicado contém as rotas e estruturas de Fase 6. A correspondência exacta entre o bundle e um SHA de Git ainda não foi demonstrada.
+- D1 de produção: migração 0011 ainda não registada. Não certificar `/health`, CRUD de conhecimento/memória nem contexto operacional como funcionais em produção até a migração ser aplicada e os testes HTTP autenticados passarem.
+- `admin_users` não tem atributo `department`; por isso, `operator` e `auditor` só podem ler conhecimento/memória com âmbito `company`. Acesso departamental por utilizador requer uma evolução explícita do modelo de identidade; não deve ser improvisado com base no nome do cargo.
+- Os testes automatizados desta alteração de hardening serão executados pelo workflow de GitHub Actions adicionado nesta branch.
+
+A Fase 6 só pode ser certificada operacional após backup verificável, autorização expressa para migração de produção, aplicação controlada da migração, health check saudável e testes HTTP autenticados das permissões e operações.
