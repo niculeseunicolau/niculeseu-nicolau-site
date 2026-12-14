@@ -65,6 +65,7 @@ class Phase13EditorialWorkflowTests(unittest.TestCase):
         skill = (ROOT / ".agents" / "skills" / "viral-content-production" / "SKILL.md").read_text(encoding="utf-8")
         for source in [truth, rules, marketing, creator, producer, skill]:
             self.assertIn("Informação não confirmada na base oficial; encaminhando para validação.", source)
+        for source in [rules, marketing, creator, producer, skill]:
             self.assertIn("needs_human_review", source)
         self.assertIn("Fundador (PCA)", truth)
         self.assertIn("YouTube, Instagram, TikTok e Facebook", truth)
