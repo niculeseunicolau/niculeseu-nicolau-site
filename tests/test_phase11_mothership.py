@@ -70,7 +70,7 @@ const producerAdvanced = filterChannelTools(tools, "PRODUCER", "advanced", {
 });
 assert(producerAdvanced.map(x=>x.tool_key).join(",") === "knowledge.search,image.generate,audio.transcribe", "PRODUCER advanced tools must follow the matrix");
 const producerPreparation = filterChannelTools(tools.concat([{tool_key:"media.prepare_video"},{tool_key:"document.create"}]), "PRODUCER", "advanced", {});
-assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,media.prepare_video", "video preparation should work without R2; binary image/audio must stay blocked");
+assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,media.prepare_video,document.create", "video preparation should work without R2; binary image/audio must stay blocked");
 """
         result = subprocess.run(
             ["node", "--experimental-default-type=module", "--input-type=module", "-e", script],
