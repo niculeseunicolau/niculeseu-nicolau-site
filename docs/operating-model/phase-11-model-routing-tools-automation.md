@@ -1,6 +1,6 @@
 # Phase 11 — Model routing, tool integrations and production automation
 
-Status: IN PROGRESS — architecture and implementation contract.
+Status: IN PROGRESS — 11A implementation submitted for CI validation; not yet production-certified.
 Owner: Founder approval required for external effects, paid services and credentials.
 Budget constraint: USD 0. Paid usage, trials that auto-convert, credits, subscriptions and billable fallback are prohibited.
 
@@ -17,7 +17,10 @@ This phase belongs to the Pechoty Entertainment repository and Cloudflare Worker
 - The current executable tool catalogue documents `knowledge.search`, `web.search` and `crm.lead.create`. The last tool is restricted to SALES and SUPPORT.
 - Tool execution is recorded with idempotency keys; permissions default to deny; tools requiring human approval are excluded from autonomous execution.
 - The dispatcher executes at most one eligible task per five-minute Cron cycle, respects predecessor dependencies, bounded retries, leases and Africa/Luanda work schedules.
-- Existing model routing has hard-coded Gemini fallback candidates and provider-specific assumptions. These must be validated against current provider model IDs before use.
+- Before 11A, model selection was spread across agent configuration and provider handlers, and fallback could attempt providers without credentials.
+- 11A now introduces a central in-code registry for Gemini, Groq and Workers AI; selects Gemini models by task class; exposes registry status without secrets; and limits fallback to configured providers whose free-quota flag is explicitly confirmed.
+- Free-quota flags default to `false` in both normal and preview Wrangler variables. Credentials alone do not authorize routing. Provider quotas and model IDs still require account-level verification; the registry does not claim they are verified.
+- The first 11A implementation does not require a D1 migration: the registry is server-side configuration, not persisted user data. No production D1 schema was changed.
 - No authenticated production end-to-end execution has yet certified the full multi-agent workflow.
 - Teamily AI is a separate human+agent collaboration platform. Its public site describes agents, teams, connected context, memory, studios, skills/connectors and scheduling. Its published Free plan has limited agent/task/usage capacity. No supported public API contract for controlling Teamily agents from this Worker has been verified; therefore it is NOT an active backend integration.
 - Official Qwen documentation lists Qwen4 models and API/function-calling capabilities. Model availability and free quota depend on region and model. Qwen4-35B-A3B has a documented 1-million-token free quota in the Singapore region for 90 days; this must be confirmed in the user's own console before use. Do not assume Qwen4-Max or other regions are free.
@@ -127,13 +130,13 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 
 ## Delivery sequence
 
-11A. Audit current provider/model IDs, agent assignments, tool catalogue, credentials presence (names only), quotas and frontend integration surfaces.
-11B. Add model registry and safe routing; retain existing providers; add Qwen only after secure credential and quota confirmation.
-11C. Add verified tool adapters by capability, starting with code/repository and document workflows, then image/audio/video.
-11D. Add agent-to-tool capability matrix and reusable production pipelines.
-11E. Integrate Teamily only if a supported interface is confirmed and the user's plan permits it.
-11F. Build quota/cost guardrails and operator visibility.
-11G. Run isolated/synthetic tests, then controlled production smoke tests with explicit approval. The user's requested full operational validation of all phases remains a final, separate sign-off.
+11A. Central model registry and safe routing for Gemini, Groq and Workers AI. Keep free-quota confirmations disabled until the Founder verifies the provider's actual free allowance. Do not add Qwen in this sub-phase.
+11B. Add Qwen only after secure credential setup and account-level confirmation of model, region, quota, expiry and overage controls.
+11C. Expand the executable tool catalogue with verified adapters, beginning with code/repository and document workflows, then image/audio/video.
+11D. Add the agent-to-tool capability matrix and reusable production pipelines.
+11E. Evaluate and integrate Teamily only if a supported interface and suitable account plan are confirmed.
+11F. Complete quota/cost controls and operator visibility across every provider and tool.
+11G. Run isolated/synthetic tests, then controlled production smoke tests with explicit approval. The full operational validation of all phases remains a final, separate sign-off.
 
 ## Acceptance criteria
 
