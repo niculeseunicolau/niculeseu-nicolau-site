@@ -281,10 +281,10 @@ function getModelRegistrySnapshot(env){
  return Object.entries(MODEL_REGISTRY).map(([provider,config])=>{
   const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
   const freeOnly=providerBillingIsFree(env,provider);
-  const entry={provider,configured,free_quota_status:freeOnly?"confirmed_free_billing_mode":"blocked_or_unverified",eligible_for_routing:eligibleProviders(env,"standard",MODEL_REGISTRY).includes(provider)||eligibleProviders(env,"advanced",MODEL_REGISTRY).includes(provider),enabled:freeOnly&&configured};
+  const entry={provider,configured,free_quota_status:freeOnly?"confirmed_free_billing_mode":"blocked_or_unverified",eligible_for_routing:eligibleProviders(env,"standard",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"fast",lane)).includes(provider)||eligibleProviders(env,"advanced",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"complex",lane)).includes(provider),enabled:freeOnly&&configured};
   entry.channels={
-   standard:{model:getProviderModel(env,provider,"fast","standard"),eligible:eligibleProviders(env,"standard",MODEL_REGISTRY).includes(provider)},
-   advanced:{model:getProviderModel(env,provider,"complex","advanced"),eligible:eligibleProviders(env,"advanced",MODEL_REGISTRY).includes(provider)}
+   standard:{model:getProviderModel(env,provider,"fast","standard"),eligible:eligibleProviders(env,"standard",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"fast",lane)).includes(provider)},
+   advanced:{model:getProviderModel(env,provider,"complex","advanced"),eligible:eligibleProviders(env,"advanced",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"complex",lane)).includes(provider)}
   };
   return entry;
  });
@@ -326,7 +326,8 @@ const TRAINING_ASSESSMENT_JSON_SCHEMA = {
  additionalProperties:false
 };
 function configuredModelProviders(env,channel="standard"){
- return eligibleProviders(env,normalizeExecutionChannel(channel)||"standard",MODEL_REGISTRY);
+ const lane=normalizeExecutionChannel(channel)||"standard";
+ return eligibleProviders(env,lane,MODEL_REGISTRY,(provider,selectedLane)=>getProviderModel(env,provider,selectedLane==="advanced"?"complex":"fast",selectedLane));
 }
 async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="groq"){
@@ -567,6 +568,7 @@ async function runModel(env,provider,model,prompt,options={}){
   try{
    const candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,policy.defaultModelClass,channel);
    if(!modelAllowedForChannel(channel,candidate,candidateModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+candidate+":"+channel);
+   if(!modelFreeQuotaIsConfirmed(env,candidate,channel,candidateModel))throw new Error("MODEL_FREE_QUOTA_NOT_CONFIRMED: "+candidate+":"+candidateModel);
    const result=await callModelProvider(env,candidate,candidateModel,prompt,channelOptions);
    return {...result,channel,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
   }catch(error){
@@ -1603,10 +1605,10 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/mothership"&&request.method==="GET"){
-  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY),agent_capabilities:AGENT_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env)});
+  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),agent_capabilities:AGENT_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env)});
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
