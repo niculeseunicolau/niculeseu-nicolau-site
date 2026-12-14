@@ -1,5 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
-import { AGENT_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
+import { AGENT_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -340,7 +340,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="gemini"){
   if(!env.GEMINI_API_KEY)throw new Error("GEMINI_NOT_CONFIGURED");
   const requestedModel=model||getProviderModel(env,"gemini",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
-  const modelCandidates=[...new Set([requestedModel,...MODEL_REGISTRY.gemini.fallbackModels])].filter(candidate=>modelAllowedForChannel(options.channel||"standard","gemini",candidate));
+  const modelCandidates=[...new Set([requestedModel,...MODEL_REGISTRY.gemini.fallbackModels])].filter(candidate=>modelAllowedForChannel(options.channel||"standard","gemini",candidate)&&modelFreeQuotaIsConfirmed(env,"gemini",options.channel||"standard",candidate));
   const modelErrors=[];
   for(let index=0;index<modelCandidates.length;index++){
    const m=modelCandidates[index];
