@@ -84,8 +84,8 @@ export function resolveExecutionChannel({ requestedChannel, agentCode, modelClas
     return explicit;
   }
   const profileClass = String(modelClass || "").trim().toLowerCase();
-  if (profileClass === "complex") return "advanced";
   if (HIGH_COMPLEXITY_PATTERN.test(String(title || "") + " " + String(description || ""))) return "advanced";
+  if (profileClass === "complex" && !String(title || "").trim() && !String(description || "").trim()) return "advanced";
   return "standard";
 }
 
@@ -169,9 +169,10 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
     if (key === "web.search" && !env.TAVILY_API_KEY) return false;
-    if (["document.create", "image.generate", "audio.transcribe", "media.prepare_video"].includes(key) && !env.MEDIA_BUCKET) return false;
+    if (["image.generate", "audio.transcribe"].includes(key) && !env.MEDIA_BUCKET) return false;
     if (["image.generate", "audio.transcribe"].includes(key)
-      && (!env.AI || !providerBillingIsFree(env, "workers_ai"))) return false;
+      && (!env.AI || !providerBillingIsFree(env, "workers_ai")
+        || !modelFreeQuotaIsConfirmed(env, "workers_ai", "advanced", channelModel("advanced", "workers_ai")))) return false;
     return true;
   });
 }
