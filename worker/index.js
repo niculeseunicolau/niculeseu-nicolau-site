@@ -502,11 +502,15 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
 async function runModel(env,provider,model,prompt,options={}){
  const requested=["gemini","groq","workers_ai"].includes(provider)?provider:"gemini";
  const allowFallback=options.allowFallback!==false;
+ const requestedConfig=MODEL_REGISTRY[requested];
+ const requestedConfigured=requested==="workers_ai"?Boolean(env[requestedConfig.binding]):Boolean(env[requestedConfig.credential]);
+ const requestedFreeQuotaConfirmed=env[requestedConfig.freeQuotaFlag]==="true";
  const available=configuredModelProviders(env);
- if(!allowFallback&&!available.includes(requested))throw new Error(requested.toUpperCase()+"_NOT_CONFIGURED");
+ if(!allowFallback&&!requestedConfigured)throw new Error(requested.toUpperCase()+"_NOT_CONFIGURED");
+ if(!allowFallback&&!requestedFreeQuotaConfirmed)throw new Error(requested.toUpperCase()+"_FREE_QUOTA_NOT_CONFIRMED");
  const fallbackOrder=requested==="groq"?["gemini","workers_ai"]:requested==="gemini"?["workers_ai","groq"]:["gemini","groq"];
  const order=allowFallback?[...(available.includes(requested)?[requested]:[]),...fallbackOrder.filter(candidate=>available.includes(candidate))]:[requested];
- if(!order.length)throw new Error("AI_NO_CONFIGURED_PROVIDER");
+ if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");
  const errors=[];
  for(const candidate of order){
   try{
