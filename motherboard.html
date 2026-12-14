@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#0f172a">
+<title>Pechoty Motherboard</title>
+<style>
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:#111827;background:#f4f7fb;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{cursor:pointer}
+a{color:#1d4ed8;text-decoration:none}.shell{max-width:1420px;margin:auto;padding:28px 30px 64px}
+.header{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:22px}
+.brand{font-weight:850;font-size:20px;letter-spacing:-.7px}.brand span{color:#2563eb}
+.actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.button{border:1px solid #dbe2ec;border-radius:9px;padding:10px 13px;background:#fff;color:#334155;font-weight:650}
+.button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.hero{background:#101827;color:#f8fafc;border-radius:18px;padding:26px 28px;margin-bottom:19px}
+.hero h1{margin:0 0 8px;font-size:clamp(24px,4vw,34px);letter-spacing:-1px}
+.hero p{margin:0;color:#b8c5d8;max-width:780px;line-height:1.55}
+.kicker{font-size:10px;text-transform:uppercase;letter-spacing:1.4px;color:#8db2ff;font-weight:800;margin-bottom:9px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.card{background:#fff;border:1px solid #e5eaf1;border-radius:14px;padding:18px;min-width:0}
+.stat-label{color:#64748b;font-size:12px}.stat-value{font-size:26px;font-weight:800;letter-spacing:-.6px;margin:7px 0}.muted{color:#64748b;font-size:12px;line-height:1.5}
+.section{margin:18px 0}.section-head{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:0 0 10px}
+.section-head h2{font-size:17px;margin:0;letter-spacing:-.3px}.section-head p{margin:4px 0 0;color:#64748b;font-size:12px}
+.lanes{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.lane{border-radius:14px;padding:20px;border:1px solid #dbeafe;background:#eff6ff}
+.lane.advanced{border-color:#e9d5ff;background:#faf5ff}
+.lane-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.lane h3{margin:0;font-size:17px}.lane p{color:#475569;font-size:12px;line-height:1.5;margin:7px 0 14px}
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:5px 9px;background:#e2e8f0;color:#475569;font-size:10px;font-weight:750;white-space:nowrap}
+.pill.good{background:#dcfce7;color:#166534}.pill.warn{background:#fef3c7;color:#92400e}.pill.blue{background:#dbeafe;color:#1d4ed8}.pill.purple{background:#f3e8ff;color:#7e22ce}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chip{background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:6px 8px;font-size:11px;color:#334155}
+.grid-two{display:grid;grid-template-columns:1.15fr .85fr;gap:14px}
+.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:580px}th,td{text-align:left;padding:10px 9px;border-bottom:1px solid #edf0f4;font-size:12px;vertical-align:top}th{color:#64748b;font-size:10px;text-transform:uppercase;letter-spacing:.7px}
+td strong{font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.status-line{display:flex;align-items:center;gap:8px;color:#475569;font-size:12px}
+.dot{height:8px;width:8px;border-radius:50%;background:#f59e0b}.dot.ok{background:#16a34a}.dot.off{background:#94a3b8}
+.notice{padding:12px 14px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;color:#9a3412;font-size:12px;line-height:1.5;margin:12px 0}
+.upload-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.upload-row input{max-width:360px}
+.empty{padding:18px;border:1px dashed #cbd5e1;border-radius:10px;color:#64748b;font-size:12px}
+.footer{margin-top:22px;color:#64748b;font-size:11px;line-height:1.5}
+@media(max-width:900px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-two{grid-template-columns:1fr}}
+@media(max-width:650px){.shell{padding:16px 14px 45px}.header{align-items:flex-start;flex-direction:column}.lanes{grid-template-columns:1fr}.stats{gap:8px}.card{padding:14px}.hero{padding:21px}.actions{width:100%}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="header">
+    <div class="brand">pechoty<span>.</span> <small style="font-size:11px;color:#64748b;font-weight:600;letter-spacing:0">MOTHERBOARD</small></div>
+    <div class="actions">
+      <a class="button" href="/admin.html">Voltar ao escritório</a>
+      <button class="button primary" id="refresh">Actualizar estado</button>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="kicker">Single control plane · Two logical lanes</div>
+    <h1>PECHOTY MOTHERBOARD</h1>
+    <p>Uma única base de coordenação para os 12 agentes. O canal STANDARD trata pesquisa e trabalho textual; o ADVANCED recebe raciocínio complexo, análise, programação e produção. As rotas, ferramentas e saídas passam pelas mesmas regras de dados, quota e autorização.</p>
+  </section>
+
+  <div id="pageNotice" class="notice">A autenticar e a carregar o estado real da motherboard…</div>
+
+  <section class="stats">
+    <article class="card"><div class="stat-label">Agentes registados</div><div class="stat-value" id="agentsCount">—</div><div class="muted">Registos actuais da D1</div></article>
+    <article class="card"><div class="stat-label">Modelos elegíveis</div><div class="stat-value" id="modelsCount">—</div><div class="muted">Após verificação de quota e plano</div></article>
+    <article class="card"><div class="stat-label">Ferramentas catalogadas</div><div class="stat-value" id="toolsCount">—</div><div class="muted">Permissões e estado persistidos</div></article>
+    <article class="card"><div class="stat-label">Fallback pago</div><div class="stat-value" id="paidFallback">—</div><div class="muted">Política do router</div></article>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><div><h2>01 · Canais de processamento</h2><p>Dois canais separados logicamente, dentro da mesma motherboard.</p></div></div>
+    <div class="lanes" id="lanes">
+      <article class="lane"><div class="empty">A carregar canal STANDARD…</div></article>
+      <article class="lane advanced"><div class="empty">A carregar canal ADVANCED…</div></article>
+    </div>
+  </section>
+
+  <section class="section grid-two">
+    <article class="card">
+      <div class="section-head"><div><h2>02 · Matriz dos agentes</h2><p>Os agentes existentes são distribuídos pelos canais, sem duplicação.</p></div></div>
+      <div class="table-wrap"><table><thead><tr><th>Agente</th><th>Canal</th><th>Estado</th></tr></thead><tbody id="agentRows"></tbody></table></div>
+    </article>
+    <article class="card">
+      <div class="section-head"><div><h2>03 · Controlos de quota</h2><p>Flags actuais do ambiente do Worker.</p></div></div>
+      <div id="controls" class="empty">A carregar controlos…</div>
+      <div class="notice" style="margin-top:12px">Uma chave configurada não prova quota gratuita. A motherboard mantém os fornecedores bloqueados até os controlos de conta e quota serem confirmados.</div>
+    </article>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><div><h2>04 · Registo de modelos e rotas</h2><p>Elegibilidade por canal e classificação de dados.</p></div></div>
+    <article class="card"><div class="table-wrap"><table><thead><tr><th>Canal</th><th>Fornecedor / modelo</th><th>Dados públicos</th><th>Dados internos</th><th>Prioridade</th></tr></thead><tbody id="routeRows"></tbody></table></div></article>
+  </section>
+
+  <section class="section">
+    <div class="section-head"><div><h2>05 · Barramento de ferramentas</h2><p>Adaptadores registados, risco e necessidade de aprovação.</p></div></div>
+    <article class="card"><div class="table-wrap"><table><thead><tr><th>Ferramenta</th><th>Categoria</th><th>Estado</th><th>Risco</th><th>Aprovação humana</th></tr></thead><tbody id="toolRows"></tbody></table></div></article>
+  </section>
+
+  <section class="section grid-two">
+    <article class="card">
+      <div class="section-head"><div><h2>06 · Utilização diária</h2><p>Reservas locais contabilizadas pela motherboard. Não representam o saldo oficial do fornecedor.</p></div></div>
+      <div class="table-wrap"><table><thead><tr><th>Fornecedor</th><th>Canal</th><th>Pedidos reservados</th><th>Concluídos</th><th>Caracteres de entrada / saída</th></tr></thead><tbody id="usageRows"></tbody></table></div>
+    </article>
+    <article class="card">
+      <div class="section-head"><div><h2>07 · Entrada de áudio</h2><p>Guardar um ficheiro privado para utilização posterior por SUPPORT, CREATOR ou PRODUCER.</p></div></div>
+      <form id="audioUploadForm">
+        <div class="upload-row"><input id="audioFile" type="file" accept="audio/*" required><button class="button primary" type="submit">Guardar áudio</button></div>
+        <p class="muted">Limite actual: 1 MB. O envio apenas guarda o artefacto; não inicia a transcrição nem consome quota de IA.</p>
+      </form>
+      <div id="audioResult" class="muted"></div>
+    </article>
+  </section>
+
+  <p class="footer">A motherboard é uma camada lógica e serverless sobre a infraestrutura Cloudflare existente, não um servidor físico. Esta consola reflecte o estado devolvido pela API e D1; uma rota bloqueada não é apresentada como serviço activo.</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+function pill(text,good=false){return '<span class="pill '+(good?'good':'warn')+'">'+esc(text)+'</span>'}
+function boolRow(label,value){return '<div class="status-line" style="margin:9px 0"><span class="dot '+(value?'ok':'off')+'"></span><span style="flex:1">'+esc(label)+'</span>'+pill(value?'Confirmado':'Não confirmado',value)+'</div>'}
+function channelName(key){return key==="advanced"?"ADVANCED":"STANDARD"}
+function render(data){
+ const routes=data.routes||[],agents=data.agents||[],tools=data.tools||[],usage=data.usage_today||[];
+ $("agentsCount").textContent=agents.length;
+ $("modelsCount").textContent=routes.filter(r=>r.eligible_for_public||r.eligible_for_internal).length;
+ $("toolsCount").textContent=tools.length;
+ $("paidFallback").textContent=data.controls?.paid_fallback===false?"Desactivado":"Não verificado";
+ $("lanes").innerHTML=["standard","advanced"].map(key=>{
+  const channel=(data.channels||[]).find(c=>c.channel_key===key)||{};
+  const laneAgents=agents.filter(a=>a.motherboard_lane===key);
+  const laneRoutes=routes.filter(r=>r.channel_key===key);
+  const models=laneRoutes.length?laneRoutes.map(r=>'<div class="chip">'+esc(r.provider)+' · '+esc(r.model_id)+'</div>').join(""):'<div class="muted">Sem rotas registadas.</div>';
+  return '<article class="lane '+(key==="advanced"?"advanced":"")+'"><div class="lane-top"><h3>'+esc(channelName(key))+'</h3>'+pill(channel.status==="active"?"Canal activo":"Canal indisponível",channel.status==="active")+'</div><p>'+esc(channel.description||"")+'</p><div class="muted" style="margin-bottom:8px">'+laneAgents.length+' agentes atribuídos</div><div class="chips">'+laneAgents.map(a=>'<span class="chip">'+esc(a.code)+'</span>').join("")+'</div><div class="muted" style="margin:14px 0 7px">Modelos candidatos (não significa que estejam autorizados):</div><div class="chips">'+models+'</div></article>';
+ }).join("");
+ $("agentRows").innerHTML=agents.map(a=>'<tr><td><strong>'+esc(a.code)+'</strong><div class="muted">'+esc(a.name)+'</div></td><td>'+pill(channelName(a.motherboard_lane),a.motherboard_lane==="advanced")+'</td><td>'+pill(a.status,a.status==="active")+'</td></tr>').join("");
+ const c=data.controls||{};
+ $("controls").innerHTML=[
+  boolRow("Plano Cloudflare Workers Free",c.workers_free_plan_confirmed),
+  boolRow("Quota gratuita Workers AI",c.workers_ai_free_quota_confirmed),
+  boolRow("Quota gratuita para imagens",c.image_generation_enabled),
+  boolRow("Quota gratuita para áudio",c.audio_transcription_enabled)
+ ].join("");
+ $("routeRows").innerHTML=routes.map(r=>'<tr><td>'+esc(channelName(r.channel_key))+'</td><td><strong>'+esc(r.provider)+'</strong><div class="muted">'+esc(r.model_id)+'</div></td><td>'+pill(r.eligible_for_public?"Elegível":"Bloqueado",r.eligible_for_public)+'</td><td>'+pill(r.eligible_for_internal?"Elegível":"Bloqueado",r.eligible_for_internal)+'</td><td>'+esc(r.priority)+'</td></tr>').join("");
+ $("toolRows").innerHTML=tools.map(t=>'<tr><td><strong>'+esc(t.tool_key)+'</strong><div class="muted">'+esc(t.description)+'</div></td><td>'+esc(t.category)+'</td><td>'+pill(t.enabled?"No catálogo":"Desactivada",t.enabled)+'</td><td>'+esc(t.risk_level)+'</td><td>'+esc(t.requires_human_approval?"Sim":"Não")+'</td></tr>').join("");
+ $("usageRows").innerHTML=usage.length?usage.map(u=>'<tr><td>'+esc(u.provider)+'</td><td>'+esc(channelName(u.channel_key))+'</td><td>'+esc(u.requests_reserved)+'</td><td>'+esc(u.requests_completed)+'</td><td>'+esc(u.input_characters)+' / '+esc(u.output_characters)+'</td></tr>').join(""):'<tr><td colspan="5" class="muted">Ainda não existem reservas registadas hoje.</td></tr>';
+ const now=new Date().toLocaleString("pt-PT");
+ $("pageNotice").className="status-line";
+ $("pageNotice").innerHTML='<span class="dot ok"></span><span>Estado carregado da API autenticada · '+esc(now)+'</span>';
+}
+async function load(){
+ $("pageNotice").className="notice";
+ $("pageNotice").textContent="A consultar a motherboard…";
+ try{
+  const response=await fetch("/api/admin/motherboard",{credentials:"same-origin",cache:"no-store"});
+  const data=await response.json().catch(()=>({}));
+  if(response.status===401||response.status===403)throw new Error("Sessão não autenticada ou sem permissão. Entre no escritório Pechoty e volte a abrir esta página.");
+  if(!response.ok)throw new Error(data.detail||data.error||"Motherboard indisponível. Confirme se a migração 0017 está instalada.");
+  render(data);
+ }catch(error){
+  $("pageNotice").className="notice";
+  $("pageNotice").innerHTML=esc(error.message)+' <a href="/admin.html">Abrir escritório</a>';
+ }
+}
+$("refresh").addEventListener("click",load);
+$("audioUploadForm").addEventListener("submit",async event=>{
+ event.preventDefault();
+ const file=$("audioFile").files?.[0];
+ if(!file)return;
+ if(file.size>1000000){$("audioResult").textContent="O ficheiro excede 1 MB.";return}
+ $("audioResult").textContent="A guardar ficheiro privado…";
+ try{
+  const response=await fetch("/api/admin/motherboard/artifacts/audio",{method:"POST",headers:{"Content-Type":file.type||"application/octet-stream"},body:file,credentials:"same-origin"});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(data.detail||data.error||"Falha ao guardar áudio");
+  $("audioResult").innerHTML="Áudio guardado. ID: <code>"+esc(data.id)+"</code> · <a href=""+esc(data.download_url)+"">Abrir ficheiro</a>";
+  $("audioFile").value="";
+ }catch(error){$("audioResult").textContent=error.message}
+});
+load();
+</script>
+</body>
+</html>
