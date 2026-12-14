@@ -26,6 +26,56 @@ Transformar a página existente **Salas virtuais** numa sala de trabalho operaci
 - Publicação, mensagens externas, pagamentos e contratos continuam sob aprovação humana.
 - Não alterar segredos, bindings, Worker de produção ou dados D1 de produção durante o desenvolvimento.
 
+
+## Extensão aprovada — Centro de Quotas e Consumo
+
+O Centro de Quotas integra a sala operacional da Fase 9 para permitir ao Fundador acompanhar a disponibilidade e o consumo dos serviços utilizados pelos agentes, sem activar consumo adicional nem contratar serviços.
+
+### Serviços abrangidos
+
+- Google Gemini
+- Groq
+- Cloudflare Workers AI
+- Tavily
+- Outros fornecedores apenas quando forem efectivamente integrados.
+
+### Informação apresentada
+
+- Limite e saldo restante, quando o fornecedor disponibilizar esses dados oficialmente.
+- Consumo diário e mensal.
+- Ciclo e data de renovação, apenas quando confirmados.
+- Alertas de aproximação ao limite e de quota esgotada.
+- Estado: activo, limitado, esgotado, expirado ou indisponível.
+- Histórico de consumo e de alterações de configuração.
+
+### Origem e confiança dos dados
+
+Cada valor deve ser identificado explicitamente como:
+
+1. **Automático/oficial:** obtido directamente de API ou painel oficial do fornecedor.
+2. **Estimado/local:** calculado a partir dos pedidos que o próprio sistema regista; nunca apresentado como saldo oficial do fornecedor.
+3. **Manual:** limite, ciclo ou data introduzidos pelo Fundador; mostrar quem actualizou e quando.
+
+Se um fornecedor não expuser quota por API, apresentar **INDISPONÍVEL — consulta manual necessária**. Não inventar saldos, limites, datas de renovação ou preços.
+
+### Renovação e controlo de custos
+
+- Mostrar a data/ciclo de renovação quando houver confirmação documental ou configuração manual validada.
+- Reiniciar contadores locais apenas segundo o ciclo configurado e identificado; preservar histórico.
+- Alertas não podem disparar compras, upgrades, subscrições ou pagamentos.
+- Nenhuma renovação paga, compra de créditos ou alteração de plano é automática.
+- Respeitar orçamento operacional de 0 USD: não efectuar chamadas de teste nem consumir créditos para recolher métricas sem autorização expressa e confirmação de quota gratuita disponível.
+- Não guardar nem apresentar chaves API ou outros segredos na interface.
+
+### Critérios de aceitação adicionais
+
+- Cada fornecedor mostra a origem do dado, última sincronização e nível de confiança.
+- Dados oficiais, estimativas locais e valores manuais são visualmente distintos.
+- Indisponibilidade de API não é confundida com quota zero ou quota esgotada.
+- Alertas são informativos e não executam acções externas.
+- Histórico não é apagado quando começa um novo ciclo.
+- Não são necessárias novas migrações D1 se as tabelas existentes suportarem o registo; qualquer alteração de esquema exige justificação, backup verificado e autorização separada.
+
 ## Critérios de aceitação
 
 - A sala apresenta agentes, tarefas, eventos, mensagens e aprovações provenientes das APIs existentes.
