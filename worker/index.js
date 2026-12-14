@@ -107,7 +107,6 @@ function permissionFor(method,path){
  if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/verify$/i.test(path))return "tasks.verify";
  if(m==="POST"&&path==="/api/admin/ai/chat")return "ai.use";
  if(m==="POST"&&path==="/api/admin/orchestrate")return "tasks.orchestrate";
- if(m==="POST"&&path==="/api/admin/orchestrate")return "tasks.orchestrate";
  if(m==="GET"&&path==="/api/admin/approvals")return "approvals.read";
  if(m==="POST"&&path==="/api/admin/approvals")return "approvals.request";
  if(m==="PATCH"&&/^\/api\/admin\/approvals\/[0-9a-f-]{36}$/i.test(path))return "approvals.decide";
@@ -1465,7 +1464,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const available=await env.DB.prepare("SELECT id,code,name,department,purpose FROM agents WHERE status='active' ORDER BY department,name").all();
    const roster=available.results||[];if(!roster.length)return json({error:"Não existem agentes activos"},409);
    const context=await loadApprovedContext(env,"*",objective);
-   const prompt="És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve JSON estrito conforme o esquema. Cada tarefa deve conter title, description, agent_code, priority, depends_on, acceptance_criteria e execution_channel. Usa execution_channel=standard para trabalho corrente e research; advanced para raciocínio, análise e produção complexa; auto quando a classificação depender do perfil do agente. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\\nOBJECTIVO: "+objective+"\\nCONTEXTO EMPRESARIAL APROVADO:\\n"+context.prompt+"\\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose,default_channel:AGENT_CAPABILITY_MATRIX[a.code]?.channel||"standard"})));
+   const prompt="És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve JSON estrito conforme o esquema. Cada tarefa deve conter title, description, agent_code, priority, depends_on, acceptance_criteria e execution_channel. Usa execution_channel=standard para trabalho corrente e research; advanced para raciocínio, análise e produção complexa; auto quando a classificação depender do perfil do agente. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose,default_channel:AGENT_CAPABILITY_MATRIX[a.code]?.channel||"standard"})));
    const result=await runModel(env,"workers_ai",motherRoute.model,prompt,{allowFallback:false,jsonMode:true,jsonSchema:ORCHESTRATION_PLAN_SCHEMA,taskClass:"complex"});
    const plan=JSON.parse(result.answer.trim());
    if(!Array.isArray(plan.tasks)||!plan.tasks.length||plan.tasks.length>8)throw new Error("Plano inválido ou fora do limite");
