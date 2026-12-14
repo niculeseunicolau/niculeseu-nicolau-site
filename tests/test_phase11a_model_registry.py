@@ -30,7 +30,7 @@ class Phase11AModelRegistryTests(unittest.TestCase):
     def test_fallback_is_limited_to_eligible_configured_providers(self):
         self.assertIn('const available=configuredModelProviders(env);', self.worker)
         self.assertIn('...fallbackOrder.filter(candidate=>available.includes(candidate))', self.worker)
-        self.assertIn('if(!order.length)throw new Error("AI_NO_CONFIGURED_PROVIDER");', self.worker)
+        self.assertIn('if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");', self.worker)
 
     def test_model_registry_is_exposed_without_secrets(self):
         self.assertIn('model_registry:getModelRegistrySnapshot(env)', self.worker)
