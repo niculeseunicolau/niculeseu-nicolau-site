@@ -253,7 +253,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
- gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze([])}),
  groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",fallbackModels:Object.freeze([])}),
  workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",accountPlanFlag:"WORKERS_FREE_PLAN_CONFIRMED",defaultModel:"@cf/zai-org/glm-4.7-flash",imageModel:"@cf/black-forest-labs/flux-1-schnell",audioModel:"@cf/openai/whisper",fallbackModels:Object.freeze([])})
 });
@@ -516,7 +516,7 @@ async function runModel(env,provider,model,prompt,options={}){
  const channel=options.channel||"standard";
  const dataClass=options.dataClass||"internal";
  const textPrompt=String(prompt||"");
- const route=options.route||await resolveMotherboardRoute(env,{channel,dataClass});
+ const route=options.route||await resolveMotherboardRoute(env,{channel,dataClass,preferredProvider:options.preferredProvider});
  if(route.status!=="ready")throw new Error("MOTHERBOARD_ROUTE_BLOCKED: "+route.reason+" ["+channel+"/"+dataClass+"]");
  if(textPrompt.length>route.max_prompt_chars)throw new Error("MOTHERBOARD_INPUT_LIMIT_EXCEEDED");
  const candidates=[route.primary,...(options.allowFallback===false?[]:route.fallbacks)];
@@ -1340,7 +1340,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const history=(rows.results||[]).reverse();
    const context=await loadApprovedContext(env,"*",message);
    const prompt=[SYSTEM_PROMPT,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+message].join("\n\n");
-   const result=await runModel(env,"gemini",env.GEMINI_MODEL||null,prompt);
+   const result=await runModel(env,"gemini",env.GEMINI_MODEL||null,prompt,{channel:"advanced",dataClass:"internal"});
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content,model) VALUES(?,?,'model',?,?)").bind(uuid(),conversationId,result.answer,result.model).run();
    return json({conversation_id:conversationId,answer:result.answer,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null});
   }catch(error){return json({error:"Não foi possível processar a conversa com os fornecedores disponíveis.",detail:String(error.message||error).slice(0,400)},503)}
@@ -1353,7 +1353,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const roster=available.results||[];if(!roster.length)return json({error:"Não existem agentes activos"},409);
    const context=await loadApprovedContext(env,"*",objective);
    const prompt="És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve APENAS JSON válido no formato {\"tasks\":[{\"title\":\"...\",\"description\":\"...\",\"agent_code\":\"...\",\"priority\":\"normal\",\"depends_on\":[0],\"acceptance_criteria\":[\"...\"]}]}. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. acceptance_criteria deve ter 1 a 5 condições verificáveis. Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
-   const result=await runModel(env,"gemini",env.GEMINI_MODEL||"gemini-3.8-flash",prompt);
+   const result=await runModel(env,"gemini",env.GEMINI_MODEL||"gemini-3.8-flash",prompt,{channel:"advanced",dataClass:"internal"});
    const raw=result.answer.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
    const jsonText=raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1);const plan=JSON.parse(jsonText);
    if(!Array.isArray(plan.tasks)||!plan.tasks.length||plan.tasks.length>8)throw new Error("Plano inválido ou fora do limite");
@@ -1458,7 +1458,10 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
-  try{const result=await runModel(env,provider,getProviderModel(env,provider),"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
+  try{
+   const route=await resolveMotherboardRoute(env,{channel:"standard",dataClass:"public",preferredProvider:provider});
+   if(route.status!=="ready")return json({ok:false,error:route.reason,provider},409);
+   const result=await runModel(env,provider,route.primary.model_id,"Responde apenas: ligação operacional confirmada.",{allowFallback:false,channel:"standard",dataClass:"public",route});
    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
    return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
   }catch(e){await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}});return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502)}
