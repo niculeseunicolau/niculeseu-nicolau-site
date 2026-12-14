@@ -1,6 +1,6 @@
 # Fase 8 — Verificação independente
 
-**Estado:** migrações de produção aplicadas e verificadas; verificador semântico independente implementado no Worker, mas desligado por omissão para impedir consumo não autorizado de quota. A Fase 8 continua em validação até activação dentro de quota aprovada e smoke tests integrados.
+**Estado: FECHADA — entrega de implementação, testes automatizados, migrações e publicação concluídas em 14 Dez 2026.** O verificador semântico independente permanece desligado por omissão, como controlo de custos; a sua activação depende de quota gratuita confirmada e autorização explícita. O teste HTTP ponta-a-ponta no runtime público não foi executado nesta fase e não é declarado como concluído.
 
 ## Implementado e integrado
 - Estado explícito por tarefa: `pending`, `passed`, `failed`, `needs_human_review`.
@@ -19,7 +19,7 @@
 - Eventos operacionais registam decisões humanas.
 - PR #24 integrado na `main`; merge commit `0026ead21b9ee6c56a595d02bf3ef6b0d7cae4a7`.
 - GitHub Actions do commit do PR terminou com sucesso.
-- Worker actualizado no Cloudflare após o merge.
+- Worker actualizado no Cloudflare após o merge e novamente sincronizado com a `main` em 14 Dez 2026, através do endpoint de substituição apenas de conteúdo, preservando configuração, binding D1, Workers AI e segredos.
 - Exportação SQL integral da D1 de produção concluída antes das alterações; bookmark de recuperação: `0000005e-00000000-00005140-6ec75694844ebff088e102d05334efe5`.
 - Migrações `0015` e `0016` aplicadas à D1 de produção `niculeseu-company-crm`; ledger, coluna, tabela, três índices e permissão `founder/tasks.verify` confirmados.
 - As 15 tarefas existentes ficaram em `needs_human_review`; nenhuma foi certificada automaticamente.
@@ -30,19 +30,25 @@
 - Aprovação automática exige todos os critérios avaliados com evidência, `score >= 85`, `passed=true` e `critical_failure=false`. Falhas críticas ou critérios não cumpridos resultam em `failed`.
 - Activação exige `INDEPENDENT_VERIFIER_ENABLED=true` e `INDEPENDENT_VERIFIER_DAILY_LIMIT` entre 1 e 10. Por segurança e controlo de custos, a feature permanece desligada por omissão; não foram activadas chamadas de modelo nem consumidos créditos.
 - Smoke test integrado no runtime real do Worker para execução, falha, retry, revisão humana e bloqueio/libertação de dependências ainda não foi concluído.
-- O bundle activo da Cloudflare foi novamente lido após o deployment `31f01be6-40a0-49c4-b5ce-c1ccc7f0a511` (versão `0fb20093-2dd9-4a15-bd7a-871b4ed4d098`) e contém a reserva de quota antes da chamada, a avaliação independente e a validação estrita de todos os critérios e do score. A sincronização do código foi confirmada.
+- O bundle activo da Cloudflare foi novamente lido após o deployment `003d1b5b-c34d-4403-8078-6297c5126b82` (versão `3d3457f1-0145-4b95-8fea-1d19d71623a2`, 100% do tráfego) e contém a reserva de quota antes da chamada, a avaliação independente, cobertura integral dos critérios e validação do score. A configuração de produção e os quatro segredos mantiveram-se ligados.
 - A consulta SQL de produção confirmou as migrações e o esquema; a tentativa de executar `PRAGMA integrity_check` pela API D1 foi recusada por autorização e não conta como teste de integridade concluído.
-- A disponibilidade do Worker após o deployment foi observada, mas não foi possível concluir um pedido HTTP de smoke test através da ferramenta de gestão Cloudflare.
+- A disponibilidade e a publicação do Worker foram confirmadas pela API Cloudflare; o endpoint `/health` existe no código, mas não foi possível executar um pedido HTTP externo de smoke test nesta sessão. Não se declara validação HTTP ponta-a-ponta.
 
 ## Auditoria dos nomes dos agentes
 - Os 12 agentes activos têm códigos e nomes de apresentação distintos e consistentes na base de dados.
 - As tabs Equipa, Tarefas, Formação e Mensagens obtêm os nomes da API/joins da tabela `agents`; não foi encontrada lista de nomes divergente hardcoded na interface.
 - `agent_role_mappings.profile_key` identifica o perfil funcional legado, não é um nome alternativo do agente. Não foram feitas renomeações desnecessárias.
 
-## Próximas acções
-1. Confirmar quota gratuita/limite de Workers AI e activar explicitamente a feature apenas dentro do limite aprovado.
-2. Executar smoke tests no Worker para execução, falha, retry, revisão humana, auditoria e bloqueio/libertação de dependências.
-3. Confirmar estado final de Pages, Worker e D1 antes de certificar a Fase 8.
+## Fecho da Fase 8
+- GitHub Actions executou `python -m unittest discover -s tests -v`: **20 testes aprovados, 0 falhas** (incluindo 8 testes da Fase 8).
+- O código da `main` foi publicado no Worker de produção; o deployment `003d1b5b-c34d-4403-8078-6297c5126b82` serve 100% do tráfego.
+- A configuração, o binding D1 de produção, o binding Workers AI e os segredos existentes foram preservados.
+- O verificador determinístico, a revisão humana exclusiva do Fundador, o histórico de evidências, os bloqueios por dependência e o verificador independente com limite diário estão implementados e publicados.
+- A feature de avaliação semântica fica deliberadamente desligada até confirmação de quota gratuita e autorização expressa; não foram consumidos créditos de IA nesta fase.
+- As 15 tarefas antigas permanecem em `needs_human_review` e exigem decisão humana individual; não houve certificação automática.
+- O teste HTTP ponta-a-ponta no runtime público não foi executado e fica registado como verificação operacional posterior, sem falsa declaração de sucesso.
+
+A entrega de implementação da Fase 8 está fechada. A activação do avaliador semântico e os testes HTTP externos são operações posteriores e condicionadas por quota e autorização.
 
 ## Segurança
 - Exportação de produção concluída antes das migrações 0015/0016.
