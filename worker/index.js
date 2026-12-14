@@ -107,6 +107,7 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
  if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/run$/i.test(path))return "tasks.execute";
  if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/verify$/i.test(path))return "tasks.verify";
+ if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/archive$/i.test(path))return "tasks.archive";
  if(m==="POST"&&path==="/api/admin/ai/chat")return "ai.use";
  if(m==="POST"&&path==="/api/admin/orchestrate")return "tasks.orchestrate";
  if(m==="GET"&&path==="/api/admin/approvals")return "approvals.read";
@@ -705,7 +706,7 @@ async function executeTask(env,taskId,triggerType="manual"){
  }catch(error){
   const message=String(error.message||error).slice(0,1000);
   if(claimed){
-   const permanent=/TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
+   const permanent=/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
    await env.DB.prepare("UPDATE tasks SET status='failed',attempt_count=CASE WHEN ?=1 THEN max_attempts ELSE attempt_count END,last_error=?,available_at=CASE WHEN ?=1 THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,(1 << attempt_count))||' minutes') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(permanent?1:0,message,permanent?1:0,taskId).run().catch(()=>{});
   }
   if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(message,runId).run().catch(()=>{});
@@ -1294,7 +1295,12 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }catch{return json({error:"Document storage migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
+  try{
+   const includeArchived=session.role==="founder"&&url.searchParams.get("include_archived")==="true";
+   const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,t.archived_at,t.archived_by,t.archive_reason,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) AS failed_dependencies,CASE WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) THEN 'blocked' WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) THEN 'waiting' ELSE 'ready' END AS dependency_state,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE (?=1 OR t.archived_at IS NULL) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").bind(includeArchived?1:0).all();
+   const summary=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM tasks WHERE status='completed' AND verification_status='needs_human_review' AND archived_at IS NULL) AS review_queue_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))) AS blocked_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))) AS waiting_count,(SELECT COUNT(*) FROM tasks WHERE archived_at IS NOT NULL) AS archived_count").first();
+   return json({tasks:r.results||[],summary:summary||{}});
+  }catch{return json({error:"Workspace migration 0017 not applied"},503)}
  }
  const taskVerifyMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/verify$/i);
  if(taskVerifyMatch&&request.method==="POST"){
@@ -1323,6 +1329,23 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    await logEvent(env,{department:"Direcção",type:"task.human_verification_"+status,actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:taskId,message:"Revisão humana "+(decision==="approved"?"aprovou":"rejeitou")+" a entrega: "+task.title,payload:{decision,note,run_id:evidence.run_id}});
    return json({ok:true,task_id:taskId,verification_status:status,review});
   }catch(error){return json({error:"Unable to record human verification.",detail:String(error.message||error).slice(0,300)},503)}
+ }
+ const taskArchiveMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/archive$/i);
+ if(taskArchiveMatch&&request.method==="POST"){
+  if(session.role!=="founder")return json({error:"Only Founder may archive tasks."},403);
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const reason=String(body.reason||"").trim().slice(0,2000);
+  if(reason.length<10)return json({error:"A reason of at least 10 characters is required."},422);
+  try{
+   const task=await env.DB.prepare("SELECT id,title,status,verification_status,archived_at FROM tasks WHERE id=?").bind(taskArchiveMatch[1]).first();
+   if(!task)return json({error:"Task not found."},404);
+   if(task.archived_at)return json({error:"Task already archived."},409);
+   if(task.status!=="completed"||task.verification_status!=="needs_human_review")return json({error:"Only completed tasks awaiting human review can be archived."},409);
+   const changed=await env.DB.prepare("UPDATE tasks SET archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),archived_by=?,archive_reason=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND archived_at IS NULL AND status='completed' AND verification_status='needs_human_review'").bind(session.actor_id,reason,task.id).run();
+   if(Number(changed.meta.changes)!==1)return json({error:"Task changed during archival; reload and retry."},409);
+   await logEvent(env,{type:"task.archived",actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:task.id,message:"Tarefa arquivada após triagem humana: "+task.title,payload:{reason}});
+   return json({ok:true,task_id:task.id,archived:true,verification_status:"needs_human_review"});
+  }catch(error){return json({error:"Unable to archive task.",detail:String(error.message||error).slice(0,250)},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
