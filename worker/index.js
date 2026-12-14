@@ -124,6 +124,9 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
  if(m==="POST"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
+ if(m==="GET"&&path==="/api/admin/motherboard")return "integrations.read";
+ if(m==="POST"&&path==="/api/admin/artifacts/audio")return "tasks.create";
+ if(m==="GET"&&/^\/api\/admin\/artifacts\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/leads")return "leads.read";
  if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
@@ -686,7 +689,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
 async function executeTask(env,taskId,triggerType="manual"){
  let runId=null,claimed=false;
  try{
-  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
+  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,t.execution_channel,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
   if(!task)return json({error:"Task not found"},404);
   if(!task.agent_id||!task.code)return json({error:"Atribua um agente activo antes de executar"},422);
   if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
@@ -696,24 +699,27 @@ async function executeTask(env,taskId,triggerType="manual"){
   const predecessors=await env.DB.prepare("SELECT p.id,p.title,p.result FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND p.status='completed' AND p.verification_status='passed' ORDER BY p.created_at LIMIT 5").bind(taskId).all();
   const dependencyContext=(predecessors.results||[]).map((item,index)=>"\n\nENTREGA DA ETAPA ANTERIOR "+(index+1)+" — "+item.title+"\n"+String(item.result||"").slice(0,10000)).join("").slice(0,40000);
   const agent={...task},runtime=getAgentRuntimeConfig(env,agent);
+  if(!runtime.ready)return json({error:"MOTHERBOARD_CHANNEL_NOT_READY",channel:runtime.channel,model:runtime.model,blockers:runtime.blockers},503);
+  const taskInput=task.title+"\n"+task.description+dependencyContext;
+  const inputHash=await tokenHash(taskInput);
   const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
   if(Number(claim.meta.changes)!==1)return json({error:"Task already claimed, delayed or retry limit reached"},409);
   claimed=true;
   const attempt=Number(task.attempt_count||0)+1;
   runId=uuid();
-  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
+  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text,attempt_number,correlation_id,trigger_type,execution_channel,route_policy_version,input_hash) VALUES(?,?,?,?,?,'running',?,?,?,?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model,taskInput,attempt,task.correlation_id||null,triggerType,runtime.channel,"1.0.0",inputHash).run();
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
   if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY para SCOUT/RESEARCH. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
-  const availableTools=await loadAgentTools(env,agent.agent_id);
+  const availableTools=await loadAgentTools(env,agent);
   if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
   const toolPrompt=availableTools.map(tool=>({tool:tool.tool_key,description:tool.description,input_schema:(()=>{try{return JSON.parse(tool.input_schema_json||"{}")}catch{return {}}})()}));
   let criteria=[];try{criteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{criteria=null}
   const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description+dependencyContext,context.prompt,"execução operacional")
    +"\n\nCRITÉRIOS DE ACEITAÇÃO:\n"+(Array.isArray(criteria)&&criteria.length?criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n"):"Entregável completo, factual e verificável.")
-   +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
+   +"\n\nCANAL DE EXECUÇÃO: "+runtime.channel.toUpperCase()+" | MODELO FIXO: "+runtime.model+" | POLÍTICA: 1.0.0. Não alteres o canal nem escolhas outro modelo.\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
-  const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA});
+  const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:false,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,taskClass:runtime.taskClass});
   const plan=parseAgentActionPlan(result.answer,availableTools);
   if(getAgentOperatingProfile(agent.code).web_research&&!plan.tool_calls.some(call=>call.tool==="web.search"))throw new Error("WEB_RESEARCH_ACTION_REQUIRED: o agente não executou a pesquisa web obrigatória.");
   const toolResults=[];
@@ -729,12 +735,13 @@ async function executeTask(env,taskId,triggerType="manual"){
    else if(independent.status==="passed"&&deterministicVerification.status!=="failed")verification={...independent,deterministic:deterministicVerification};
    else verification={status:"needs_human_review",reason:independent.reason||"INDEPENDENT_REVIEW_REQUIRED",deterministic:deterministicVerification,independent};
   }
-  await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,outputText,runId).run();
+  const outputHash=await tokenHash(outputText);
+  await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,execution_channel=?,route_policy_version=?,input_hash=?,output_hash=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,runtime.channel,"1.0.0",inputHash,outputHash,outputText,runId).run();
   await env.DB.prepare("UPDATE tasks SET status=?,verification_status=?,result=?,result_json=?,completed_at=CASE WHEN ?='failed' THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,last_error=CASE WHEN ?='failed' THEN 'Deterministic verification failed; revise deliverable and retry.' ELSE NULL END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(verification.status==="failed"?"failed":"completed",verification.status,outputText,resultJson,verification.status,verification.status,taskId).run();
   await logEvent(env,{department:agent.department,type:"task.verification_"+verification.status,actor_type:"system",actor_id:"deterministic-verifier",entity_type:"task",entity_id:taskId,message:"Verificação "+verification.status+" para: "+task.title,payload:{run_id:runId,verifier_version:"1.0.0",checks:verification.checks,reason:verification.reason}});
   await logEvent(env,{department:agent.department,type:"task.execution_completed",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" entregou: "+task.title,payload:{run_id:runId,provider:result.provider,model:result.model,tool_count:toolResults.length,tools:toolResults.map(item=>item.tool),attempt,verification_status:verification.status}});
   await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,?,?,?)").bind(uuid(),agent.department,agent.agent_id,taskId,"Entrega submetida para verificação: "+task.title+"\n"+outputText.slice(0,12000)).run();
-  return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null,tool_executions:toolResults,result:outputText,verification,attempt,correlation_id:task.correlation_id||null});
+  return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,channel:runtime.channel,provider:result.provider,model:result.model,route_policy_version:"1.0.0",input_hash:inputHash,output_hash:outputHash,fallback_from:result.fallback_from||null,tool_executions:toolResults,result:outputText,verification,attempt,correlation_id:task.correlation_id||null});
  }catch(error){
   const message=String(error.message||error).slice(0,1000);
   if(claimed){
@@ -1311,7 +1318,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();const agents=(r.results||[]).map(agent=>({...agent,operating_profile:getAgentOperatingProfile(agent.code)}));return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.execution_channel,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT execution_channel FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_execution_channel,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  const taskVerifyMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/verify$/i);
  if(taskVerifyMatch&&request.method==="POST"){
