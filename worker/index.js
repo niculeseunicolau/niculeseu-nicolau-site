@@ -508,6 +508,35 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    ]);
    return {tool:toolKey,status:"completed",result,reused:false};
   }
+  if(toolKey==="document.create"){
+   const title=String(args.title||"").trim().slice(0,180);
+   const content=String(args.content||"").trim();
+   const format=String(args.format||"markdown").toLowerCase();
+   if(title.length<3||content.length<80||content.length>50000||format!=="markdown")throw new Error("DOCUMENT_CREATE_ARGUMENTS_INVALID");
+   if(/<script\\b|<iframe\\b|javascript:/i.test(content))throw new Error("DOCUMENT_CONTENT_ACTIVE_MARKUP_REJECTED");
+   result={document_id:uuid(),title,format,content,content_length:content.length,storage:"d1_task_tool_execution",download_state:"content_persisted_in_task_execution"};
+   return await finish(result);
+  }
+  if(toolKey==="media.prepare_video"){
+   const title=String(args.title||"").trim().slice(0,180);
+   const objective=String(args.objective||"").trim().slice(0,1000);
+   const duration=Number(args.duration_seconds);
+   const scenes=Array.isArray(args.scenes)?args.scenes:[];
+   if(title.length<3||objective.length<10||!Number.isInteger(duration)||duration<15||duration>1800||scenes.length<1||scenes.length>50)throw new Error("VIDEO_PREPARATION_ARGUMENTS_INVALID");
+   const normalizedScenes=scenes.map((scene,index)=>{
+    const seconds=Number(scene.duration_seconds);
+    const visual=String(scene.visual||"").trim().slice(0,1200);
+    const narration=String(scene.narration||"").trim().slice(0,1800);
+    const onScreenText=String(scene.on_screen_text||"").trim().slice(0,500);
+    const audio=String(scene.audio||"").trim().slice(0,500);
+    if(!Number.isInteger(seconds)||seconds<1||seconds>600||visual.length<8)throw new Error("VIDEO_SCENE_INVALID:"+index);
+    return {scene_number:index+1,duration_seconds:seconds,visual,narration,on_screen_text:onScreenText,audio};
+   });
+   const plannedDuration=normalizedScenes.reduce((sum,scene)=>sum+scene.duration_seconds,0);
+   if(plannedDuration>duration)throw new Error("VIDEO_SCENES_EXCEED_TOTAL_DURATION");
+   result={production_pack_id:uuid(),title,objective,target_duration_seconds:duration,planned_scene_duration_seconds:plannedDuration,scenes:normalizedScenes,remaining_seconds:duration-plannedDuration,production_state:"prepared_not_rendered",rendering_provider:null,external_publication:"not_authorized"};
+   return await finish(result);
+  }
   throw new Error("AGENT_TOOL_IMPLEMENTATION_MISSING: "+toolKey);
  }catch(error){
   await env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text=?,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
