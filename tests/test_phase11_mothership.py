@@ -46,6 +46,9 @@ assert(validateChannelInput("standard", "texto").input_characters === 5, "input 
 
 const noBilling = {AI:{}, WORKERS_AI_FREE_QUOTA_CONFIRMED:"true", WORKERS_AI_BILLING_MODE:"free", WORKERS_AI_PLAN_FREE_CONFIRMED:"false"};
 assert(!providerBillingIsFree(noBilling, "workers_ai"), "Workers AI requires explicit Free plan confirmation");
+const geminiFreeWithoutDataPolicy = {GEMINI_FREE_QUOTA_CONFIRMED:"true", GEMINI_BILLING_MODE:"free"};
+assert(!providerBillingIsFree(geminiFreeWithoutDataPolicy, "gemini"), "Gemini Free Tier must require explicit data policy acceptance");
+assert(providerBillingIsFree({...geminiFreeWithoutDataPolicy, GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true"}, "gemini"), "Gemini may route only after data policy acceptance");
 const freeWorkers = {...noBilling, WORKERS_AI_PLAN_FREE_CONFIRMED:"true"};
 assert(providerBillingIsFree(freeWorkers, "workers_ai"), "Workers AI can pass only after all free controls are confirmed");
 assert(!modelFreeQuotaIsConfirmed(freeWorkers, "workers_ai", "advanced", "@cf/zai-org/glm-4.7-flash"), "model quota must remain blocked until exact channel quota confirmation");
