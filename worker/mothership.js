@@ -1,0 +1,214 @@
+/**
+ * Pechoty Mothership Core
+ * Central policy plane for the two execution channels.
+ * No provider call, external side effect, or quota consumption happens here.
+ */
+export const CHANNEL_POLICIES = Object.freeze({
+  standard: Object.freeze({
+    id: "standard",
+    label: "STANDARD",
+    purpose: "Pesquisa, texto, síntese, classificação, CRM e tarefas correntes.",
+    maxInputCharacters: 30000,
+    maxOutputTokens: 3072,
+    defaultModelClass: "fast",
+    models: Object.freeze({
+      gemini: "gemini-3.5-flash-lite",
+      groq: "openai/gpt-oss-20b",
+      workers_ai: "@cf/zai-org/glm-4.7-flash"
+    })
+  }),
+  advanced: Object.freeze({
+    id: "advanced",
+    label: "ADVANCED",
+    purpose: "Raciocínio, planeamento, análise complexa, código e produção multimédia.",
+    maxInputCharacters: 80000,
+    maxOutputTokens: 6144,
+    defaultModelClass: "complex",
+    models: Object.freeze({
+      gemini: "gemini-4-hydrogen",
+      groq: "openai/gpt-oss-20b",
+      workers_ai: "@cf/zai-org/glm-4.7-flash"
+    })
+  })
+});
+
+export const AGENT_CAPABILITY_MATRIX = Object.freeze({
+  MOTHER: ["standard", "advanced"],
+  SCOUT: ["standard", "advanced"],
+  RESEARCH: ["standard", "advanced"],
+  ANALYST: ["standard", "advanced"],
+  CREATOR: ["standard", "advanced"],
+  MARKETING: ["standard", "advanced"],
+  SALES: ["standard", "advanced"],
+  PRODUCER: ["standard", "advanced"],
+  SUPPORT: ["standard", "advanced"],
+  COMMUNITY: ["standard", "advanced"],
+  OPERATIONS: ["standard", "advanced"],
+  ADMIN: ["standard", "advanced"]
+});
+
+const TOOL_AGENT_ALLOWLIST = Object.freeze({
+  "knowledge.search": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "SUPPORT", "COMMUNITY", "OPERATIONS", "ADMIN"],
+  "web.search": ["SCOUT", "RESEARCH"],
+  "crm.lead.create": ["SALES", "SUPPORT"],
+  "document.create": ["MOTHER", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN"],
+  "image.generate": ["CREATOR", "MARKETING", "PRODUCER"],
+  "audio.transcribe": ["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"],
+  "media.prepare_video": ["CREATOR", "PRODUCER"]
+});
+
+const TOOL_CHANNEL_ALLOWLIST = Object.freeze({
+  "knowledge.search": ["standard", "advanced"],
+  "web.search": ["standard", "advanced"],
+  "crm.lead.create": ["standard", "advanced"],
+  "document.create": ["standard", "advanced"],
+  "image.generate": ["advanced"],
+  "audio.transcribe": ["advanced"],
+  "media.prepare_video": ["advanced"]
+});
+
+const HIGH_COMPLEXITY_PATTERN = /\b(arquitectura|arquitectar|implementar|integra[cç][aã]o|pipeline|sistema|backend|frontend|c[oó]digo|programa[cç][aã]o|depura[cç][aã]o|auditoria t[eé]cnica|an[aá]lise avan[cç]ada|modelo financeiro|produ[cç][aã]o audiovisual|gerar imagem|transcrever [aá]udio|storyboard|v[ií]deo|multi.?etapa|orquestra[cç][aã]o)\b/i;
+
+export function normalizeExecutionChannel(value) {
+  const channel = String(value || "").trim().toLowerCase();
+  return channel === "standard" || channel === "advanced" ? channel : null;
+}
+
+export function resolveExecutionChannel({ requestedChannel, agentCode, modelClass, title, description } = {}) {
+  const explicit = normalizeExecutionChannel(requestedChannel);
+  const code = String(agentCode || "").trim().toUpperCase();
+  if (explicit) {
+    if (!AGENT_CAPABILITY_MATRIX[code]?.includes(explicit)) {
+      throw new Error("AGENT_CHANNEL_NOT_AUTHORIZED: " + code + ":" + explicit);
+    }
+    return explicit;
+  }
+  const profileClass = String(modelClass || "").trim().toLowerCase();
+  if (profileClass === "complex") return "advanced";
+  if (HIGH_COMPLEXITY_PATTERN.test(String(title || "") + " " + String(description || ""))) return "advanced";
+  return "standard";
+}
+
+export function channelPolicy(channel) {
+  const normalized = normalizeExecutionChannel(channel);
+  if (!normalized) throw new Error("EXECUTION_CHANNEL_INVALID");
+  return CHANNEL_POLICIES[normalized];
+}
+
+export function channelModel(channel, provider) {
+  const policy = channelPolicy(channel);
+  const model = policy.models[String(provider || "").toLowerCase()];
+  return model || null;
+}
+
+export function providerBillingIsFree(env, provider) {
+  const key = String(provider || "").toLowerCase();
+  const flagByProvider = {
+    gemini: ["GEMINI_FREE_QUOTA_CONFIRMED", "GEMINI_BILLING_MODE"],
+    groq: ["GROQ_FREE_QUOTA_CONFIRMED", "GROQ_BILLING_MODE"],
+    workers_ai: ["WORKERS_AI_FREE_QUOTA_CONFIRMED", "WORKERS_AI_BILLING_MODE"]
+  };
+  const flags = flagByProvider[key];
+  if (!flags || env[flags[0]] !== "true" || env[flags[1]] !== "free") return false;
+  if (key === "workers_ai" && env.WORKERS_AI_PLAN_FREE_CONFIRMED !== "true") return false;
+  return true;
+}
+
+export function modelAllowedForChannel(channel, provider, model) {
+  const expected = channelModel(channel, provider);
+  const value = String(model || "").trim();
+  if (!expected || !value) return false;
+  if (provider === "gemini") {
+    return value === expected || value === "gemini-3.8-flash" || value === "gemini-3.5-flash-lite";
+  }
+  if (provider === "groq") return value === expected;
+  if (provider === "workers_ai") {
+    return value === expected || value === "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  }
+  return false;
+}
+
+export function providerCredentialIsPresent(env, provider) {
+  if (provider === "workers_ai") return Boolean(env.AI);
+  if (provider === "gemini") return Boolean(env.GEMINI_API_KEY);
+  if (provider === "groq") return Boolean(env.GROQ_API_KEY);
+  return false;
+}
+
+export function eligibleProviders(env, channel, registry) {
+  return Object.keys(registry).filter(provider => {
+    const config = registry[provider];
+    const model = channelModel(channel, provider);
+    return providerCredentialIsPresent(env, provider)
+      && providerBillingIsFree(env, provider)
+      && modelAllowedForChannel(channel, provider, model)
+      && Boolean(config);
+  });
+}
+
+export function filterChannelTools(tools, agentCode, channel, env) {
+  const code = String(agentCode || "").trim().toUpperCase();
+  const normalized = normalizeExecutionChannel(channel);
+  if (!normalized || !AGENT_CAPABILITY_MATRIX[code]?.includes(normalized)) return [];
+  return (tools || []).filter(tool => {
+    const key = String(tool.tool_key || "");
+    if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
+    if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
+    if (key === "web.search" && !env.TAVILY_API_KEY) return false;
+    if (["document.create", "image.generate", "audio.transcribe", "media.prepare_video"].includes(key) && !env.MEDIA_BUCKET) return false;
+    if (["image.generate", "audio.transcribe"].includes(key)
+      && (!env.AI || !providerBillingIsFree(env, "workers_ai"))) return false;
+    return true;
+  });
+}
+
+export function buildChannelContract(channel, agentCode) {
+  const policy = channelPolicy(channel);
+  const code = String(agentCode || "").trim().toUpperCase();
+  if (!AGENT_CAPABILITY_MATRIX[code]?.includes(policy.id)) {
+    throw new Error("AGENT_CHANNEL_NOT_AUTHORIZED: " + code + ":" + policy.id);
+  }
+  return [
+    "NAVE-MÃE PECHOTY — CANAL " + policy.label,
+    "FINALIDADE: " + policy.purpose,
+    "AGENTE: " + code,
+    "LIMITE DE ENTRADA: " + policy.maxInputCharacters + " caracteres.",
+    "LIMITE DE SAÍDA: " + policy.maxOutputTokens + " tokens.",
+    "ISOLAMENTO: utiliza apenas modelos e ferramentas permitidos neste canal.",
+    "SAÍDA: entrega concreta, ferramentas executadas com evidência, estado real e limitações.",
+    "PROIBIÇÃO: não declarar execução, ficheiros, pesquisas, imagens, áudio ou publicação que não tenham sido efectivamente produzidos."
+  ].join("\n");
+}
+
+export function validateChannelInput(channel, prompt) {
+  const policy = channelPolicy(channel);
+  const size = Array.from(String(prompt || "")).length;
+  if (size > policy.maxInputCharacters) {
+    throw new Error("CHANNEL_INPUT_LIMIT_EXCEEDED:" + policy.id + ":" + size + ":" + policy.maxInputCharacters);
+  }
+  return { channel: policy.id, input_characters: size, max_input_characters: policy.maxInputCharacters };
+}
+
+export function describeMothershipStatus(env, registry) {
+  return {
+    name: "PECHOTY MOTHERSHIP CORE",
+    mode: "serverless_control_plane",
+    storage: "shared_d1",
+    channels: Object.values(CHANNEL_POLICIES).map(policy => ({
+      id: policy.id,
+      label: policy.label,
+      purpose: policy.purpose,
+      max_input_characters: policy.maxInputCharacters,
+      max_output_tokens: policy.maxOutputTokens,
+      models: Object.keys(registry).map(provider => ({
+        provider,
+        model: channelModel(policy.id, provider),
+        credential_configured: providerCredentialIsPresent(env, provider),
+        free_only_confirmed: providerBillingIsFree(env, provider),
+        eligible: eligibleProviders(env, policy.id, registry).includes(provider)
+      }))
+    })),
+    media_storage: env.MEDIA_BUCKET ? "configured" : "not_configured",
+    paid_fallback: false
+  };
+}
