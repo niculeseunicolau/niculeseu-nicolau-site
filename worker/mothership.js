@@ -114,6 +114,19 @@ export function providerBillingIsFree(env, provider) {
   return true;
 }
 
+export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
+  const key = String(provider || "").toLowerCase();
+  const lane = normalizeExecutionChannel(channel);
+  if (!lane || !modelAllowedForChannel(lane, key, model)) return false;
+  const modelFlags = {
+    gemini: lane === "standard" ? "GEMINI_STANDARD_MODEL_FREE_CONFIRMED" : "GEMINI_ADVANCED_MODEL_FREE_CONFIRMED",
+    groq: lane === "standard" ? "GROQ_STANDARD_MODEL_FREE_CONFIRMED" : "GROQ_ADVANCED_MODEL_FREE_CONFIRMED",
+    workers_ai: lane === "standard" ? "WORKERS_AI_STANDARD_MODEL_FREE_CONFIRMED" : "WORKERS_AI_ADVANCED_MODEL_FREE_CONFIRMED"
+  };
+  const flag = modelFlags[key];
+  return Boolean(flag && env[flag] === "true");
+}
+
 export function modelAllowedForChannel(channel, provider, model) {
   const expected = channelModel(channel, provider);
   const value = String(model || "").trim();
@@ -142,6 +155,7 @@ export function eligibleProviders(env, channel, registry) {
     return providerCredentialIsPresent(env, provider)
       && providerBillingIsFree(env, provider)
       && modelAllowedForChannel(channel, provider, model)
+      && modelFreeQuotaIsConfirmed(env, provider, channel, model)
       && Boolean(config);
   });
 }
