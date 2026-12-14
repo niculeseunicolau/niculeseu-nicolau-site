@@ -36,6 +36,9 @@ class Phase1ExecutiveUiTests(unittest.TestCase):
         self.assertNotIn("ADMIN_TOKEN", html)
         self.assertNotIn("GEMINI_API_KEY", html)
         self.assertNotIn("TAVILY_API_KEY", html)
+        self.assertNotIn("DEBUG", html.upper())
+        self.assertNotIn("MIGRATION", html.upper())
+        self.assertNotIn("PHASE 6", html.upper())
         self.assertIn('name="robots"', html) if 'name="robots"' in html else None
         self.assertIn('id="contact-form"', html)
 
@@ -48,6 +51,15 @@ class Phase1ExecutiveUiTests(unittest.TestCase):
         self.assertIn("Executive workspace design system", html)
         self.assertIn('data-page="security"', html)
         self.assertIn('id="loginForm"', html)
+
+    def test_public_site_javascript_parses(self):
+        result = subprocess.run(
+            ["node", "--check", str(ROOT / "app.js")],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_admin_inline_javascript_parses(self):
         parser = InlineScripts()
