@@ -6,7 +6,7 @@ Budget constraint: USD 0. Paid usage, trials that auto-convert, credits, subscri
 
 ## Objective
 
-Make the existing 24-agent Pechoty runtime capable of selecting an appropriate configured model and authorized tool for each task, producing text, research, code, websites, images, audio and video where a real provider integration exists. Do not label a capability operational until its API call and deliverable have been verified.
+Make the existing 12-agent Pechoty runtime capable of selecting an appropriate configured model and authorized tool for each task, producing text, research, code, websites, images, audio and video where a real provider integration exists. Do not label a capability operational until its API call and deliverable have been verified.
 
 This phase belongs to the Pechoty Entertainment repository and Cloudflare Worker. It is not the separate KONEKTA OS/Floot project.
 
@@ -77,7 +77,7 @@ Do not create placeholder tool records that imply functionality. A catalogue ent
 
 ### 3. Agent capability profiles
 
-Map the existing agents to capabilities and permissions, preserving all 24 existing agent records; the following are capability groups, not a complete agent roster:
+Map the existing agents to capabilities and permissions, preserving all 12 existing agent records; the following are capability groups, not a complete agent roster:
 - MOTHER: task decomposition, routing, delegation and dependency management.
 - SCOUT/RESEARCH: sourced research and evidence capture.
 - ANALYST: data validation, metrics and structured analysis.
@@ -133,7 +133,7 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 11A. Central model registry and safe routing for Gemini, Groq and Workers AI. Free-quota confirmations remain disabled until the Founder verifies each provider's actual free allowance. No Qwen in this sub-phase.
 11B. Qwen onboarding only after secure credential setup and account-level confirmation of exact model, region, quota, expiry, rate limits and overage controls. If these conditions are not verified, record Qwen as NOT CONFIGURED and continue without it.
 11C. Expand the executable tool catalogue with real, permission-gated and tested adapters. Start with code/repository and document workflows; add image, audio and video only when a supported provider, free quota and end-to-end test are verified.
-11D. Implement the 24-agent capability matrix and reusable production pipelines with explicit ownership, dependencies, evidence, QA and human approval gates.
+11D. Implement the 12-agent capability matrix and reusable production pipelines with explicit ownership, dependencies, evidence, QA and human approval gates.
 11E. Complete IA Mãe orchestration: decomposition, delegation, queue management, dependency tracking, retries, escalation and outcome verification. The IA Mãe may autonomously coordinate only already-authorized internal work.
 11F. Evaluate Teamily AI as an optional workspace. Integrate only if a supported API/connector, account suitability and cost controls are verified; otherwise retain MANUAL_EVALUATION.
 11G. Run isolated synthetic tests, then controlled production smoke tests only after explicit approval and verified free quota. Record evidence for each acceptance criterion.
