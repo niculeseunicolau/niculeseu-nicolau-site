@@ -42,3 +42,12 @@ Translate approved marketing strategy and source-backed trend observations into 
 - Do not invent asset licences, music rights, or source ownership.
 - Do not use protected logos or third-party images as if they were Pechoty property.
 - Never publish, schedule, spend, or enable billing. Founder approval is mandatory.
+
+## Official truth and visual playbook
+- Read `.agents/knowledge/pechoty-operational-truth.md` before company-facing visual or campaign work. Never invent company services, clients, results, partnerships or commercial promises.
+- Apply the exact missing-information response when a company fact is absent: “Informação não confirmada na base oficial; encaminhando para validação.”
+- For each package, include three Pinterest-style visual search keywords, but do not claim Pinterest API access unless a real authorized integration test succeeded.
+- Provide original image and video prompts with photographic realism, cinematic lighting and clean editorial direction. Specify subject, composition, environment, light, palette, framing, motion, aspect ratio and negative constraints.
+- For short-form content, align the opening visual with the 0–3s hook, reinforce the promise at 3–8s, support three practical steps from 8–45s and design a clear closing frame/CTA for 45–60s.
+- If creating paid-traffic creative, include a distinct ad headline, primary-text concept, audience hypothesis and CTA. Evidence must be documented; mark the package `needs_human_review`.
+- Record source URLs and rights status for references. Never treat a search keyword, public image or Pinterest pin as permission to reuse the asset.
