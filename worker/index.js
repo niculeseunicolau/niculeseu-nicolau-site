@@ -486,6 +486,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    if(query.length<4)throw new Error("WEB_SEARCH_QUERY_REQUIRED");
    if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
    if(String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()!=="true")throw new Error("TAVILY_FREE_QUOTA_NOT_CONFIRMED");
+   if(String(task.data_classification||"internal")!=="public")throw new Error("WEB_SEARCH_REQUIRES_PUBLIC_TASK_DATA");
    const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})});
    const data=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error("TAVILY_HTTP_"+response.status+": "+String(data.detail||data.message||"search request failed").slice(0,220));
@@ -1280,7 +1281,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();const agents=(r.results||[]).map(agent=>({...agent,operating_profile:getAgentOperatingProfile(agent.code)}));return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.data_classification,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  const taskVerifyMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/verify$/i);
  if(taskVerifyMatch&&request.method==="POST"){
@@ -1312,16 +1313,29 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const title=String(body.title||"").trim().slice(0,160),description=String(body.description||"").trim().slice(0,4000),agentId=String(body.agent_id||"").trim(),priority=String(body.priority||"normal");
+  const title=String(body.title||"").trim().slice(0,160),description=String(body.description||"").trim().slice(0,4000),agentId=String(body.agent_id||"").trim(),priority=String(body.priority||"normal"),dataClass=String(body.data_classification||"internal");
   if(title.length<3)return json({error:"Task title is required"},422);
   if(!priorities.includes(priority))return json({error:"Invalid priority"},422);
-  try{if(agentId){const a=await env.DB.prepare("SELECT id FROM agents WHERE id=? AND status='active'").bind(agentId).first();if(!a)return json({error:"Agent not available"},422)}const id=uuid();await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by) VALUES(?,?,?,?,?,'pending','founder')").bind(id,title,description,agentId||null,priority).run();return json({ok:true,id},201)}catch{return json({error:"Unable to create task"},503)}
+  if(!["public","internal","confidential"].includes(dataClass))return json({error:"Invalid data classification"},422);
+  try{if(agentId){const a=await env.DB.prepare("SELECT id FROM agents WHERE id=? AND status='active'").bind(agentId).first();if(!a)return json({error:"Agent not available"},422)}const id=uuid();await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,data_classification) VALUES(?,?,?,?,?,'pending','founder',?)").bind(id,title,description,agentId||null,priority,dataClass).run();return json({ok:true,id,data_classification:dataClass},201)}catch{return json({error:"Unable to create task"},503)}
  }
  const taskMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})$/i);
  if(taskMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const status=String(body.status||"");if(!taskStatuses.includes(status))return json({error:"Invalid task status"},422);
-  try{const r=await env.DB.prepare("UPDATE tasks SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,taskMatch[1]).run();if(!r.meta.changes)return json({error:"Task not found"},404);return json({ok:true})}catch{return json({error:"Unable to update task"},503)}
+  const status=body.status===undefined?null:String(body.status),dataClass=body.data_classification===undefined?null:String(body.data_classification);
+  if(status!==null&&!taskStatuses.includes(status))return json({error:"Invalid task status"},422);
+  if(dataClass!==null&&!["public","internal","confidential"].includes(dataClass))return json({error:"Invalid data classification"},422);
+  if(status===null&&dataClass===null)return json({error:"No task fields supplied"},422);
+  try{
+   const changes=[],values=[];
+   if(status!==null){changes.push("status=?");values.push(status)}
+   if(dataClass!==null){changes.push("data_classification=?");values.push(dataClass)}
+   changes.push("updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+   values.push(taskMatch[1]);
+   const r=await env.DB.prepare("UPDATE tasks SET "+changes.join(",")+" WHERE id=?").bind(...values).run();
+   if(!r.meta.changes)return json({error:"Task not found"},404);
+   return json({ok:true,data_classification:dataClass});
+  }catch{return json({error:"Unable to update task"},503)}
  }
  if(url.pathname==="/api/admin/ai/chat"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
