@@ -24,6 +24,7 @@ class Phase13EditorialWorkflowTests(unittest.TestCase):
         self.assertIn('channel==="paid_traffic"&&(!content.ad_copy||!content.ad_angle||!content.audience||content.ab_variants.length<2)', WORKER)
         self.assertIn("sourceReferences=sourceInput.map", WORKER)
         self.assertIn("expected_updated_at", WORKER)
+        self.assertIn("Data planeada obrigatória em formato ISO com fuso horário de Luanda.", WORKER)
 
     def test_editorial_routes_have_read_write_and_founder_approval_permissions(self):
         self.assertIn('return "editorial_packages.read"', WORKER)
