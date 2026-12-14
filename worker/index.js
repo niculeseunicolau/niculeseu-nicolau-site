@@ -1,5 +1,6 @@
 import { verifyTaskResult } from "./verification.js";
 import { getAgentMotherboardChannel, getMotherboardModelCatalog, getMotherboardSnapshot, isMotherboardProviderReady, resolveMotherboardRoute, reserveMotherboardRequest, settleMotherboardRequest } from "./motherboard.js";
+import { base64ToBytes, bytesToBase64, executeMotherboardTool, safeArtifactName, saveGeneratedArtifact } from "./motherboard-tools.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -124,6 +125,9 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
  if(m==="POST"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
+ if(m==="GET"&&path==="/api/admin/motherboard")return "motherboard.read";
+ if(m==="POST"&&path==="/api/admin/motherboard/artifacts/audio")return "artifacts.upload";
+ if(m==="GET"&&/^\\/api\\/admin\\/artifacts\\/[0-9a-f-]{36}(?:\\/preview)?$/i.test(path))return "artifacts.read";
  if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/leads")return "leads.read";
  if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
@@ -442,7 +446,7 @@ function parseAgentActionPlan(value,allowedTools=[]){
 }
 async function loadAgentTools(env,agentId){
  const result=await env.DB.prepare("SELECT c.tool_key,c.description,c.input_schema_json,c.risk_level FROM agent_tool_catalog c JOIN agent_tool_permissions p ON p.tool_key=c.tool_key WHERE p.agent_id=? AND p.permission='allow' AND p.enabled=1 AND c.enabled=1 AND c.requires_human_approval=0 ORDER BY c.tool_key").bind(agentId).all();
- return (result.results||[]).filter(tool=>tool.tool_key!=="web.search"||Boolean(env.TAVILY_API_KEY));
+ return (result.results||[]).filter(tool=>tool.tool_key!=="web.search"||(Boolean(env.TAVILY_API_KEY)&&String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true"));
 }
 async function executeAgentTool(env,agent,task,runId,call,callIndex){
  const toolKey=call.tool,args=call.arguments||{},canonical=stableJson(args);
@@ -465,6 +469,11 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
  };
  try{
   let result;
+  if(["document.create","website.preview","media.prepare_video","image.generate","audio.transcribe","repository.create_pr"].includes(toolKey)){
+   result=await executeMotherboardTool(env,agent,task,runId,toolKey,args);
+   if(!result)throw new Error("MOTHERBOARD_TOOL_NOT_IMPLEMENTED: "+toolKey);
+   return await finish(result);
+  }
   if(toolKey==="knowledge.search"){
    const query=String(args.query||"").trim().slice(0,500);
    if(query.length<3)throw new Error("KNOWLEDGE_SEARCH_QUERY_REQUIRED");
@@ -476,6 +485,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    const query=String(args.query||"").trim().slice(0,400);
    if(query.length<4)throw new Error("WEB_SEARCH_QUERY_REQUIRED");
    if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
+   if(String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()!=="true")throw new Error("TAVILY_FREE_QUOTA_NOT_CONFIRMED");
    const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})});
    const data=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error("TAVILY_HTTP_"+response.status+": "+String(data.detail||data.message||"search request failed").slice(0,220));
@@ -714,21 +724,32 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase6Required=["0011_central_knowledge_operational_memory"];
    const phase7Required=["0012_agent_execution_tools"];
    const phase7bRequired=["0013_founder_reviewable_company_knowledge","0014_durable_task_dispatch"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired];
+   const phase11Required=["0017_motherboard_two_lane_runtime"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase11Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>"?").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
-   const phase5Missing=missing.filter(id=>phase5Required.includes(id)),phase6Missing=missing.filter(id=>phase6Required.includes(id)),phase7Missing=missing.filter(id=>phase7Required.includes(id));
+   const phase5Missing=missing.filter(id=>phase5Required.includes(id)),phase6Missing=missing.filter(id=>phase6Required.includes(id)),phase7Missing=missing.filter(id=>phase7Required.includes(id)),phase11Missing=missing.filter(id=>phase11Required.includes(id));
    const evaluatorReady=configuredModelProviders(env).length>=2;
-   const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",phase7_agent_execution:phase7Missing.length?"pending":"ready",phase7b_task_dispatch:phase7bRequired.every(id=>present.has(id))?"ready":"pending",independent_training_evaluator:evaluatorReady?"ready":"not_configured",configured_ai_providers:configuredModelProviders(env).length};
-   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[]),...(phase7Missing.length?["phase7_agent_execution"]:[]),...(phase7bMissing.length?["phase7b_task_dispatch"]:[])];
+   const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",phase7_agent_execution:phase7Missing.length?"pending":"ready",phase7b_task_dispatch:phase7bRequired.every(id=>present.has(id))?"ready":"pending",phase11_motherboard:phase11Missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured",configured_ai_providers:configuredModelProviders(env).length};
+   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[]),...(phase7Missing.length?["phase7_agent_execution"]:[]),...(phase7bMissing.length?["phase7b_task_dispatch"]:[]),...(phase11Missing.length?["phase11_motherboard"]:[])];
    if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,blockers},503);
    return json({status:"ok",checks});
   }catch{return json({status:"unavailable"},503)}
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...securityHeaders,...cors}});
- if(["POST","PATCH"].includes(request.method)){
+ const audioUpload=request.method==="POST"&&url.pathname==="/api/admin/motherboard/artifacts/audio";
+ if(audioUpload){
+  const type=(request.headers.get("Content-Type")||"").split(";")[0].toLowerCase();
+  const allowed=["application/octet-stream","audio/mpeg","audio/mp4","audio/wav","audio/webm","audio/ogg","audio/flac"];
+  if(!allowed.includes(type))return json({error:"Unsupported audio media type."},415);
+  const declared=Number(request.headers.get("Content-Length")||0);
+  if(declared>1000000)return json({error:"Audio exceeds the 1 MB private D1 artifact limit."},413);
+  const actual=(await request.clone().arrayBuffer()).byteLength;
+  if(actual<128||actual>1000000)return json({error:"Audio payload size is invalid."},413);
+ }
+ if(["POST","PATCH"].includes(request.method)&&!audioUpload){
   const contentType=request.headers.get("Content-Type")||"";
   if(!contentType.toLowerCase().startsWith("application/json"))return json({error:"Content-Type must be application/json."},415);
   const declared=Number(request.headers.get("Content-Length")||0);
@@ -975,6 +996,36 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  if(!requiredPermission||!await hasPermission(env,session.role,requiredPermission)){
   await logSecurity(env,{type:"auth.permission_denied",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:requiredPermission||"route_not_registered",resource_type:"route",resource_id:request.method+" "+url.pathname,request_id:request.headers.get("CF-Ray")||null}).catch(()=>{});
   return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);
+ }
+ if(url.pathname==="/api/admin/motherboard"&&request.method==="GET"){
+  try{return json(await getMotherboardSnapshot(env))}
+  catch(error){return json({error:"Motherboard migration is not available.",detail:String(error.message||error).slice(0,180)},503)}
+ }
+ if(url.pathname==="/api/admin/motherboard/artifacts/audio"&&request.method==="POST"){
+  try{
+   const bytes=new Uint8Array(await request.arrayBuffer());
+   if(bytes.length<128||bytes.length>1000000)return json({error:"Audio payload size is invalid."},413);
+   const mime=(request.headers.get("Content-Type")||"application/octet-stream").split(";")[0].toLowerCase();
+   const extension=({"audio/mpeg":"mp3","audio/mp4":"m4a","audio/wav":"wav","audio/webm":"webm","audio/ogg":"ogg","audio/flac":"flac","application/octet-stream":"bin"})[mime];
+   if(!extension)return json({error:"Unsupported audio media type."},415);
+   const artifact=await saveGeneratedArtifact(env,{type:"audio",fileName:safeArtifactName("audio-upload-"+Date.now(),extension),mimeType:mime,contentBase64:bytesToBase64(bytes),byteLength:bytes.length,metadata:{uploaded_by:session.actor_id,private:true}});
+   await logEvent(env,{type:"motherboard.audio_uploaded",actor_type:"founder",actor_id:session.actor_id,entity_type:"artifact",entity_id:artifact.id,message:"Ficheiro de áudio carregado para transcrição",payload:{mime_type:mime,byte_length:bytes.length}});
+   return json({ok:true,artifact_type:"audio",...artifact},201);
+  }catch(error){return json({error:"Audio artifact could not be stored.",detail:String(error.message||error).slice(0,180)},503)}
+ }
+ const artifactMatch=url.pathname.match(/^\\/api\\/admin\\/artifacts\\/([0-9a-f-]{36})(\\/preview)?$/i);
+ if(artifactMatch&&request.method==="GET"){
+  try{
+   const artifact=await env.DB.prepare("SELECT id,artifact_type,file_name,mime_type,content_text,content_base64,byte_length,content_hash FROM generated_artifacts WHERE id=?").bind(artifactMatch[1]).first();
+   if(!artifact)return json({error:"Artifact not found"},404);
+   if(artifactMatch[2]){
+    if(artifact.artifact_type!=="website_preview"||typeof artifact.content_text!=="string")return json({error:"Only isolated website previews can be opened."},415);
+    return new Response(artifact.content_text,{status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; font-src data: https:; script-src 'none'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+   }
+   const headers={"Content-Type":artifact.mime_type||"application/octet-stream","Content-Disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(artifact.file_name),"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+   if(artifact.content_base64)return new Response(base64ToBytes(artifact.content_base64),{status:200,headers});
+   return new Response(artifact.content_text||"",{status:200,headers});
+  }catch(error){return json({error:"Artifact retrieval failed.",detail:String(error.message||error).slice(0,180)},503)}
  }
  const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
  if(enableWebchatMatch&&request.method==="POST"){
@@ -1549,7 +1600,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({model_registry:getModelRegistrySnapshot(env),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  return json({model_registry:getModelRegistrySnapshot(env),motherboard:{architecture:"single-control-plane-two-isolated-channels",channels:["standard","advanced"],paid_fallback:false},integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
