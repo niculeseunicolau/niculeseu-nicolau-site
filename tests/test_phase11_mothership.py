@@ -137,5 +137,58 @@ assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,me
         self.assertIn('path==="/api/admin/mothership"', worker)
 
 
+    def test_document_artifact_store_migration_and_links(self):
+        migration = ROOT / "migrations" / "0018_document_artifact_store.sql"
+        db = sqlite3.connect(":memory:")
+        db.execute("PRAGMA foreign_keys=ON")
+        db.executescript("""
+        CREATE TABLE tasks(id TEXT PRIMARY KEY);
+        CREATE TABLE agents(id TEXT PRIMARY KEY);
+        CREATE TABLE task_runs(id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES tasks(id));
+        CREATE TABLE task_tool_executions(
+          id TEXT PRIMARY KEY,
+          task_run_id TEXT NOT NULL REFERENCES task_runs(id),
+          task_id TEXT NOT NULL REFERENCES tasks(id),
+          agent_id TEXT NOT NULL REFERENCES agents(id)
+        );
+        CREATE TABLE d1_migrations(
+          migration_id TEXT PRIMARY KEY,
+          checksum TEXT,
+          description TEXT NOT NULL
+        );
+        INSERT INTO tasks(id) VALUES('task-1');
+        INSERT INTO agents(id) VALUES('agent-1');
+        INSERT INTO task_runs(id,task_id) VALUES('run-1','task-1');
+        INSERT INTO task_tool_executions(id,task_run_id,task_id,agent_id)
+          VALUES('exec-1','run-1','task-1','agent-1');
+        """)
+        db.executescript(migration.read_text(encoding="utf-8"))
+        content = "# Deliverable\\n\\n" + ("Validated content. " * 8)
+        db.execute(
+            "INSERT INTO documents(id,task_tool_execution_id,task_run_id,task_id,agent_id,title,format,content,content_hash,content_length) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            ("doc-1", "exec-1", "run-1", "task-1", "agent-1", "Test document", "markdown", content, "a" * 64, len(content)),
+        )
+        row = db.execute(
+            "SELECT id,title,format,content,task_id,agent_id FROM documents WHERE id='doc-1'"
+        ).fetchone()
+        self.assertEqual(row, ("doc-1", "Test document", "markdown", content, "task-1", "agent-1"))
+        self.assertEqual(
+            db.execute("SELECT COUNT(*) FROM d1_migrations WHERE migration_id='0018_document_artifact_store'").fetchone()[0],
+            1,
+        )
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO documents(id,task_tool_execution_id,task_run_id,task_id,agent_id,title,format,content,content_hash,content_length) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("doc-2", "exec-1", "run-1", "task-1", "agent-1", "Duplicate", "markdown", content, "b" * 64, len(content)),
+            )
+
+    def test_document_tool_persists_and_exposes_retrievable_artifacts(self):
+        worker = WORKER.read_text(encoding="utf-8")
+        self.assertIn('INSERT INTO documents(id,task_tool_execution_id,task_run_id,task_id,agent_id,title,format,content,content_hash,content_length)', worker)
+        self.assertIn('url.pathname==="/api/admin/documents"&&request.method==="GET"', worker)
+        self.assertIn("const documentMatch=url.pathname.match(", worker)
+        self.assertIn('download_state:"available_via_admin_documents_api"', worker)
+
+
 if __name__ == "__main__":
     unittest.main()
