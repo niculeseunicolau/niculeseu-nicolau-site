@@ -1314,32 +1314,37 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const available=await env.DB.prepare("SELECT id,code,name,department,purpose FROM agents WHERE status='active' ORDER BY department,name").all();
    const roster=available.results||[];if(!roster.length)return json({error:"Não existem agentes activos"},409);
    const context=await loadApprovedContext(env,"*",objective);
-   const prompt="És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve APENAS JSON válido no formato {\"tasks\":[{\"title\":\"...\",\"description\":\"...\",\"agent_code\":\"...\",\"priority\":\"normal\",\"depends_on\":[0],\"acceptance_criteria\":[\"...\"]}]}. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. acceptance_criteria deve ter 1 a 5 condições verificáveis. Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
-   const result=await runModel(env,"gemini",env.GEMINI_MODEL||"gemini-3.8-flash",prompt);
-   const raw=result.answer.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,"");
+   const orchestrationChannel="advanced";
+   const planShape=JSON.stringify({tasks:[{title:"...",description:"...",agent_code:"...",execution_channel:"standard|advanced",priority:"normal",depends_on:[0],acceptance_criteria:["..."]}]});
+   const prompt=buildChannelContract(orchestrationChannel,"MOTHER")+"\n\n"+
+    "És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve APENAS JSON válido no formato "+planShape+". Escolhe standard para pesquisa, texto, síntese, classificação e CRM corrente; advanced para código, arquitectura, análise complexa e produção. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. acceptance_criteria deve ter 1 a 5 condições verificáveis. Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
+   validateChannelInput(orchestrationChannel,prompt);
+   const result=await runModel(env,"gemini",getProviderModel(env,"gemini","complex",orchestrationChannel),prompt,{channel:orchestrationChannel,maxOutputTokens:channelPolicy(orchestrationChannel).maxOutputTokens});
+   const raw=result.answer.replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,"");
    const jsonText=raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1);const plan=JSON.parse(jsonText);
    if(!Array.isArray(plan.tasks)||!plan.tasks.length||plan.tasks.length>8)throw new Error("Plano inválido ou fora do limite");
    const created=[],objectiveId=uuid(),createdByIndex=[];
    for(let index=0;index<plan.tasks.length;index++){
     const item=plan.tasks[index],agent=roster.find(a=>a.code===String(item.agent_code||"").toUpperCase());if(!agent)continue;
-    const title=String(item.title||"").trim().slice(0,160),description=String(item.description||"").trim().slice(0,4000),priority=["low","normal","high","urgent"].includes(item.priority)?item.priority:"normal";
-    if(title.length<3)continue;
+    const title=String(item.title||"").trim().slice(0,160),description=String(item.description||"").trim().slice(0,4000),priority=["low","normal","high","urgent"].includes(item.priority)?item.priority:"normal",executionChannel=String(item.execution_channel||"auto").trim().toLowerCase();
+    if(title.length<3||!["auto","standard","advanced"].includes(executionChannel))continue;
+    if(executionChannel!=="auto"&&!AGENT_CAPABILITY_MATRIX[String(agent.code||"").toUpperCase()]?.includes(executionChannel))continue;
     const id=uuid(),criteria=Array.isArray(item.acceptance_criteria)?item.acceptance_criteria.map(x=>String(x).trim().slice(0,240)).filter(x=>x.length>=5).slice(0,5):[];
     if(!criteria.length)criteria.push("Entregável completo, factual e verificável para a tarefa.");
     const rawDeps=Array.isArray(item.depends_on)?item.depends_on:[];
     const deps=[...new Set(rawDeps.map(Number).filter(n=>Number.isInteger(n)&&n>=0&&n<index))].filter(n=>createdByIndex[n]);
-    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,correlation_id,acceptance_criteria_json,idempotency_key) VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?)").bind(id,title,description,agent.id,priority,objectiveId,JSON.stringify(criteria),objectiveId+":"+index).run();
+    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?)").bind(id,title,description,agent.id,priority,objectiveId,JSON.stringify(criteria),objectiveId+":"+index,executionChannel).run();
     for(const depIndex of deps)await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,'ia_mother')").bind(uuid(),id,createdByIndex[depIndex]).run();
     createdByIndex[index]=id;
-    await logEvent(env,{department:agent.department,type:"task.delegated",actor_type:"mother",actor_id:"agent-mother",entity_type:"task",entity_id:id,message:"IA Mãe atribuiu a tarefa a "+agent.name+": "+title,payload:{objective_id:objectiveId,depends_on:deps.map(n=>createdByIndex[n])}});
-    created.push({id,title,agent_id:agent.id,agent_name:agent.name,department:agent.department,priority,status:"pending",depends_on:deps.map(n=>createdByIndex[n]),acceptance_criteria:criteria});
+    await logEvent(env,{department:agent.department,type:"task.delegated",actor_type:"mother",actor_id:"agent-mother",entity_type:"task",entity_id:id,message:"IA Mãe atribuiu a tarefa a "+agent.name+": "+title,payload:{objective_id:objectiveId,execution_channel:executionChannel,depends_on:deps.map(n=>createdByIndex[n])}});
+    created.push({id,title,agent_id:agent.id,agent_name:agent.name,department:agent.department,priority,status:"pending",execution_channel:executionChannel,depends_on:deps.map(n=>createdByIndex[n]),acceptance_criteria:criteria});
    }
    if(!created.length)throw new Error("O plano não produziu tarefas atribuíveis a agentes activos");
-   await logEvent(env,{department:"Direcção",type:"objective.orchestrated",actor_type:"mother",actor_id:"agent-mother",entity_type:"objective",message:"IA Mãe distribuiu "+created.length+" tarefas para o objectivo.",payload:{objective,tasks:created.map(t=>t.id)}});
-   return json({ok:true,objective,plan:created,provider:result.provider,model:result.model},201);
+   await logEvent(env,{department:"Direcção",type:"objective.orchestrated",actor_type:"mother",actor_id:"agent-mother",entity_type:"objective",message:"IA Mãe distribuiu "+created.length+" tarefas para o objectivo.",payload:{objective,tasks:created.map(t=>t.id),execution_channel:orchestrationChannel}});
+   return json({ok:true,objective,execution_channel:orchestrationChannel,plan:created,provider:result.provider,model:result.model},201);
   }catch(e){await logEvent(env,{type:"objective.orchestration_failed",message:"Falha ao orquestrar objectivo",payload:{error:String(e.message).slice(0,400)}}).catch(()=>{});return json({error:"Não foi possível distribuir o objectivo",detail:String(e.message).slice(0,500)},502)}
  }
-
+ 
  const agentMatch=url.pathname.match(/^\/api\/admin\/agents\/([0-9a-f-]{36})$/i);
  if(agentMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
