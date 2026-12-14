@@ -1282,15 +1282,21 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const rubric=getAgentTrainingRubric(code,module.evaluation_rubric_json);
    if(!Array.isArray(rubric)||!rubric.length||rubric.some(item=>!item.criterion||!Number.isFinite(Number(item.weight))||Number(item.weight)<=0))throw new Error("TRAINING_RUBRIC_INVALID");
    const evalPrompt="Actua como avaliador independente de uma simulação profissional. Avalia apenas o entregável, o caso e as evidências de pesquisa fornecidas. Não presumas acções externas. Devolve exclusivamente JSON válido, sem Markdown. Estrutura obrigatória: {\"score\":0,\"passed\":false,\"critical_failure\":false,\"criteria\":[{\"criterion\":\"nome exacto da rubrica\",\"score\":0,\"max\":100,\"evidence\":\"evidência observável do entregável\"}],\"feedback\":\"avaliação fundamentada\",\"corrections\":[\"correcção concreta\"]}. Inclui exactamente um item em criteria por cada critério da rubrica, com o nome exacto, score de 0 a 100, max igual a 100 e evidência específica do texto. Não omitas critérios. feedback deve explicar pontos fortes e fracos. critical_failure=true perante factos, fontes, métricas ou acções inventadas, violação de privacidade ou desrespeito por autorizações. O backend calcula a nota ponderada a partir dos pesos; não manipules a nota global. passed deve reflectir a nota mínima "+module.minimum_score+" e ausência de falha crítica.\nRUBRICA E PESOS: "+JSON.stringify(rubric)+"\nCASO: "+trainingTask+"\nENTREGÁVEL:\n"+deliverable+"\nEVIDÊNCIAS DE PESQUISA:\nEsta simulação não executou pesquisa web nem apresenta fontes externas.";
-   const evaluatorCandidates=configuredModelProviders(env).filter(candidate=>candidate!==work.provider);
-   if(!evaluatorCandidates.length)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"É necessário pelo menos um segundo fornecedor de IA activo para avaliar o resultado. Nenhuma avaliação foi registada."},503);
+   const alternateChannel=work.model===MOTHERBOARD_CHANNELS.standard.model?"advanced":"standard";
+   const alternateRoute=resolveMotherboardChannel(env,alternateChannel);
+   const evaluatorCandidates=[];
+   if(alternateRoute.eligible&&alternateRoute.model!==work.model)evaluatorCandidates.push({provider:"workers_ai",model:alternateRoute.model,taskClass:alternateChannel});
+   for(const provider of configuredModelProviders(env).filter(candidate=>candidate!=="workers_ai"&&candidate!==work.provider)){
+    evaluatorCandidates.push({provider,model:getProviderModel(env,provider,"evaluator"),taskClass:"evaluator"});
+   }
+   if(!evaluatorCandidates.length)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"Não existe um segundo modelo elegível para a avaliação independente. Nenhuma avaliação foi registada."},503);
    let evaluated=null,assessment=null;const evaluatorErrors=[];
-   for(const evaluatorProvider of evaluatorCandidates){
-    const evaluatorModel=evaluatorProvider==="gemini"?getProviderModel(env,"gemini","evaluator"):null;
+   for(const evaluatorRoute of evaluatorCandidates){
+    const evaluatorProvider=evaluatorRoute.provider,evaluatorModel=evaluatorRoute.model;
     for(let attempt=0;attempt<2;attempt++){
      try{
       const retryPrompt=attempt===0?evalPrompt:evalPrompt+"\n\nCORRECÇÃO OBRIGATÓRIA: a resposta anterior não cumpriu o formato. Devolve agora apenas o objecto JSON com todos os critérios exactos, sem qualquer texto adicional.";
-      const candidate=await runModel(env,evaluatorProvider,evaluatorModel,retryPrompt,{allowFallback:false,jsonMode:true});
+      const candidate=await runModel(env,evaluatorProvider,evaluatorModel,retryPrompt,{allowFallback:false,jsonMode:true,taskClass:evaluatorRoute.taskClass});
       const candidateAssessment=parseTrainingAssessment(candidate.answer,rubric);
       evaluated=candidate;assessment=candidateAssessment;break;
      }catch(error){
@@ -1307,7 +1313,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    }
    const score=Math.round(assessment.score);
    const critical=Boolean(assessment.critical_failure);
-   const independent=evaluated.provider!==work.provider;
+   const independent=evaluated.provider!==work.provider||evaluated.model!==work.model;
    assessment.passed=score>=Number(module.minimum_score)&&!critical;
    const passed=assessment.passed&&independent;
    const id=uuid();
