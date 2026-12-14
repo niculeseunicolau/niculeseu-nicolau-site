@@ -133,7 +133,7 @@ if (!missingCriterionRejected) process.exit(5);
         start = worker.index("const AGENT_OPERATING_PROFILES = {")
         end = worker.index("async function runModel(env,provider,model,prompt,options={})", start)
         helpers = worker[start:end]
-        script = 'const { resolveExecutionChannel } = await import("./worker/mothership.js");\\n' + helpers + r"""
+        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + r"""
 const codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
 if (Object.keys(AGENT_OPERATING_PROFILES).length !== 12) process.exit(1);
 for (const code of codes) {
