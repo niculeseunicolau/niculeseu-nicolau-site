@@ -59,7 +59,7 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("RESEARCH_PROVIDER_NOT_CONFIGURED", worker)
         self.assertNotIn("groundingMetadata", worker)
         self.assertIn('const m=model||getProviderModel(env,"groq",options.channel==="advanced"?"complex":"fast",options.channel||"standard");', worker)
-        self.assertIn('selected===config.legacyModel?config.defaultModel:selected', worker)
+        self.assertIn('const legacy=env.GROQ_MODEL===config.legacyModel?config.defaultModel:env.GROQ_MODEL;', worker)
         self.assertIn('function configuredModelProviders(env,channel="standard")', worker)
         workers_ai = worker[worker.index('if(provider==="workers_ai"){'):worker.index('throw new Error("Fornecedor de IA não suportado:')]
         self.assertIn('request.response_format={type:"json_schema",json_schema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA}', workers_ai)
@@ -133,7 +133,7 @@ if (!missingCriterionRejected) process.exit(5);
         start = worker.index("const AGENT_OPERATING_PROFILES = {")
         end = worker.index("async function runModel(env,provider,model,prompt,options={})", start)
         helpers = worker[start:end]
-        script = helpers + r"""
+        script = 'const { resolveExecutionChannel } = await import("./worker/mothership.js");\\n' + helpers + r"""
 const codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
 if (Object.keys(AGENT_OPERATING_PROFILES).length !== 12) process.exit(1);
 for (const code of codes) {
