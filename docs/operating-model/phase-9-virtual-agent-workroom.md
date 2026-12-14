@@ -1,6 +1,6 @@
 # Fase 9 — Sala de trabalho virtual dos agentes
 
-**Estado:** em implementação. Esta fase altera apenas a experiência privada do AI Office; não altera a execução de tarefas, permissões, dados de produção ou integrações externas.
+**Estado:** interface implementada na `main`; validação operacional final pendente. Esta fase altera apenas a experiência privada do AI Office; não altera a execução de tarefas, permissões, dados de produção ou integrações externas.
 
 ## Objectivo
 
@@ -86,6 +86,14 @@ Se um fornecedor não expuser quota por API, apresentar **INDISPONÍVEL — cons
 - Nenhuma acção sensível pode ser executada sem os controlos de autorização já existentes.
 - Testes automatizados e revisão do diff passam antes de integração na `main`.
 - A fase só pode ser declarada concluída após validação da interface com dados reais em ambiente controlado; não basta uma captura estática.
+
+## Verificação técnica e pendências conhecidas
+
+- A Sala Virtual consome os endpoints existentes de agentes, tarefas, eventos, aprovações, integrações e mensagens departamentais.
+- A métrica de produtividade usa apenas o máximo de 200 tarefas devolvidas pelo endpoint, ordenadas por prioridade e data; não constitui uma série temporal nem histórico integral.
+- O backend não fornece telemetria de tokens/custos, saldos oficiais, ciclos de renovação, configuração manual persistente ou histórico de quotas. O Centro de Quotas assinala esses campos como indisponíveis e apenas indica a presença das configurações de integração.
+- A validação estática de sintaxe JavaScript e IDs HTML duplicados passou; continua pendente o teste autenticado de ponta a ponta com dados reais e confirmação do deploy/ambiente de produção.
+- Por estas razões, a fase não deve ser marcada como concluída até resolver os critérios de quota e executar a validação controlada descrita acima.
 
 ## Fora do âmbito
 
