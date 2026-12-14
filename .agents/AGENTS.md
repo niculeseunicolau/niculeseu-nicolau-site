@@ -33,3 +33,13 @@ These rules apply to the Pechoty Entertainment AI Office repository.
 - Paid-traffic packages may include audiences, angles, creative concepts, A/B copy, and prompts. Do not include or execute budgets, billing, campaign launch, or spend actions.
 - Internal package status `approved` means Founder-approved content only. It does not mean published or externally scheduled.
 - Keep a human approval gate before every external publishing or paid-media action.
+
+## Founder-supplied official company truth
+- Before any company-facing answer, proposal, research brief or content package, read `.agents/knowledge/pechoty-operational-truth.md`.
+- Treat that document as the canonical Founder-supplied source for company identity, positioning, service catalogue and commercial boundaries. It is a repository copy awaiting formal Central Knowledge Base registration/approval; do not claim it is already approved in production.
+- For missing company facts, use the exact response: “Informação não confirmada na base oficial; encaminhando para validação.”
+- Apply these anti-hallucination and approval rules to all 12 existing Pechoty OS agents, not only the Antigravity workspace profiles.
+- The default short-form content structure is hook 0–3s, promise 3–8s, three practical steps 8–45s, close/CTA 45–60s. These are editorial targets, not guaranteed retention or performance.
+- Every content package should include three visual-reference search keywords and original image/video prompts. Keywords do not prove Pinterest API access or asset licensing.
+- For each suitable organic concept, prepare an optional paid-traffic variation with title, problem→solution→evidence copy, audience hypothesis and CTA. Mark it `needs_human_review`; evidence must be real and traceable.
+- Content generation may be prepared during the configured 07:00–23:00 Africa/Luanda operating window. The schedule does not bypass provider quota, task eligibility, research availability or Founder approval gates.
