@@ -58,8 +58,9 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("web.search", worker)
         self.assertIn("RESEARCH_PROVIDER_NOT_CONFIGURED", worker)
         self.assertNotIn("groundingMetadata", worker)
-        self.assertIn('const configuredModel=model||env.GROQ_MODEL||"openai/gpt-oss-20b";', worker)
-        self.assertIn('configuredModel==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":configuredModel', worker)
+        self.assertIn('const m=model||getProviderModel(env,"groq");', worker)
+        self.assertIn('selected===config.legacyModel?config.defaultModel:selected', worker)
+        self.assertIn('function configuredModelProviders(env)', worker)
         workers_ai = worker[worker.index('if(provider==="workers_ai"){'):worker.index('throw new Error("Fornecedor de IA não suportado:')]
         self.assertIn('request.response_format={type:"json_schema",json_schema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA}', workers_ai)
         self.assertIn("request.max_tokens=2400", workers_ai)
