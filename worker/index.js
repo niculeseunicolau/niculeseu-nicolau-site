@@ -1,4 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
+import { AGENT_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -252,34 +253,50 @@ const MODEL_REGISTRY = Object.freeze({
  groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
  workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
 });
-function getProviderModel(env,provider,taskClass="default"){
+function getProviderModel(env,provider,taskClass="default",channel="standard"){
  const config=MODEL_REGISTRY[provider];if(!config)return null;
+ const lane=normalizeExecutionChannel(channel)||"standard";
+ const preferred=channelModel(lane,provider);
+ let selected=preferred;
  if(provider==="gemini"){
-  const envName=taskClass==="complex"?"GEMINI_COMPLEX_MODEL":taskClass==="evaluator"?"GEMINI_EVALUATOR_MODEL":"GEMINI_FAST_MODEL";
-  return env[envName]||config.taskModels[taskClass]||env.GEMINI_MODEL||config.defaultModel;
+  const laneEnv=lane==="advanced"?(env.GEMINI_ADVANCED_MODEL||env.GEMINI_COMPLEX_MODEL):(env.GEMINI_STANDARD_MODEL||env.GEMINI_FAST_MODEL);
+  selected=laneEnv||preferred||config.defaultModel;
+  if(!modelAllowedForChannel(lane,provider,selected))selected=preferred||config.defaultModel;
  }
- if(provider==="groq"){const selected=env.GROQ_MODEL||config.defaultModel;return selected===config.legacyModel?config.defaultModel:selected;}
- if(provider==="workers_ai")return env.WORKERS_AI_MODEL||env.WORKERS_AI_EVALUATOR_MODEL||config.defaultModel;
- return null;
+ if(provider==="groq"){
+  const laneEnv=lane==="advanced"?env.GROQ_ADVANCED_MODEL:env.GROQ_STANDARD_MODEL;
+  const legacy=env.GROQ_MODEL===config.legacyModel?config.defaultModel:env.GROQ_MODEL;
+  selected=laneEnv||legacy||preferred||config.defaultModel;
+  if(!modelAllowedForChannel(lane,provider,selected))selected=preferred||config.defaultModel;
+ }
+ if(provider==="workers_ai"){
+  const laneEnv=lane==="advanced"?env.WORKERS_AI_ADVANCED_MODEL:env.WORKERS_AI_STANDARD_MODEL;
+  selected=laneEnv||env.WORKERS_AI_MODEL||preferred||config.defaultModel;
+  if(!modelAllowedForChannel(lane,provider,selected))selected=preferred||config.defaultModel;
+ }
+ return selected;
 }
 function getModelRegistrySnapshot(env){
  return Object.entries(MODEL_REGISTRY).map(([provider,config])=>{
   const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
-  const freeQuotaConfirmed=env[config.freeQuotaFlag]==="true";
-  const entry={provider,configured,default_model:getProviderModel(env,provider),free_quota_status:freeQuotaConfirmed?"confirmed_by_operator":"not_verified",eligible_for_routing:configured&&freeQuotaConfirmed,enabled:configured&&freeQuotaConfirmed};
-  if(provider==="gemini")entry.task_models={fast:getProviderModel(env,provider,"fast"),complex:getProviderModel(env,provider,"complex"),evaluator:getProviderModel(env,provider,"evaluator")};
+  const freeOnly=providerBillingIsFree(env,provider);
+  const entry={provider,configured,free_quota_status:freeOnly?"confirmed_free_billing_mode":"blocked_or_unverified",eligible_for_routing:eligibleProviders(env,"standard",MODEL_REGISTRY).includes(provider)||eligibleProviders(env,"advanced",MODEL_REGISTRY).includes(provider),enabled:freeOnly&&configured};
+  entry.channels={
+   standard:{model:getProviderModel(env,provider,"fast","standard"),eligible:eligibleProviders(env,"standard",MODEL_REGISTRY).includes(provider)},
+   advanced:{model:getProviderModel(env,provider,"complex","advanced"),eligible:eligibleProviders(env,"advanced",MODEL_REGISTRY).includes(provider)}
+  };
   return entry;
  });
 }
 function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
  const provider=["gemini","groq","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
- const taskClass=profile.model_class==="complex"?"complex":"fast";
- const configuredAgentModel=agent.model_id||null;
- const model=provider==="gemini"&&(!configuredAgentModel||configuredAgentModel===MODEL_REGISTRY.gemini.defaultModel)
-  ?getProviderModel(env,provider,taskClass):(configuredAgentModel||getProviderModel(env,provider,taskClass));
- if(profile.web_research)return {provider,model,taskClass,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
- return {provider,model,taskClass,allowFallback:true,researchBlocked:false};
+ const channel=resolveExecutionChannel({requestedChannel:agent.execution_channel,agentCode:agent.code,modelClass:profile.model_class,title:agent.title,description:agent.description});
+ const taskClass=channel==="advanced"?"complex":"fast";
+ const model=getProviderModel(env,provider,taskClass,channel);
+ if(!modelAllowedForChannel(channel,provider,model))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+provider+":"+channel+":"+String(model));
+ if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
+ return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false};
 }
 function getTrainingScenario(code,task){
  const normalized=String(code||"").toUpperCase();
@@ -307,30 +324,26 @@ const TRAINING_ASSESSMENT_JSON_SCHEMA = {
  required:["score","passed","critical_failure","criteria","feedback","corrections"],
  additionalProperties:false
 };
-function configuredModelProviders(env){
- return Object.keys(MODEL_REGISTRY).filter(provider=>{
-  const config=MODEL_REGISTRY[provider];
-  const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
-  return configured&&env[config.freeQuotaFlag]==="true";
- });
+function configuredModelProviders(env,channel="standard"){
+ return eligibleProviders(env,normalizeExecutionChannel(channel)||"standard",MODEL_REGISTRY);
 }
 async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="groq"){
   if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
-  const m=model||getProviderModel(env,"groq");
-  const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})});
+  const m=model||getProviderModel(env,"groq",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
+  const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
   const answer=d.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("Groq devolveu resposta vazia");
   return {provider:"groq",model:m,answer};
  }
  if(provider==="gemini"){
   if(!env.GEMINI_API_KEY)throw new Error("GEMINI_NOT_CONFIGURED");
-  const requestedModel=model||getProviderModel(env,"gemini");
-  const modelCandidates=[...new Set([requestedModel,...MODEL_REGISTRY.gemini.fallbackModels.map((candidate,index)=>index===0?(env.GEMINI_FALLBACK_MODEL||candidate):candidate)])].filter(Boolean);
+  const requestedModel=model||getProviderModel(env,"gemini",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
+  const modelCandidates=[...new Set([requestedModel,...MODEL_REGISTRY.gemini.fallbackModels])].filter(candidate=>modelAllowedForChannel(options.channel||"standard","gemini",candidate));
   const modelErrors=[];
   for(let index=0;index<modelCandidates.length;index++){
    const m=modelCandidates[index];
-   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:options.jsonMode?3000:6000,...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
+   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:options.maxOutputTokens||(options.jsonMode?3000:6000),...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)});
    const d=await r.json().catch(()=>({}));
    if(!r.ok){
@@ -347,8 +360,8 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  }
  if(provider==="workers_ai"){
   if(!env.AI)throw new Error("WORKERS_AI_NOT_CONFIGURED");
-  const m=model||getProviderModel(env,"workers_ai");
-  const request={messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]};
+  const m=model||getProviderModel(env,"workers_ai",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
+  const request={messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}],max_tokens:options.maxOutputTokens||3000};
   if(options.jsonMode){
    request.response_format={type:"json_schema",json_schema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA};
    request.max_tokens=2400;
@@ -503,21 +516,29 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
 }
 async function runModel(env,provider,model,prompt,options={}){
  const requested=["gemini","groq","workers_ai"].includes(provider)?provider:"gemini";
+ const channel=normalizeExecutionChannel(options.channel)||"standard";
+ const policy=channelPolicy(channel);
  const allowFallback=options.allowFallback!==false;
- const requestedConfig=MODEL_REGISTRY[requested];
- const requestedConfigured=requested==="workers_ai"?Boolean(env[requestedConfig.binding]):Boolean(env[requestedConfig.credential]);
- const requestedFreeQuotaConfirmed=env[requestedConfig.freeQuotaFlag]==="true";
- const available=configuredModelProviders(env);
- if(!allowFallback&&!requestedConfigured)throw new Error(requested.toUpperCase()+"_NOT_CONFIGURED");
- if(!allowFallback&&!requestedFreeQuotaConfirmed)throw new Error(requested.toUpperCase()+"_FREE_QUOTA_NOT_CONFIRMED");
+ const requestedModel=model||getProviderModel(env,requested,policy.defaultModelClass,channel);
+ if(!modelAllowedForChannel(channel,requested,requestedModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+requested+":"+channel);
+ const available=configuredModelProviders(env,channel);
+ if(!allowFallback&&!available.includes(requested)){
+  if(!MODEL_REGISTRY[requested])throw new Error("AI_PROVIDER_UNSUPPORTED");
+  if(!providerCredentialIsPresent(env,requested))throw new Error(requested.toUpperCase()+"_NOT_CONFIGURED");
+  if(!providerBillingIsFree(env,requested))throw new Error(requested.toUpperCase()+"_FREE_ONLY_POLICY_NOT_CONFIRMED");
+  throw new Error(requested.toUpperCase()+"_MODEL_NOT_ELIGIBLE_FOR_CHANNEL");
+ }
  const fallbackOrder=requested==="groq"?["gemini","workers_ai"]:requested==="gemini"?["workers_ai","groq"]:["gemini","groq"];
  const order=allowFallback?[...(available.includes(requested)?[requested]:[]),...fallbackOrder.filter(candidate=>available.includes(candidate))]:[requested];
  if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");
  const errors=[];
+ const channelOptions={...options,channel,maxOutputTokens:Number(options.maxOutputTokens)||policy.maxOutputTokens};
  for(const candidate of order){
   try{
-   const result=await callModelProvider(env,candidate,candidate===requested?model:null,prompt,options);
-   return {...result,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
+   const candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,policy.defaultModelClass,channel);
+   if(!modelAllowedForChannel(channel,candidate,candidateModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+candidate+":"+channel);
+   const result=await callModelProvider(env,candidate,candidateModel,prompt,channelOptions);
+   return {...result,channel,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
   }catch(error){
    errors.push({provider:candidate,message:String(error.message||error).slice(0,240)});
    if(!allowFallback)throw error;
