@@ -171,7 +171,7 @@ function normalizeEditorialPackage(body){
  const scheduledFor=body.scheduled_for?String(body.scheduled_for).trim().slice(0,40):null;
  if(title.length<3)throw new Error("Título do pacote obrigatório.");
  if(!allowedChannels.has(channel))throw new Error("Canal editorial inválido.");
- if(scheduledFor&&Number.isNaN(Date.parse(scheduledFor)))throw new Error("Data planeada inválida.");
+ if(!scheduledFor||!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:\\d{2})$/i.test(scheduledFor)||Number.isNaN(Date.parse(scheduledFor)))throw new Error("Data planeada obrigatória em formato ISO com fuso horário de Luanda.");
  const raw=body.content&&typeof body.content==="object"&&!Array.isArray(body.content)?body.content:{};
  const content={
   hook:String(raw.hook||"").trim().slice(0,1200),
