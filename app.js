@@ -53,7 +53,7 @@ nav.querySelectorAll("a").forEach(link => link.addEventListener("click", () => {
   menuButton.textContent = "☰";
 }));
 document.getElementById("year").textContent = new Date().getFullYear();
-const API_ENDPOINT = "https://niculeseu-company-api.niculeseunicolau.workers.dev/api/contact";
+const API_ENDPOINT = "/api/contact";
 const contactForm = document.getElementById("contact-form");
 const formNote = document.getElementById("form-note");
 const submitButton = contactForm.querySelector('button[type="submit"]');

@@ -4,6 +4,6 @@ export async function onRequest({ request }) {
   target.hostname = "niculeseu-company-api.niculeseunicolau.workers.dev";
   target.port = "";
   const headers = new Headers(request.headers);
-  if (!headers.has("Origin")) headers.set("Origin", "https://niculeseu-nicolau-site.pages.dev");
+  headers.set("Origin", "https://niculeseu-nicolau-site.pages.dev");
   return fetch(new Request(target.toString(), { method: request.method, headers, body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body, redirect: "manual" }));
 }
