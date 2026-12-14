@@ -6,6 +6,10 @@ workers_dev = true
 [vars]
 GEMINI_MODEL = "gemini-3.8-flash"
 GROQ_MODEL = "llama-3.3-70b-versatile"
+# Explicit operator confirmation is required before free-only model routing is enabled.
+GEMINI_FREE_QUOTA_CONFIRMED = "false"
+GROQ_FREE_QUOTA_CONFIRMED = "false"
+WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"
 
 [[d1_databases]]
 binding = "DB"
@@ -25,6 +29,9 @@ binding = "AI"
 [previews.vars]
 GEMINI_MODEL = "gemini-3.8-flash"
 GROQ_MODEL = "llama-3.3-70b-versatile"
+GEMINI_FREE_QUOTA_CONFIRMED = "false"
+GROQ_FREE_QUOTA_CONFIRMED = "false"
+WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"
 
 [[previews.d1_databases]]
 binding = "DB"
