@@ -1,6 +1,6 @@
 # PECHOTY ENTERTAINMENT — MANUAL DE VERDADE OPERACIONAL
 
-**Estado:** conteúdo fornecido pelo Fundador; aguarda registo e aprovação formal na Base de Conhecimento Central.
+**Estado:** registado na D1 de produção como versão 1 em estado draft; aguarda aprovação autenticada do Fundador na Base de Conhecimento Central.
 **Âmbito:** fonte empresarial comum para os 12 agentes Pechoty.
 **Regra de precedência:** esta fonte define identidade, posicionamento, catálogo e limites comerciais. Não substitui fontes actuais verificáveis para tendências, funcionalidades de plataformas, métricas ou factos externos.
 
