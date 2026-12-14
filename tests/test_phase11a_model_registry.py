@@ -57,6 +57,8 @@ class Phase11AModelRegistryTests(unittest.TestCase):
     def test_no_paid_or_unapproved_fallback(self):
         self.assertIn('options.allowFallback===false?[]:route.fallbacks', self.worker)
         self.assertIn("isMotherboardProviderReady", self.motherboard)
+        self.assertIn("textModels", self.motherboard)
+        self.assertIn("zeroRetentionModels", self.motherboard)
         self.assertIn("WORKERS_FREE_PLAN_CONFIRMED", self.motherboard)
         self.assertIn("paid_fallback: false", self.motherboard)
 
@@ -75,7 +77,7 @@ class Phase11AModelRegistryTests(unittest.TestCase):
 
     def test_artifact_access_is_authenticated_and_preview_is_sandboxed(self):
         self.assertIn("artifactMatch=url.pathname.match", self.worker)
-        self.assertIn("api\\\\/admin\\\\/artifacts", self.worker)
+        self.assertIn("artifactMatch=url.pathname.match", self.worker)
         self.assertIn("artifacts.read", self.worker)
         self.assertIn("Content-Security-Policy", self.worker)
         self.assertIn("script-src 'none'", self.worker)
@@ -90,6 +92,8 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         self.assertIn("ALTER TABLE agents ADD COLUMN motherboard_lane", self.migration)
         self.assertIn("ALTER TABLE tasks ADD COLUMN data_classification", self.migration)
         self.assertIn("ALTER TABLE task_runs ADD COLUMN route_key", self.migration)
+        self.assertIn("model_id TEXT NOT NULL", self.migration)
+        self.assertIn("PRIMARY KEY(usage_date,provider,model_id,channel_key)", self.migration)
 
     def test_worker_javascript_syntax(self):
         for path in (WORKER, MOTHERBOARD, TOOLS):

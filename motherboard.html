@@ -97,13 +97,13 @@ td strong{font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 
   <section class="section">
     <div class="section-head"><div><h2>05 · Barramento de ferramentas</h2><p>Adaptadores registados, risco e necessidade de aprovação.</p></div></div>
-    <article class="card"><div class="table-wrap"><table><thead><tr><th>Ferramenta</th><th>Categoria</th><th>Estado</th><th>Risco</th><th>Aprovação humana</th></tr></thead><tbody id="toolRows"></tbody></table></div></article>
+    <article class="card"><div class="table-wrap"><table><thead><tr><th>Ferramenta</th><th>Categoria</th><th>Agentes autorizados</th><th>Estado</th><th>Risco</th><th>Aprovação humana</th></tr></thead><tbody id="toolRows"></tbody></table></div></article>
   </section>
 
   <section class="section grid-two">
     <article class="card">
       <div class="section-head"><div><h2>06 · Utilização diária</h2><p>Reservas locais contabilizadas pela motherboard. Não representam o saldo oficial do fornecedor.</p></div></div>
-      <div class="table-wrap"><table><thead><tr><th>Fornecedor</th><th>Canal</th><th>Pedidos reservados</th><th>Concluídos</th><th>Caracteres de entrada / saída</th></tr></thead><tbody id="usageRows"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Fornecedor</th><th>Modelo</th><th>Canal</th><th>Pedidos reservados</th><th>Concluídos</th><th>Caracteres de entrada / saída</th></tr></thead><tbody id="usageRows"></tbody></table></div>
     </article>
     <article class="card">
       <div class="section-head"><div><h2>07 · Entrada de áudio</h2><p>Guardar um ficheiro privado para utilização posterior por SUPPORT, CREATOR ou PRODUCER.</p></div></div>
@@ -146,8 +146,8 @@ function render(data){
   boolRow("Quota gratuita para áudio",c.audio_transcription_enabled)
  ].join("");
  $("routeRows").innerHTML=routes.map(r=>'<tr><td>'+esc(channelName(r.channel_key))+'</td><td><strong>'+esc(r.provider)+'</strong><div class="muted">'+esc(r.model_id)+'</div></td><td>'+pill(r.eligible_for_public?"Elegível":"Bloqueado",r.eligible_for_public)+'</td><td>'+pill(r.eligible_for_internal?"Elegível":"Bloqueado",r.eligible_for_internal)+'</td><td>'+esc(r.priority)+'</td></tr>').join("");
- $("toolRows").innerHTML=tools.map(t=>'<tr><td><strong>'+esc(t.tool_key)+'</strong><div class="muted">'+esc(t.description)+'</div></td><td>'+esc(t.category)+'</td><td>'+pill(t.enabled?"No catálogo":"Desactivada",t.enabled)+'</td><td>'+esc(t.risk_level)+'</td><td>'+esc(t.requires_human_approval?"Sim":"Não")+'</td></tr>').join("");
- $("usageRows").innerHTML=usage.length?usage.map(u=>'<tr><td>'+esc(u.provider)+'</td><td>'+esc(channelName(u.channel_key))+'</td><td>'+esc(u.requests_reserved)+'</td><td>'+esc(u.requests_completed)+'</td><td>'+esc(u.input_characters)+' / '+esc(u.output_characters)+'</td></tr>').join(""):'<tr><td colspan="5" class="muted">Ainda não existem reservas registadas hoje.</td></tr>';
+ $("toolRows").innerHTML=tools.map(t=>'<tr><td><strong>'+esc(t.tool_key)+'</strong><div class="muted">'+esc(t.description)+'</div></td><td>'+esc(t.category)+'</td><td>'+esc((t.granted_agents||'').split(',').filter(Boolean).join(', ')||'Sem agente autorizado')+'</td><td>'+pill(t.enabled?"No catálogo":"Desactivada",t.enabled)+'</td><td>'+esc(t.risk_level)+'</td><td>'+esc(t.requires_human_approval?"Sim":"Não")+'</td></tr>').join("");
+ $("usageRows").innerHTML=usage.length?usage.map(u=>'<tr><td>'+esc(u.provider)+'</td><td>'+esc(channelName(u.channel_key))+'</td><td>'+esc(u.requests_reserved)+'</td><td>'+esc(u.requests_completed)+'</td><td>'+esc(u.input_characters)+' / '+esc(u.output_characters)+'</td></tr>').join(""):'<tr><td colspan="6" class="muted">Ainda não existem reservas registadas hoje.</td></tr>';
  const now=new Date().toLocaleString("pt-PT");
  $("pageNotice").className="status-line";
  $("pageNotice").innerHTML='<span class="dot ok"></span><span>Estado carregado da API autenticada · '+esc(now)+'</span>';
