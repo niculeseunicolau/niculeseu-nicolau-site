@@ -101,6 +101,7 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
+ if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
  if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
  if(m==="PATCH"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
