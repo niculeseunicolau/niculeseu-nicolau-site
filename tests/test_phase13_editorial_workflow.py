@@ -67,6 +67,7 @@ class Phase13EditorialWorkflowTests(unittest.TestCase):
         self.assertIn("Never publish", marketing)
         self.assertIn("Never publish", creator)
         self.assertNotIn("TAVILY_API_KEY", marketing + creator + rules)
+        self.assertNotIn("run_command", marketing + creator)
 
 
 if __name__ == "__main__":
