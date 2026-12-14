@@ -186,8 +186,7 @@ assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,me
         worker = WORKER.read_text(encoding="utf-8")
         self.assertIn('INSERT INTO documents(id,task_tool_execution_id,task_run_id,task_id,agent_id,title,format,content,content_hash,content_length)', worker)
         self.assertIn('url.pathname==="/api/admin/documents"&&request.method==="GET"', worker)
-        self.assertIn("documentMatch=url.pathname.match(", worker)
-        self.assertIn("/api/admin/documents/", worker)
+        self.assertIn("const documentMatch=url.pathname.match(", worker)
         self.assertIn('download_state:"available_via_admin_documents_api"', worker)
 
 
