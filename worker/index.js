@@ -1,5 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
-import { AGENT_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
+import { AGENT_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -124,6 +124,7 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
  if(m==="POST"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
+ if(m==="GET"&&path==="/api/admin/mothership")return "integrations.read";
  if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/leads")return "leads.read";
  if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
@@ -446,9 +447,9 @@ function parseAgentActionPlan(value,allowedTools=[]){
  });
  return {deliverable_type:parsed.deliverable_type,deliverable:parsed.deliverable.trim(),tool_calls:calls,notes:parsed.notes.slice(0,10).map(x=>x.slice(0,500))};
 }
-async function loadAgentTools(env,agentId){
+async function loadAgentTools(env,agentId,channel="standard",agentCode=""){
  const result=await env.DB.prepare("SELECT c.tool_key,c.description,c.input_schema_json,c.risk_level FROM agent_tool_catalog c JOIN agent_tool_permissions p ON p.tool_key=c.tool_key WHERE p.agent_id=? AND p.permission='allow' AND p.enabled=1 AND c.enabled=1 AND c.requires_human_approval=0 ORDER BY c.tool_key").bind(agentId).all();
- return (result.results||[]).filter(tool=>tool.tool_key!=="web.search"||Boolean(env.TAVILY_API_KEY));
+ return filterChannelTools(result.results||[],agentCode,channel,env);
 }
 async function executeAgentTool(env,agent,task,runId,call,callIndex){
  const toolKey=call.tool,args=call.arguments||{},canonical=stableJson(args);
@@ -1552,8 +1553,11 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    return json({ok:true,id:item.id,status,version:item.version});
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
+ if(url.pathname==="/api/admin/mothership"&&request.method==="GET"){
+  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY),agent_capabilities:AGENT_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env)});
+ }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({model_registry:getModelRegistrySnapshot(env),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
