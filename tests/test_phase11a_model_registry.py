@@ -37,7 +37,7 @@ class Phase11AModelRegistryTests(unittest.TestCase):
 
     def test_model_registry_is_exposed_without_secrets(self):
         self.assertIn('model_registry:getModelRegistrySnapshot(env)', self.worker)
-        self.assertIn('free_quota_status:freeOnly?"confirmed_free_billing_mode":"blocked_or_unverified"', self.worker)
+        self.assertIn('free_quota_status:freeOnly?"provider_policy_confirmed_model_quota_pending":"blocked_or_unverified"', self.worker)
         self.assertNotIn('GEMINI_API_KEY:', self.worker)
         self.assertNotIn('GROQ_API_KEY:', self.worker)
 
