@@ -119,11 +119,20 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
   const lane = normalizeExecutionChannel(channel);
   if (!lane || !modelAllowedForChannel(lane, key, model)) return false;
   const modelFlags = {
-    gemini: lane === "standard" ? "GEMINI_STANDARD_MODEL_FREE_CONFIRMED" : "GEMINI_ADVANCED_MODEL_FREE_CONFIRMED",
-    groq: lane === "standard" ? "GROQ_STANDARD_MODEL_FREE_CONFIRMED" : "GROQ_ADVANCED_MODEL_FREE_CONFIRMED",
-    workers_ai: lane === "standard" ? "WORKERS_AI_STANDARD_MODEL_FREE_CONFIRMED" : "WORKERS_AI_ADVANCED_MODEL_FREE_CONFIRMED"
+    gemini: {
+      "gemini-3.5-flash-lite": "GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED",
+      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED",
+      "gemini-4-hydrogen": "GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"
+    },
+    groq: {
+      "openai/gpt-oss-20b": "GROQ_MODEL_OPENAI_GPT_OSS_20B_FREE_CONFIRMED"
+    },
+    workers_ai: {
+      "@cf/zai-org/glm-4.7-flash": "WORKERS_AI_MODEL_GLM_47_FLASH_FREE_CONFIRMED",
+      "@cf/meta/llama-3.3-70b-instruct-fp8-fast": "WORKERS_AI_MODEL_LLAMA_33_70B_FREE_CONFIRMED"
+    }
   };
-  const flag = modelFlags[key];
+  const flag = modelFlags[key]?.[String(model || "")];
   return Boolean(flag && env[flag] === "true");
 }
 
@@ -148,10 +157,10 @@ export function providerCredentialIsPresent(env, provider) {
   return false;
 }
 
-export function eligibleProviders(env, channel, registry) {
+export function eligibleProviders(env, channel, registry, modelResolver) {
   return Object.keys(registry).filter(provider => {
     const config = registry[provider];
-    const model = channelModel(channel, provider);
+    const model = typeof modelResolver === "function" ? modelResolver(provider, channel) : channelModel(channel, provider);
     return providerCredentialIsPresent(env, provider)
       && providerBillingIsFree(env, provider)
       && modelAllowedForChannel(channel, provider, model)
@@ -204,7 +213,7 @@ export function validateChannelInput(channel, prompt) {
   return { channel: policy.id, input_characters: size, max_input_characters: policy.maxInputCharacters };
 }
 
-export function describeMothershipStatus(env, registry) {
+export function describeMothershipStatus(env, registry, modelResolver) {
   return {
     name: "PECHOTY MOTHERSHIP CORE",
     mode: "serverless_control_plane",
@@ -220,7 +229,7 @@ export function describeMothershipStatus(env, registry) {
         model: channelModel(policy.id, provider),
         credential_configured: providerCredentialIsPresent(env, provider),
         free_only_confirmed: providerBillingIsFree(env, provider),
-        eligible: eligibleProviders(env, policy.id, registry).includes(provider)
+        eligible: eligibleProviders(env, policy.id, registry, modelResolver).includes(provider)
       }))
     })),
     media_storage: env.MEDIA_BUCKET ? "configured" : "not_configured",
