@@ -101,6 +101,8 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
+ if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
+ if(m==="GET"&&/^\\/api\\/admin\\/documents\\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
  if(m==="PATCH"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
  if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/run$/i.test(path))return "tasks.execute";
@@ -517,8 +519,16 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    const format=String(args.format||"markdown").toLowerCase();
    if(title.length<3||content.length<80||content.length>50000||format!=="markdown")throw new Error("DOCUMENT_CREATE_ARGUMENTS_INVALID");
    if(/<script\\b|<iframe\\b|javascript:/i.test(content))throw new Error("DOCUMENT_CONTENT_ACTIVE_MARKUP_REJECTED");
-   result={document_id:uuid(),title,format,content,content_length:content.length,storage:"d1_task_tool_execution",download_state:"content_persisted_in_task_execution"};
-   return await finish(result);
+   const documentId=uuid(),contentHash=await tokenHash(content);
+   result={document_id:documentId,title,format,content_length:content.length,content_hash:contentHash,storage:"d1_documents",download_state:"available_via_admin_documents_api"};
+   const writes=await env.DB.batch([
+    env.DB.prepare("INSERT INTO documents(id,task_tool_execution_id,task_run_id,task_id,agent_id,title,format,content,content_hash,content_length) VALUES(?,?,?,?,?,?,?,?,?,?)")
+     .bind(documentId,existing.id,runId,task.id,agent.agent_id,title,format,content,contentHash,content.length),
+    env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'")
+     .bind(JSON.stringify(result),existing.id)
+   ]);
+   if(Number(writes?.[1]?.meta?.changes||0)!==1)throw new Error("DOCUMENT_EXECUTION_FINALIZATION_FAILED");
+   return {tool:toolKey,status:"completed",result,reused:false};
   }
   if(toolKey==="media.prepare_video"){
    const title=String(args.title||"").trim().slice(0,180);
@@ -1266,6 +1276,22 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  }
  if(url.pathname==="/api/admin/agents"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();const agents=(r.results||[]).map(agent=>({...agent,operating_profile:getAgentOperatingProfile(agent.code)}));return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
+ }
+ if(url.pathname==="/api/admin/documents"&&request.method==="GET"){
+  try{
+   const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit"))||50));
+   const offset=Math.max(0,Number(url.searchParams.get("offset"))||0);
+   const r=await env.DB.prepare("SELECT d.id,d.title,d.format,d.content_length,d.content_hash,d.task_id,d.agent_id,a.code AS agent_code,a.name AS agent_name,d.created_at FROM documents d LEFT JOIN agents a ON a.id=d.agent_id ORDER BY d.created_at DESC LIMIT ? OFFSET ?").bind(limit,offset).all();
+   return json({documents:r.results||[],limit,offset});
+  }catch{return json({error:"Document storage migration not applied"},503)}
+ }
+ const documentMatch=url.pathname.match(/^\\/api\\/admin\\/documents\\/([0-9a-f-]{36})$/i);
+ if(documentMatch&&request.method==="GET"){
+  try{
+   const document=await env.DB.prepare("SELECT d.id,d.title,d.format,d.content,d.content_length,d.content_hash,d.task_id,d.agent_id,a.code AS agent_code,a.name AS agent_name,d.created_at FROM documents d LEFT JOIN agents a ON a.id=d.agent_id WHERE d.id=?").bind(documentMatch[1]).first();
+   if(!document)return json({error:"Document not found"},404);
+   return json({document});
+  }catch{return json({error:"Document storage migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
