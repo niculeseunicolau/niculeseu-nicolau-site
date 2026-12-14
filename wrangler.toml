@@ -10,6 +10,10 @@ GROQ_MODEL = "llama-3.3-70b-versatile"
 GEMINI_FREE_QUOTA_CONFIRMED = "false"
 GROQ_FREE_QUOTA_CONFIRMED = "false"
 WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"
+GEMINI_BILLING_MODE = "unknown"
+GROQ_BILLING_MODE = "unknown"
+WORKERS_AI_BILLING_MODE = "unknown"
+WORKERS_AI_PLAN_FREE_CONFIRMED = "false"
 
 [[d1_databases]]
 binding = "DB"
