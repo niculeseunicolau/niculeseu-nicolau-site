@@ -281,7 +281,9 @@ function getModelRegistrySnapshot(env){
  return Object.entries(MODEL_REGISTRY).map(([provider,config])=>{
   const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
   const freeOnly=providerBillingIsFree(env,provider);
-  const entry={provider,configured,free_quota_status:freeOnly?"confirmed_free_billing_mode":"blocked_or_unverified",eligible_for_routing:eligibleProviders(env,"standard",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"fast",lane)).includes(provider)||eligibleProviders(env,"advanced",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"complex",lane)).includes(provider),enabled:freeOnly&&configured};
+  const standardEligible=eligibleProviders(env,"standard",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"fast",lane)).includes(provider);
+  const advancedEligible=eligibleProviders(env,"advanced",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"complex",lane)).includes(provider);
+  const entry={provider,configured,provider_free_policy_confirmed:freeOnly,free_quota_status:freeOnly?"provider_policy_confirmed_model_quota_pending":"blocked_or_unverified",eligible_for_routing:standardEligible||advancedEligible,enabled:standardEligible||advancedEligible};
   entry.channels={
    standard:{model:getProviderModel(env,provider,"fast","standard"),eligible:eligibleProviders(env,"standard",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"fast",lane)).includes(provider)},
    advanced:{model:getProviderModel(env,provider,"complex","advanced"),eligible:eligibleProviders(env,"advanced",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"complex",lane)).includes(provider)}
