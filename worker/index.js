@@ -432,9 +432,31 @@ function parseAgentActionPlan(value,allowedTools=[]){
  });
  return {deliverable_type:parsed.deliverable_type,deliverable:parsed.deliverable.trim(),tool_calls:calls,notes:parsed.notes.slice(0,10).map(x=>x.slice(0,500))};
 }
-async function loadAgentTools(env,agentId){
- const result=await env.DB.prepare("SELECT c.tool_key,c.description,c.input_schema_json,c.risk_level FROM agent_tool_catalog c JOIN agent_tool_permissions p ON p.tool_key=c.tool_key WHERE p.agent_id=? AND p.permission='allow' AND p.enabled=1 AND c.enabled=1 AND c.requires_human_approval=0 ORDER BY c.tool_key").bind(agentId).all();
- return (result.results||[]).filter(tool=>tool.tool_key!=="web.search"||Boolean(env.TAVILY_API_KEY));
+async function loadAgentTools(env,agent){
+ const result=await env.DB.prepare("SELECT c.tool_key,c.description,c.input_schema_json,c.risk_level FROM agent_tool_catalog c JOIN agent_tool_permissions p ON p.tool_key=c.tool_key WHERE p.agent_id=? AND p.permission='allow' AND p.enabled=1 AND c.enabled=1 AND c.requires_human_approval=0 ORDER BY c.tool_key").bind(agent.agent_id).all();
+ const allowlist=new Set(getAgentAllowedTools(agent.code));
+ return (result.results||[]).filter(tool=>allowlist.has(tool.tool_key)&&isMotherboardToolReady(env,tool.tool_key)&&(tool.tool_key!=="web.search"||Boolean(env.TAVILY_API_KEY)));
+}
+function safeArtifactFilename(title,extension){
+ const slug=String(title||"artifact").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,72)||"artifact";
+ return slug+"."+extension;
+}
+async function saveAiArtifact(env,agent,task,runId,artifact){
+ const content=String(artifact.content||"");
+ const bytes=new TextEncoder().encode(content).byteLength;
+ if(!content||bytes>1750000)throw new Error("AI_ARTIFACT_SIZE_OR_CONTENT_INVALID");
+ const id=uuid(),hash=await tokenHash(content),fileName=safeArtifactFilename(artifact.title,artifact.extension);
+ await env.DB.prepare("INSERT INTO ai_artifacts(id,task_id,task_run_id,agent_id,artifact_type,title,file_name,mime_type,content_encoding,content_text,content_hash,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+  .bind(id,task.id,runId,agent.agent_id,artifact.type,artifact.title,fileName,artifact.mimeType,artifact.encoding||"utf8",content,hash,agent.agent_id).run();
+ return {artifact_id:id,title:artifact.title,file_name:fileName,mime_type:artifact.mimeType,bytes,sha256:hash,download_url:"/api/admin/artifacts/"+id+"?download=1",preview_url:artifact.type==="website_preview"?"/api/admin/artifacts/"+id+"?preview=1":null};
+}
+function validateStaticPreviewHtml(value){
+ const html=String(value||"").trim();
+ if(html.length<100||html.length>120000)throw new Error("WEBSITE_PREVIEW_SIZE_INVALID");
+ if(/<\s*(script|iframe|frame|object|embed|form|input|button|meta|base|link|svg|video|audio)\b|on[a-z]+\s*=|javascript\s*:|https?:\/\//i.test(html))throw new Error("WEBSITE_PREVIEW_ACTIVE_OR_EXTERNAL_CONTENT_BLOCKED");
+ if(/@import|url\s*\(/i.test(html))throw new Error("WEBSITE_PREVIEW_EXTERNAL_RESOURCE_BLOCKED");
+ if(!/<html[\s>]/i.test(html)||!/<body[\s>]/i.test(html))throw new Error("WEBSITE_PREVIEW_DOCUMENT_STRUCTURE_REQUIRED");
+ return html;
 }
 async function executeAgentTool(env,agent,task,runId,call,callIndex){
  const toolKey=call.tool,args=call.arguments||{},canonical=stableJson(args);
