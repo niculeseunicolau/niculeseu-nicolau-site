@@ -7,7 +7,6 @@ subagent: true
 tools:
   - view_file
   - grep_search
-  - run_command
   - send_message
 ---
 
