@@ -515,6 +515,61 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    ]);
    return {tool:toolKey,status:"completed",result,reused:false};
   }
+  if(toolKey==="document.create"){
+   const title=String(args.title||"").trim().slice(0,160),format=String(args.format||"").toLowerCase(),content=String(args.content||"");
+   const mimeTypes={md:"text/markdown; charset=utf-8",txt:"text/plain; charset=utf-8",csv:"text/csv; charset=utf-8",json:"application/json; charset=utf-8"};
+   if(title.length<3||!mimeTypes[format]||content.length<20||new TextEncoder().encode(content).byteLength>180000)throw new Error("DOCUMENT_ARGUMENTS_INVALID");
+   if(format==="json"){try{JSON.parse(content)}catch{throw new Error("DOCUMENT_JSON_INVALID")}}
+   const artifact=await saveAiArtifact(env,agent,task,runId,{type:"document",title,extension:format,mimeType:mimeTypes[format],content});
+   return await finish({artifact_type:"document",...artifact});
+  }
+  if(toolKey==="image.generate"){
+   const model=MOTHERBOARD_MEDIA_MODELS.image.model;
+   if(!isMotherboardModelEligible(env,model))throw new Error("IMAGE_GENERATION_FREE_QUOTA_NOT_CONFIRMED");
+   const title=String(args.title||"Imagem Pechoty").trim().slice(0,160),prompt=String(args.prompt||"").trim().slice(0,2048);
+   if(title.length<3||prompt.length<10)throw new Error("IMAGE_GENERATION_ARGUMENTS_INVALID");
+   await reserveMotherboardUsage(env,"media",model);
+   const generated=await env.AI.run(model,{prompt,steps:4,...(Number.isInteger(args.seed)?{seed:args.seed}:{})});
+   const imageData=String(generated?.image||"");
+   if(!/^[A-Za-z0-9+/]+={0,2}$/.test(imageData)||imageData.length>1700000)throw new Error("IMAGE_OUTPUT_INVALID_OR_TOO_LARGE_FOR_D1");
+   const artifact=await saveAiArtifact(env,agent,task,runId,{type:"image",title,extension:"jpg",mimeType:"image/jpeg",encoding:"base64",content:imageData});
+   return await finish({artifact_type:"image",model,...artifact});
+  }
+  if(toolKey==="audio.transcribe"){
+   const model=MOTHERBOARD_MEDIA_MODELS.audio.model;
+   if(!isMotherboardModelEligible(env,model))throw new Error("AUDIO_TRANSCRIPTION_FREE_QUOTA_NOT_CONFIRMED");
+   const artifactId=String(args.artifact_id||"");
+   const source=await env.DB.prepare("SELECT id,title,mime_type,content_encoding,content_text,content_hash FROM ai_artifacts WHERE id=? AND artifact_type='audio_input'").bind(artifactId).first();
+   if(!source||source.content_encoding!=="base64")throw new Error("AUDIO_INPUT_ARTIFACT_NOT_FOUND");
+   if(source.content_text.length>1400000||!constantEqual(await tokenHash(source.content_text),source.content_hash))throw new Error("AUDIO_INPUT_INTEGRITY_OR_SIZE_INVALID");
+   await reserveMotherboardUsage(env,"media",model);
+   const transcription=await env.AI.run(model,{audio:source.content_text,...(args.language?{language:String(args.language).slice(0,20)}:{}),task:"transcribe"});
+   const textValue=String(transcription?.text||"").trim();
+   if(textValue.length<2)throw new Error("AUDIO_TRANSCRIPTION_EMPTY");
+   const artifact=await saveAiArtifact(env,agent,task,runId,{type:"transcript",title:"Transcrição — "+String(source.title||"Áudio").slice(0,120),extension:"txt",mimeType:"text/plain; charset=utf-8",content:textValue});
+   return await finish({artifact_type:"transcript",source_artifact_id:artifactId,word_count:Number(transcription?.word_count)||null,...artifact});
+  }
+  if(toolKey==="media.prepare_video"){
+   const title=String(args.title||"").trim().slice(0,160),platform=String(args.platform||"").trim().slice(0,80),language=String(args.language||"").trim().slice(0,30),target=Number(args.target_seconds),ratio=String(args.aspect_ratio||"");
+   if(title.length<3||platform.length<2||language.length<2||!Number.isInteger(target)||target<15||target>600||!["9:16","16:9","1:1"].includes(ratio)||!Array.isArray(args.scenes)||args.scenes.length<1||args.scenes.length>30)throw new Error("VIDEO_PACKAGE_ARGUMENTS_INVALID");
+   let total=0;const seen=new Set();
+   const scenes=args.scenes.map((item,index)=>{
+    const scene=Number(item.scene),duration=Number(item.duration_seconds),visual=String(item.visual||"").trim(),voiceover=String(item.voiceover||"").trim(),onScreen=String(item.on_screen_text||"").trim(),audioNotes=String(item.audio_notes||"").trim();
+    if(!Number.isInteger(scene)||scene<1||seen.has(scene)||!Number.isInteger(duration)||duration<1||duration>120||visual.length<5||visual.length>1200||voiceover.length>1600||onScreen.length>500||audioNotes.length>500)throw new Error("VIDEO_PACKAGE_SCENE_INVALID: "+(index+1));
+    seen.add(scene);total+=duration;
+    return {scene,duration_seconds:duration,visual,voiceover,on_screen_text:onScreen,audio_notes:audioNotes};
+   });
+   if(Math.abs(total-target)>Math.max(5,Math.round(target*0.2)))throw new Error("VIDEO_PACKAGE_DURATION_MISMATCH");
+   scenes.sort((a,b)=>a.scene-b.scene);
+   const pack={title,platform,target_duration_seconds:target,planned_duration_seconds:total,aspect_ratio:ratio,language,scenes,production_status:"preproduction_package_only",video_file_generated:false,external_publication:"not_performed"};
+   const artifact=await saveAiArtifact(env,agent,task,runId,{type:"video_package",title,extension:"json",mimeType:"application/json; charset=utf-8",content:JSON.stringify(pack,null,2)});
+   return await finish({artifact_type:"video_package",...artifact,planned_duration_seconds:total,scene_count:scenes.length,video_file_generated:false});
+  }
+  if(toolKey==="website.preview"){
+   const title=String(args.title||"").trim().slice(0,160),html=validateStaticPreviewHtml(args.html);
+   const artifact=await saveAiArtifact(env,agent,task,runId,{type:"website_preview",title,extension:"html",mimeType:"text/html; charset=utf-8",content:html});
+   return await finish({artifact_type:"website_preview",...artifact,preview_url:artifact.preview_url,publication_status:"not_published",scripts_allowed:false,external_resources_allowed:false});
+  }
   throw new Error("AGENT_TOOL_IMPLEMENTATION_MISSING: "+toolKey);
  }catch(error){
   await env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text=?,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
