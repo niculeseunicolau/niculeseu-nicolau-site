@@ -1,4 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
+import { MOTHERBOARD_CHANNELS, MOTHERBOARD_MEDIA_MODELS, AGENT_CAPABILITY_MATRIX, resolveAgentChannel, resolveMotherboardChannel, getAgentAllowedTools, isMotherboardModelEligible, isMotherboardToolReady, buildMotherboardSnapshot, getModelPolicy } from "./motherboard.mjs";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -250,7 +251,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
 const MODEL_REGISTRY = Object.freeze({
  gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
  groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
- workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
+ workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:MOTHERBOARD_CHANNELS.standard.model,fallbackModels:Object.freeze([])})
 });
 function getProviderModel(env,provider,taskClass="default"){
  const config=MODEL_REGISTRY[provider];if(!config)return null;
@@ -259,7 +260,7 @@ function getProviderModel(env,provider,taskClass="default"){
   return env[envName]||config.taskModels[taskClass]||env.GEMINI_MODEL||config.defaultModel;
  }
  if(provider==="groq"){const selected=env.GROQ_MODEL||config.defaultModel;return selected===config.legacyModel?config.defaultModel:selected;}
- if(provider==="workers_ai")return env.WORKERS_AI_MODEL||env.WORKERS_AI_EVALUATOR_MODEL||config.defaultModel;
+ if(provider==="workers_ai")return taskClass==="complex"||taskClass==="evaluator"?MOTHERBOARD_CHANNELS.advanced.model:MOTHERBOARD_CHANNELS.standard.model;
  return null;
 }
 function getModelRegistrySnapshot(env){
@@ -273,13 +274,9 @@ function getModelRegistrySnapshot(env){
 }
 function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
- const provider=["gemini","groq","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
- const taskClass=profile.model_class==="complex"?"complex":"fast";
- const configuredAgentModel=agent.model_id||null;
- const model=provider==="gemini"&&(!configuredAgentModel||configuredAgentModel===MODEL_REGISTRY.gemini.defaultModel)
-  ?getProviderModel(env,provider,taskClass):(configuredAgentModel||getProviderModel(env,provider,taskClass));
- if(profile.web_research)return {provider,model,taskClass,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
- return {provider,model,taskClass,allowFallback:true,researchBlocked:false};
+ const channel=resolveAgentChannel(agent.code,agent.execution_channel||"auto");
+ const route=resolveMotherboardChannel(env,channel);
+ return {...route,provider:"workers_ai",model:route.model,taskClass:channel,channel,allowFallback:false,researchBlocked:Boolean(profile.web_research&&!env.TAVILY_API_KEY),ready:route.eligible};
 }
 function getTrainingScenario(code,task){
  const normalized=String(code||"").toUpperCase();
@@ -311,7 +308,9 @@ function configuredModelProviders(env){
  return Object.keys(MODEL_REGISTRY).filter(provider=>{
   const config=MODEL_REGISTRY[provider];
   const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
-  return configured&&env[config.freeQuotaFlag]==="true";
+  if(!configured)return false;
+  if(provider==="workers_ai")return Object.keys(MOTHERBOARD_CHANNELS).some(channel=>resolveMotherboardChannel(env,channel).eligible);
+  return env[config.freeQuotaFlag]==="true";
  });
 }
 async function callModelProvider(env,provider,model,prompt,options={}){
@@ -501,23 +500,45 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
   throw error;
  }
 }
+async function reserveMotherboardUsage(env,channel,modelId){
+ const day=new Date().toISOString().slice(0,10);
+ const defaults={standard:40,advanced:10,media:2};
+ const envName="MOTHERBOARD_"+String(channel).toUpperCase()+"_DAILY_REQUEST_LIMIT";
+ const configured=Math.floor(Number(env[envName]||defaults[channel]||1));
+ const limit=Math.max(1,Math.min(500,Number.isFinite(configured)?configured:defaults[channel]||1));
+ const result=await env.DB.prepare("INSERT INTO ai_channel_usage(usage_date,channel,model_id,request_count) VALUES(?,?,?,1) ON CONFLICT(usage_date,channel,model_id) DO UPDATE SET request_count=request_count+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE request_count < ?").bind(day,channel,modelId,limit).run();
+ if(Number(result.meta?.changes)!==1)throw new Error("MOTHERBOARD_DAILY_REQUEST_LIMIT_REACHED: "+channel);
+ return {usage_date:day,channel,model_id:modelId,request_limit:limit};
+}
+function providerModelFreeConfirmed(env,provider,model){
+ if(provider==="workers_ai")return isMotherboardModelEligible(env,model||getProviderModel(env,"workers_ai","fast"));
+ const config=MODEL_REGISTRY[provider];return Boolean(config&&env[config.freeQuotaFlag]==="true");
+}
 async function runModel(env,provider,model,prompt,options={}){
  const requested=["gemini","groq","workers_ai"].includes(provider)?provider:"gemini";
  const allowFallback=options.allowFallback!==false;
  const requestedConfig=MODEL_REGISTRY[requested];
  const requestedConfigured=requested==="workers_ai"?Boolean(env[requestedConfig.binding]):Boolean(env[requestedConfig.credential]);
- const requestedFreeQuotaConfirmed=env[requestedConfig.freeQuotaFlag]==="true";
+ const requestedModel=model||getProviderModel(env,requested,options.taskClass||"fast");
+ const requestedFreeQuotaConfirmed=providerModelFreeConfirmed(env,requested,requestedModel);
  const available=configuredModelProviders(env);
  if(!allowFallback&&!requestedConfigured)throw new Error(requested.toUpperCase()+"_NOT_CONFIGURED");
- if(!allowFallback&&!requestedFreeQuotaConfirmed)throw new Error(requested.toUpperCase()+"_FREE_QUOTA_NOT_CONFIRMED");
+ if(!allowFallback&&!requestedFreeQuotaConfirmed)throw new Error(requested.toUpperCase()+"_MODEL_FREE_QUOTA_NOT_CONFIRMED");
  const fallbackOrder=requested==="groq"?["gemini","workers_ai"]:requested==="gemini"?["workers_ai","groq"]:["gemini","groq"];
- const order=allowFallback?[...(available.includes(requested)?[requested]:[]),...fallbackOrder.filter(candidate=>available.includes(candidate))]:[requested];
+ const order=allowFallback?[...(available.includes(requested)&&requestedFreeQuotaConfirmed?[requested]:[]),...fallbackOrder.filter(candidate=>available.includes(candidate))]:[requested];
  if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");
  const errors=[];
  for(const candidate of order){
+  const candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,options.taskClass||"fast");
+  if(!providerModelFreeConfirmed(env,candidate,candidateModel)){errors.push({provider:candidate,message:"MODEL_FREE_QUOTA_NOT_CONFIRMED"});if(!allowFallback)throw new Error(candidate.toUpperCase()+"_MODEL_FREE_QUOTA_NOT_CONFIRMED");continue;}
   try{
-   const result=await callModelProvider(env,candidate,candidate===requested?model:null,prompt,options);
-   return {...result,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
+   if(candidate==="workers_ai"){
+    const modelPolicy=getModelPolicy(candidateModel);
+    if(!modelPolicy)throw new Error("MOTHERBOARD_MODEL_NOT_REGISTERED");
+    await reserveMotherboardUsage(env,modelPolicy.quotaClass,candidateModel);
+   }
+   const result=await callModelProvider(env,candidate,candidateModel,prompt,options);
+   return {...result,channel:candidate==="workers_ai"?(getModelPolicy(candidateModel)?.key||"standard"):null,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
   }catch(error){
    errors.push({provider:candidate,message:String(error.message||error).slice(0,240)});
    if(!allowFallback)throw error;
@@ -545,7 +566,8 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
  const enabled=String(env.INDEPENDENT_VERIFIER_ENABLED||"").toLowerCase()==="true";
  const configuredLimit=Math.floor(Number(env.INDEPENDENT_VERIFIER_DAILY_LIMIT||0));
  const dailyLimit=Math.max(0,Math.min(10,configuredLimit));
- if(!enabled||!env.AI||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_UNAVAILABLE",verifier:"independent_agent"};
+ const verifierRoute=resolveMotherboardChannel(env,"advanced");
+ if(!enabled||!verifierRoute.eligible||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_UNAVAILABLE",verifier:"independent_agent"};
  if(!Array.isArray(criteria)||criteria.length===0||!criteria.every(item=>typeof item==="string"&&item.trim().length>=4))return {status:"needs_human_review",reason:"ACCEPTANCE_CRITERIA_NOT_REVIEWABLE",verifier:"independent_agent"};
  const verificationId=uuid();
  const reserve=await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) SELECT ?,?,?, 'needs_human_review','independent_agent','1.0.0',?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE (SELECT COUNT(*) FROM task_verifications WHERE verifier_type='independent_agent' AND created_at>=date('now')) < ?")
@@ -564,9 +586,9 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
   "ENTREGA A AVALIAR:\n"+String(deliverable||"").slice(0,12000)
  ].join("\n\n");
  try{
-  const model=env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const model=MOTHERBOARD_CHANNELS.advanced.model;
   const response=await Promise.race([
-   callModelProvider(env,"workers_ai",model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA}),
+   runModel(env,"workers_ai",model,prompt,{allowFallback:false,jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA,taskClass:"complex"}),
    new Promise((_,reject)=>setTimeout(()=>reject(new Error("INDEPENDENT_VERIFIER_TIMEOUT")),12000))
   ]);
   const parsed=extractJsonObject(response.answer);
