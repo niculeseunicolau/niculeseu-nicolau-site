@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "worker/index.js"
+      - "worker/mothership.js"
       - "worker/verification.js"
       - "admin.html"
       - "index.html"
