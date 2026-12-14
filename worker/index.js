@@ -1043,8 +1043,18 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
      ]);
      const context={business:workspace.name,type:workspace.business_type,timezone:workspace.timezone,policy:JSON.parse(workspace.service_policy_json||"{}"),services:services.results||[],business_hours:hours.results||[]};
      const prompt="És o assistente virtual de atendimento do negócio "+workspace.name+". Identifica-te como assistente virtual. Responde em português claro, breve e profissional. Usa apenas o contexto fornecido; não inventes preços, disponibilidade, horários, políticas ou resultados. Se não souberes, diz que a equipa confirmará. Não confirmes marcações: apenas explica que podes registar um pedido de horário, sujeito a confirmação humana. Não peças dados sensíveis. Se for clínica, nunca diagnostiques, prescrevas ou interpretes sintomas; encaminha urgências para atendimento humano e emergência. Não prometas atendimento humano imediato fora do horário. Contexto aprovado: "+JSON.stringify(context)+"\nMensagem do cliente: "+message;
-     const model=await runModel(env,"gemini",null,prompt);
-     answer=String(model.answer||"Não consegui responder neste momento. Deixe o seu contacto para a equipa dar seguimento.").slice(0,3500);
+     const standardRoute=resolveMotherboardChannel(env,"standard");
+     if(!standardRoute.eligible){
+      answer="A equipa recebeu a sua mensagem. O assistente automatizado está temporariamente indisponível; a equipa dará seguimento quando possível.";
+     }else{
+      try{
+       const model=await runModel(env,"workers_ai",standardRoute.model,prompt,{allowFallback:false,taskClass:"standard"});
+       answer=String(model.answer||"A equipa recebeu a sua mensagem e dará seguimento.").slice(0,3500);
+      }catch(error){
+       await logEvent(env,{department:"Atendimento",type:"webchat.ai_unavailable",actor_type:"system",entity_type:"conversation",entity_id:conversation.id,message:"Resposta automática temporariamente indisponível",payload:{channel:"standard",error:String(error.message||error).slice(0,160)}}).catch(()=>{});
+       answer="A equipa recebeu a sua mensagem. O assistente automatizado está temporariamente indisponível; a equipa dará seguimento quando possível.";
+      }
+     }
     }
     await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'agent','sent')").bind(uuid(),conversation.id,answer).run();
     await env.DB.prepare("UPDATE customer_conversations SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
