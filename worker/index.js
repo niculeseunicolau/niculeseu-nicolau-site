@@ -568,6 +568,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
  const configuredLimit=Math.floor(Number(env.INDEPENDENT_VERIFIER_DAILY_LIMIT||0));
  const dailyLimit=Math.max(0,Math.min(10,configuredLimit));
  if(!enabled||!env.AI||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_UNAVAILABLE",verifier:"independent_agent"};
+ if(!configuredModelProviders(env,"advanced").includes("workers_ai"))return {status:"needs_human_review",reason:"WORKERS_AI_FREE_ONLY_POLICY_NOT_CONFIRMED",verifier:"independent_agent",daily_limit:dailyLimit};
  if(!Array.isArray(criteria)||criteria.length===0||!criteria.every(item=>typeof item==="string"&&item.trim().length>=4))return {status:"needs_human_review",reason:"ACCEPTANCE_CRITERIA_NOT_REVIEWABLE",verifier:"independent_agent"};
  const verificationId=uuid();
  const reserve=await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) SELECT ?,?,?, 'needs_human_review','independent_agent','1.0.0',?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE (SELECT COUNT(*) FROM task_verifications WHERE verifier_type='independent_agent' AND created_at>=date('now')) < ?")
@@ -586,9 +587,9 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
   "ENTREGA A AVALIAR:\n"+String(deliverable||"").slice(0,12000)
  ].join("\n\n");
  try{
-  const model=env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const model=getProviderModel(env,"workers_ai","complex","advanced");
   const response=await Promise.race([
-   callModelProvider(env,"workers_ai",model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA}),
+   callModelProvider(env,"workers_ai",model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA,channel:"advanced",maxOutputTokens:2048}),
    new Promise((_,reject)=>setTimeout(()=>reject(new Error("INDEPENDENT_VERIFIER_TIMEOUT")),12000))
   ]);
   const parsed=extractJsonObject(response.answer);
@@ -1266,10 +1267,20 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const title=String(body.title||"").trim().slice(0,160),description=String(body.description||"").trim().slice(0,4000),agentId=String(body.agent_id||"").trim(),priority=String(body.priority||"normal");
+  const title=String(body.title||"").trim().slice(0,160),description=String(body.description||"").trim().slice(0,4000),agentId=String(body.agent_id||"").trim(),priority=String(body.priority||"normal"),requestedChannel=String(body.execution_channel||"auto").trim().toLowerCase();
   if(title.length<3)return json({error:"Task title is required"},422);
   if(!priorities.includes(priority))return json({error:"Invalid priority"},422);
-  try{if(agentId){const a=await env.DB.prepare("SELECT id FROM agents WHERE id=? AND status='active'").bind(agentId).first();if(!a)return json({error:"Agent not available"},422)}const id=uuid();await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by) VALUES(?,?,?,?,?,'pending','founder')").bind(id,title,description,agentId||null,priority).run();return json({ok:true,id},201)}catch{return json({error:"Unable to create task"},503)}
+  if(!["auto","standard","advanced"].includes(requestedChannel))return json({error:"Invalid execution channel"},422);
+  try{
+   if(agentId){
+    const agent=await env.DB.prepare("SELECT id,code FROM agents WHERE id=? AND status='active'").bind(agentId).first();
+    if(!agent)return json({error:"Agent not available"},422);
+    if(requestedChannel!=="auto"&&!AGENT_CAPABILITY_MATRIX[String(agent.code||"").toUpperCase()]?.includes(requestedChannel))return json({error:"Agent not authorized for channel"},422);
+   }
+   const id=uuid();
+   await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,execution_channel) VALUES(?,?,?,?,?,'pending','founder',?)").bind(id,title,description,agentId||null,priority,requestedChannel).run();
+   return json({ok:true,id,execution_channel:requestedChannel},201);
+  }catch(error){return json({error:"Unable to create task",detail:String(error.message||error).slice(0,180)},503)}
  }
  const taskMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})$/i);
  if(taskMatch&&request.method==="PATCH"){
