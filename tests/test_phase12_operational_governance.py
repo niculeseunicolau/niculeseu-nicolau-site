@@ -77,6 +77,9 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         self.assertNotIn("attempt_count=max_attempts,last_error='A prerequisite task failed or was cancelled'", source)
         self.assertIn("AS dependency_state", source)
         self.assertIn("THEN 'blocked' WHEN EXISTS", source)
+        self.assertIn("AND t.archived_at IS NULL AND t.attempt_count", source)
+        self.assertIn('if(task.archived_at)return json({error:"TASK_ARCHIVED"},409)', source)
+        self.assertIn("allowFallback:true,channel:orchestrationChannel", source)
 
     def test_provider_configuration_errors_are_not_retried(self):
         source = WORKER.read_text(encoding="utf-8")
