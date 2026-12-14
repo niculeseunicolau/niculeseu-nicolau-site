@@ -609,7 +609,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
 async function executeTask(env,taskId,triggerType="manual"){
  let runId=null,claimed=false;
  try{
-  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
+  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.execution_channel,t.status,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
   if(!task)return json({error:"Task not found"},404);
   if(!task.agent_id||!task.code)return json({error:"Atribua um agente activo antes de executar"},422);
   if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
@@ -624,25 +624,25 @@ async function executeTask(env,taskId,triggerType="manual"){
   claimed=true;
   const attempt=Number(task.attempt_count||0)+1;
   runId=uuid();
-  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
-  await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
+  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,execution_channel,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",runtime.channel,task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
+  await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{channel:runtime.channel,provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
   if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY para SCOUT/RESEARCH. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
-  const availableTools=await loadAgentTools(env,agent.agent_id);
+  const availableTools=await loadAgentTools(env,agent.agent_id,runtime.channel,agent.code);
   if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
   const toolPrompt=availableTools.map(tool=>({tool:tool.tool_key,description:tool.description,input_schema:(()=>{try{return JSON.parse(tool.input_schema_json||"{}")}catch{return {}}})()}));
   let criteria=[];try{criteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{criteria=null}
-  const prompt=buildAgentExecutionPrompt(agent,task.title+"\n"+task.description+dependencyContext,context.prompt,"execução operacional")
+  const prompt=buildChannelContract(runtime.channel,agent.code)+"\n\n"+buildAgentExecutionPrompt(agent,task.title+"\n"+task.description+dependencyContext,context.prompt,"execução operacional")
    +"\n\nCRITÉRIOS DE ACEITAÇÃO:\n"+(Array.isArray(criteria)&&criteria.length?criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n"):"Entregável completo, factual e verificável.")
    +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
-  const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA});
+  const channelInput=validateChannelInput(runtime.channel,prompt);const channelPolicyForRun=channelPolicy(runtime.channel);const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
   const plan=parseAgentActionPlan(result.answer,availableTools);
   if(getAgentOperatingProfile(agent.code).web_research&&!plan.tool_calls.some(call=>call.tool==="web.search"))throw new Error("WEB_RESEARCH_ACTION_REQUIRED: o agente não executou a pesquisa web obrigatória.");
   const toolResults=[];
   for(let index=0;index<plan.tool_calls.length;index++)toolResults.push(await executeAgentTool(env,agent,task,runId,plan.tool_calls[index],index));
-  const outputText="ENTREGÁVEL — "+plan.deliverable_type.toUpperCase()+"\n\n"+plan.deliverable+"\n\nACÇÕES E FERRAMENTAS EXECUTADAS:\n"+(toolResults.length?toolResults.map(item=>item.tool+" — "+item.status+"\n"+JSON.stringify(item.result)).join("\n\n"):"Nenhuma acção de ferramenta necessária ou autorizada para esta tarefa.")+(plan.notes.length?"\n\nNOTAS DE EXECUÇÃO:\n- "+plan.notes.join("\n- "):"");
-  const resultJson=JSON.stringify({deliverable_type:plan.deliverable_type,deliverable:plan.deliverable,tool_results:toolResults,notes:plan.notes,provider:result.provider,model:result.model,correlation_id:task.correlation_id||null});
+  const outputText="NAVE-MÃE — CANAL "+runtime.channel.toUpperCase()+"\n\nENTREGÁVEL — "+plan.deliverable_type.toUpperCase()+"\n\n"+plan.deliverable+"\n\nACÇÕES E FERRAMENTAS EXECUTADAS:\n"+(toolResults.length?toolResults.map(item=>item.tool+" — "+item.status+"\n"+JSON.stringify(item.result)).join("\n\n"):"Nenhuma acção de ferramenta necessária ou autorizada para esta tarefa.")+(plan.notes.length?"\n\nNOTAS DE EXECUÇÃO:\n- "+plan.notes.join("\n- "):"");
+  const resultJson=JSON.stringify({execution_channel:runtime.channel,channel_input:channelInput,deliverable_type:plan.deliverable_type,deliverable:plan.deliverable,tool_results:toolResults,notes:plan.notes,provider:result.provider,model:result.model,correlation_id:task.correlation_id||null});
   const deterministicVerification=verifyTaskResult({criteria,outputText,deliverable:plan.deliverable,toolResults});
   await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uuid(),taskId,runId,deterministicVerification.status,"deterministic","1.0.0",JSON.stringify(criteria),JSON.stringify(deterministicVerification)).run();
   let verification=deterministicVerification;
@@ -657,7 +657,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   await logEvent(env,{department:agent.department,type:"task.verification_"+verification.status,actor_type:"system",actor_id:"deterministic-verifier",entity_type:"task",entity_id:taskId,message:"Verificação "+verification.status+" para: "+task.title,payload:{run_id:runId,verifier_version:"1.0.0",checks:verification.checks,reason:verification.reason}});
   await logEvent(env,{department:agent.department,type:"task.execution_completed",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" entregou: "+task.title,payload:{run_id:runId,provider:result.provider,model:result.model,tool_count:toolResults.length,tools:toolResults.map(item=>item.tool),attempt,verification_status:verification.status}});
   await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,?,?,?)").bind(uuid(),agent.department,agent.agent_id,taskId,"Entrega submetida para verificação: "+task.title+"\n"+outputText.slice(0,12000)).run();
-  return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null,tool_executions:toolResults,result:outputText,verification,attempt,correlation_id:task.correlation_id||null});
+  return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,execution_channel:runtime.channel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null,tool_executions:toolResults,result:outputText,verification,attempt,correlation_id:task.correlation_id||null});
  }catch(error){
   const message=String(error.message||error).slice(0,1000);
   if(claimed){
