@@ -29,6 +29,7 @@ import {
   filterChannelTools,
   modelAllowedForChannel,
   providerBillingIsFree,
+  modelFreeQuotaIsConfirmed,
   resolveExecutionChannel,
   validateChannelInput
 } from "./worker/mothership.js";
@@ -47,6 +48,9 @@ const noBilling = {AI:{}, WORKERS_AI_FREE_QUOTA_CONFIRMED:"true", WORKERS_AI_BIL
 assert(!providerBillingIsFree(noBilling, "workers_ai"), "Workers AI requires explicit Free plan confirmation");
 const freeWorkers = {...noBilling, WORKERS_AI_PLAN_FREE_CONFIRMED:"true"};
 assert(providerBillingIsFree(freeWorkers, "workers_ai"), "Workers AI can pass only after all free controls are confirmed");
+assert(!modelFreeQuotaIsConfirmed(freeWorkers, "workers_ai", "advanced", "@cf/zai-org/glm-4.7-flash"), "model quota must remain blocked until exact channel quota confirmation");
+const approvedWorkersModel = {...freeWorkers, WORKERS_AI_ADVANCED_MODEL_FREE_CONFIRMED:"true"};
+assert(modelFreeQuotaIsConfirmed(approvedWorkersModel, "workers_ai", "advanced", "@cf/zai-org/glm-4.7-flash"), "exact model quota confirmation should unlock only its channel");
 
 const tools = [
   {tool_key:"knowledge.search"},
@@ -61,9 +65,12 @@ const producerAdvanced = filterChannelTools(tools, "PRODUCER", "advanced", {
   MEDIA_BUCKET:{}, AI:{},
   WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",
   WORKERS_AI_BILLING_MODE:"free",
-  WORKERS_AI_PLAN_FREE_CONFIRMED:"true"
+  WORKERS_AI_PLAN_FREE_CONFIRMED:"true",
+  WORKERS_AI_ADVANCED_MODEL_FREE_CONFIRMED:"true"
 });
 assert(producerAdvanced.map(x=>x.tool_key).join(",") === "knowledge.search,image.generate,audio.transcribe", "PRODUCER advanced tools must follow the matrix");
+const producerPreparation = filterChannelTools(tools.concat([{tool_key:"media.prepare_video"},{tool_key:"document.create"}]), "PRODUCER", "advanced", {});
+assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,media.prepare_video", "video preparation should work without R2; binary image/audio must stay blocked");
 """
         result = subprocess.run(
             ["node", "--experimental-default-type=module", "--input-type=module", "-e", script],
