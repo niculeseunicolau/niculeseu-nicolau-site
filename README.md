@@ -95,13 +95,14 @@ The official handoff remains manual through [Meta Business Suite](https://busine
 
 Antigravity workspace profiles live in `.agents/agents/`:
 - `pechoty-marketing` maps to the existing `MARKETING` role.
-- `pechoty-creator` maps to the existing `CREATOR` role.
-- Shared operating constraints are in `.agents/AGENTS.md`; research and visual-production procedures are in `.agents/skills/`.
-These are workspace profiles, not additional Pechoty OS agents. They do not receive Worker secrets. Tavily and Pinterest are used only when a real authorized connection is available; otherwise the agents use structured public research and report the limitation.
+- `pechoty-producer` maps to the existing `PRODUCER` role for roteiro/redacção.
+- `pechoty-creator` maps to the existing `CREATOR` role for design/direcção visual.
+- Founder-supplied company truth is maintained in `.agents/knowledge/pechoty-operational-truth.md`; shared constraints are in `.agents/AGENTS.md`; viral content workflow is in `.agents/skills/viral-content-production/`.
+These are workspace profiles, not additional Pechoty OS agents. The company-truth file is a repository reference awaiting registration and Founder approval in Central Knowledge Base; it is not yet asserted as approved production knowledge. They do not receive Worker secrets. Tavily and Pinterest are used only when a real authorized connection is available; otherwise the agents use structured public research and report the limitation.
 
 The task review queue exposes all unarchived tasks in `needs_human_review`. Founder-only archival preserves the original task and verification status, stores a reason and audit event, and does not certify the task. Archived pending tasks are excluded from manual execution and Cron dispatch. Dependency failures are shown as blocked without consuming retry attempts; permanent provider-configuration errors fail fast. The independent verifier's daily quota uses the Africa/Luanda calendar day.
 
-Feature-branch validation on 14 Dec 2026 passed 55 automated tests. The feature branch has not been merged or deployed to production. Public HTTP end-to-end smoke testing and a successful scheduled agent execution remain unverified.
+Feature-branch validation on 14 Dec 2026 passed 55 automated tests before the Founder truth/playbook additions; the updated suite must pass again before merge. The feature branch has not been merged or deployed to production. Public HTTP end-to-end smoke testing and a successful scheduled agent execution remain unverified.
 ## Security principles
 
 - `ADMIN_TOKEN` is held only as a Cloudflare Worker Secret and is exchanged for a server-side session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
