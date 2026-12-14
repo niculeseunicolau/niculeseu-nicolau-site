@@ -80,6 +80,8 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         self.assertIn("AND t.archived_at IS NULL AND t.attempt_count", source)
         self.assertIn('if(task.archived_at)return json({error:"TASK_ARCHIVED"},409)', source)
         self.assertIn("allowFallback:true,channel:orchestrationChannel", source)
+        self.assertIn("can_verify:session.role===\"founder\"", source)
+        self.assertIn("can_archive:session.role===\"founder\"", source)
 
     def test_provider_configuration_errors_are_not_retried(self):
         source = WORKER.read_text(encoding="utf-8")
