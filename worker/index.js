@@ -275,7 +275,9 @@ function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
  const provider=["gemini","groq","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
  const taskClass=profile.model_class==="complex"?"complex":"fast";
- const model=agent.model_id||getProviderModel(env,provider,taskClass);
+ const configuredAgentModel=agent.model_id||null;
+ const model=provider==="gemini"&&(!configuredAgentModel||configuredAgentModel===MODEL_REGISTRY.gemini.defaultModel)
+  ?getProviderModel(env,provider,taskClass):(configuredAgentModel||getProviderModel(env,provider,taskClass));
  if(profile.web_research)return {provider,model,taskClass,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
  return {provider,model,taskClass,allowFallback:true,researchBlocked:false};
 }
