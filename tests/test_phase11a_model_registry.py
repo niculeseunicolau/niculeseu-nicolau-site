@@ -74,7 +74,8 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         self.assertIn("AGENT_TOOL_NOT_AUTHORIZED", self.worker)
 
     def test_artifact_access_is_authenticated_and_preview_is_sandboxed(self):
-        self.assertIn('/api/admin/artifacts/', self.worker)
+        self.assertIn("artifactMatch=url.pathname.match", self.worker)
+        self.assertIn("api\\\\/admin\\\\/artifacts", self.worker)
         self.assertIn("artifacts.read", self.worker)
         self.assertIn("Content-Security-Policy", self.worker)
         self.assertIn("script-src 'none'", self.worker)

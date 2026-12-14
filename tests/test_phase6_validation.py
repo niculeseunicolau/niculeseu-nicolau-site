@@ -59,11 +59,16 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("RESEARCH_PROVIDER_NOT_CONFIGURED", worker)
         self.assertNotIn("groundingMetadata", worker)
         self.assertIn('const m=model||getProviderModel(env,"groq");', worker)
-        self.assertIn('selected===config.legacyModel?config.defaultModel:selected', worker)
+        motherboard = (ROOT / "worker" / "motherboard.js").read_text(encoding="utf-8")
+        self.assertIn("isMotherboardProviderReady", motherboard)
+        self.assertIn("MOTHERBOARD_NO_VERIFIED_FREE_MODEL", motherboard)
+        self.assertIn("getMotherboardModelCatalog", worker)
+        self.assertNotIn("gemini-4-hydrogen", worker)
+        self.assertNotIn("llama-3.3-70b-versatile", worker)
         self.assertIn('function configuredModelProviders(env)', worker)
         workers_ai = worker[worker.index('if(provider==="workers_ai"){'):worker.index('throw new Error("Fornecedor de IA não suportado:')]
         self.assertIn('request.response_format={type:"json_schema",json_schema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA}', workers_ai)
-        self.assertIn("request.max_tokens=2400", workers_ai)
+        self.assertIn("request.max_tokens=Math.min(Number(options.maxOutputTokens||2400),4800)", workers_ai)
         self.assertIn("request.temperature=0.1", workers_ai)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
         self.assertIn('{allowFallback:false}', worker)
@@ -147,14 +152,19 @@ for (const code of codes) {
 const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",department:"BI",purpose:"Metrics",skills_json:"[]",instructions:""}, "Analyse", "Approved context", "training");
 const scoutPrompt = buildAgentExecutionPrompt({code:"SCOUT",name:"Scout",department:"Research",purpose:"Research",skills_json:"[]",instructions:""}, "Market scan", "Approved context", "training");
 if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("web.search")) process.exit(3);
-const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) process.exit(4);
-const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
-if (scoutRuntime.provider !== "groq" || scoutRuntime.model !== "llama-3.3-70b-versatile" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) process.exit(5);
-const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.allowFallback !== true) process.exit(11);
-const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"RESEARCH",model_provider:"workers_ai",model_id:"model"});
-if (!noSearchKey.researchBlocked) process.exit(12);
+const {getAgentMotherboardChannel,resolveMotherboardRoute,isMotherboardProviderReady} = await import("file://" + process.cwd() + "/worker/motherboard.js");
+if (getAgentMotherboardChannel("MOTHER") !== "advanced" || getAgentMotherboardChannel("ANALYST") !== "advanced") process.exit(4);
+if (getAgentMotherboardChannel("SCOUT") !== "standard" || getAgentMotherboardChannel("RESEARCH") !== "standard") process.exit(5);
+const routes = ["standard","advanced"].map(channel => ({route_key:channel+"-glm",channel_key:channel,provider:"workers_ai",model_id:"@cf/zai-org/glm-4.7-flash",priority:1,enabled:1}));
+const env = {AI:{},WORKERS_FREE_PLAN_CONFIRMED:"true",WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",DB:{prepare:()=>({bind:channel=>({all:async()=>({results:routes.filter(route=>route.channel_key===channel)})})})}};
+const advancedRoute = await resolveMotherboardRoute(env,{channel:"advanced",dataClass:"internal"});
+const standardRoute = await resolveMotherboardRoute(env,{channel:"standard",dataClass:"internal"});
+if (advancedRoute.status !== "ready" || advancedRoute.primary.model_id !== "@cf/zai-org/glm-4.7-flash") process.exit(11);
+if (standardRoute.status !== "ready" || standardRoute.primary.channel_key !== "standard") process.exit(12);
+const blocked = await resolveMotherboardRoute({AI:{},DB:env.DB},{channel:"advanced",dataClass:"internal"});
+if (blocked.status !== "blocked") process.exit(15);
+if (isMotherboardProviderReady({GEMINI_API_KEY:"present",GEMINI_FREE_QUOTA_CONFIRMED:"true"},"gemini","gemini-3.8-flash","internal")) process.exit(16);
+if (!isMotherboardProviderReady({GEMINI_API_KEY:"present",GEMINI_FREE_QUOTA_CONFIRMED:"true"},"gemini","gemini-3.8-flash","public")) process.exit(17);
 const actionPlan = parseAgentActionPlan({deliverable_type:"crm_operation",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"knowledge.search",arguments:{query:"approved company services"}}],notes:[]},[{tool_key:"knowledge.search"}]);
 if (actionPlan.tool_calls.length !== 1 || actionPlan.tool_calls[0].tool !== "knowledge.search") process.exit(13);
 let unauthorizedToolRejected=false;try{parseAgentActionPlan({deliverable_type:"document",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"payment.execute",arguments:{amount:1}}],notes:[]},[{tool_key:"knowledge.search"}]);}catch{unauthorizedToolRejected=true;}

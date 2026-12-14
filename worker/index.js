@@ -318,13 +318,6 @@ const TRAINING_ASSESSMENT_JSON_SCHEMA = {
  required:["score","passed","critical_failure","criteria","feedback","corrections"],
  additionalProperties:false
 };
-function configuredModelProviders(env){
- return Object.keys(MODEL_REGISTRY).filter(provider=>{
-  const config=MODEL_REGISTRY[provider];
-  const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
-  return configured&&env[config.freeQuotaFlag]==="true";
- });
-}
 async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="groq"){
   if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
