@@ -107,6 +107,7 @@ function permissionFor(method,path){
  if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/verify$/i.test(path))return "tasks.verify";
  if(m==="POST"&&path==="/api/admin/ai/chat")return "ai.use";
  if(m==="POST"&&path==="/api/admin/orchestrate")return "tasks.orchestrate";
+ if(m==="POST"&&path==="/api/admin/orchestrate")return "tasks.orchestrate";
  if(m==="GET"&&path==="/api/admin/approvals")return "approvals.read";
  if(m==="POST"&&path==="/api/admin/approvals")return "approvals.request";
  if(m==="PATCH"&&/^\/api\/admin\/approvals\/[0-9a-f-]{36}$/i.test(path))return "approvals.decide";
@@ -294,6 +295,21 @@ function getTrainingScenario(code,task){
  }
  return "";
 }
+const ORCHESTRATION_PLAN_SCHEMA = {
+ type:"object",
+ properties:{
+  tasks:{type:"array",minItems:1,maxItems:8,items:{type:"object",properties:{
+   title:{type:"string",minLength:3,maxLength:160},
+   description:{type:"string",minLength:10,maxLength:4000},
+   agent_code:{type:"string",enum:["MOTHER","SCOUT","RESEARCH","ANALYST","CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNITY","OPERATIONS","ADMIN"]},
+   priority:{type:"string",enum:["low","normal","high","urgent"]},
+   depends_on:{type:"array",maxItems:7,items:{type:"integer",minimum:0,maximum:7}},
+   acceptance_criteria:{type:"array",minItems:1,maxItems:5,items:{type:"string",minLength:5,maxLength:240}},
+   execution_channel:{type:"string",enum:["auto","standard","advanced"]}
+  },required:["title","description","agent_code","priority","depends_on","acceptance_criteria","execution_channel"],additionalProperties:false}}
+ },
+ required:["tasks"],additionalProperties:false
+};
 const TRAINING_ASSESSMENT_JSON_SCHEMA = {
  type:"object",
  properties:{
@@ -1197,10 +1213,11 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const trainingTask=task+(trainingScenario?"\n\n"+trainingScenario:"");
    const trainingAgent={...module,department:module.domain,skills_json:module.skills_json||module.competencies_json};
    const runtime=getAgentRuntimeConfig(env,trainingAgent);
+   if(!runtime.ready)return json({error:"MOTHERBOARD_CHANNEL_NOT_READY",channel:runtime.channel,model:runtime.model,blockers:runtime.blockers},503);
 if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESEARCH_TOOL_NOT_EXECUTED",message:"O simulador de formação não executa ferramentas externas. SCOUT/RESEARCH devem ser avaliados numa tarefa operacional com pesquisa web real; esta simulação foi bloqueada para não fabricar fontes."},409);
    const context=await loadApprovedContext(env,module.domain,trainingTask);
    const prompt=buildAgentExecutionPrompt(trainingAgent,trainingTask,context.prompt,"formação controlada")+"\n\nCURRÍCULO DE FORMAÇÃO:\n"+String(module.curriculum_json||"{}")+"\n\nCOMPETÊNCIAS A DEMONSTRAR:\n"+String(module.competencies_json||"[]");
-    const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback});
+    const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:false,taskClass:runtime.taskClass});
     const deliverable=work.answer;
    const rubric=getAgentTrainingRubric(code,module.evaluation_rubric_json);
    if(!Array.isArray(rubric)||!rubric.length||rubric.some(item=>!item.criterion||!Number.isFinite(Number(item.weight))||Number(item.weight)<=0))throw new Error("TRAINING_RUBRIC_INVALID");
