@@ -248,9 +248,9 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
- gemini:Object.freeze({credential:"GEMINI_API_KEY",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
- groq:Object.freeze({credential:"GROQ_API_KEY",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
- workers_ai:Object.freeze({binding:"AI",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
+ groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
+ workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
 });
 function getProviderModel(env,provider,taskClass="default"){
  const config=MODEL_REGISTRY[provider];if(!config)return null;
@@ -265,7 +265,8 @@ function getProviderModel(env,provider,taskClass="default"){
 function getModelRegistrySnapshot(env){
  return Object.entries(MODEL_REGISTRY).map(([provider,config])=>{
   const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
-  const entry={provider,configured,default_model:getProviderModel(env,provider),free_quota_status:"not_verified",enabled:configured};
+  const freeQuotaConfirmed=env[config.freeQuotaFlag]==="true";
+  const entry={provider,configured,default_model:getProviderModel(env,provider),free_quota_status:freeQuotaConfirmed?"confirmed_by_operator":"not_verified",eligible_for_routing:configured&&freeQuotaConfirmed,enabled:configured&&freeQuotaConfirmed};
   if(provider==="gemini")entry.task_models={fast:getProviderModel(env,provider,"fast"),complex:getProviderModel(env,provider,"complex"),evaluator:getProviderModel(env,provider,"evaluator")};
   return entry;
  });
@@ -307,7 +308,8 @@ const TRAINING_ASSESSMENT_JSON_SCHEMA = {
 function configuredModelProviders(env){
  return Object.keys(MODEL_REGISTRY).filter(provider=>{
   const config=MODEL_REGISTRY[provider];
-  return provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
+  const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
+  return configured&&env[config.freeQuotaFlag]==="true";
  });
 }
 async function callModelProvider(env,provider,model,prompt,options={}){
