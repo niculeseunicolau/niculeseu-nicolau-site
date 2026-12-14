@@ -1082,7 +1082,58 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   await logSecurity(env,{type:"auth.permission_denied",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:requiredPermission||"route_not_registered",resource_type:"route",resource_id:request.method+" "+url.pathname,request_id:request.headers.get("CF-Ray")||null}).catch(()=>{});
   return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);
  }
- const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
+ if(url.pathname==="/api/admin/motherboard"&&request.method==="GET"){
+  try{
+   const snapshot=buildMotherboardSnapshot(env);
+   const day=new Date().toISOString().slice(0,10);
+   const usage=await env.DB.prepare("SELECT channel,model_id,request_count,updated_at FROM ai_channel_usage WHERE usage_date=? ORDER BY channel,model_id").bind(day).all();
+   return json({...snapshot,usage_date:day,local_request_usage:usage.results||[],usage_semantics:"Contadores locais de pedidos; não representam o consumo de Neurons comunicado pela Cloudflare."});
+  }catch(error){return json({error:"Motherboard status unavailable",detail:String(error.message||error).slice(0,180)},503)}
+ }
+ if(url.pathname==="/api/admin/artifacts/audio"&&request.method==="POST"){
+  if(Number(request.headers.get("Content-Length")||0)>1600000)return json({error:"Audio upload too large"},413);
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const title=String(body.title||"Audio").trim().slice(0,160);
+  const fileName=String(body.file_name||"audio-upload").replace(/[^A-Za-z0-9._-]/g,"_").slice(0,100)||"audio-upload";
+  const mimeType=String(body.mime_type||"").toLowerCase();
+  const content=String(body.content_base64||"");
+  const allowedMime=new Set(["audio/mpeg","audio/mp3","audio/wav","audio/x-wav","audio/mp4","audio/m4a","audio/webm","audio/ogg","audio/flac"]);
+  if(title.length<2||!allowedMime.has(mimeType)||content.length<64||content.length>1400000||!/^[A-Za-z0-9+/]+={0,2}$/.test(content))return json({error:"Audio metadata or Base64 content invalid"},422);
+  let binary;
+  try{binary=atob(content)}catch{return json({error:"Malformed Base64 audio"},422)}
+  if(binary.length<32||binary.length>1050000)return json({error:"Audio file size outside the supported range"},413);
+  try{
+   const id=uuid(),hash=await tokenHash(content);
+   await env.DB.prepare("INSERT INTO ai_artifacts(id,artifact_type,title,file_name,mime_type,content_encoding,content_text,content_hash,created_by) VALUES(?,'audio_input',?,?,?,'base64',?,?,?)")
+    .bind(id,title,fileName,mimeType,content,hash,session.actor_id).run();
+   await logEvent(env,{department:"Produção",type:"artifact.audio_uploaded",actor_type:session.role,actor_id:session.actor_id,entity_type:"artifact",entity_id:id,message:"Ficheiro de áudio recebido para transcrição",payload:{mime_type:mimeType,bytes:binary.length}});
+   return json({ok:true,artifact_id:id,title,file_name:fileName,mime_type:mimeType,bytes:binary.length,download_url:"/api/admin/artifacts/"+id+"?download=1",transcription_tool:"audio.transcribe"},201);
+  }catch(error){return json({error:"Unable to store audio input",detail:String(error.message||error).slice(0,180)},503)}
+ }
+ const artifactMatch=url.pathname.match(/^\\/api\\/admin\\/artifacts\\/([0-9a-f-]{36})$/i);
+ if(artifactMatch&&request.method==="GET"){
+  try{
+   const artifact=await env.DB.prepare("SELECT id,artifact_type,title,file_name,mime_type,content_encoding,content_text,content_hash,created_at FROM ai_artifacts WHERE id=?").bind(artifactMatch[1]).first();
+   if(!artifact)return json({error:"Artifact not found"},404);
+   if(!artifact.content_hash||!constantEqual(await tokenHash(artifact.content_text),artifact.content_hash))return json({error:"Artifact integrity check failed"},409);
+   const wantsPreview=url.searchParams.get("preview")==="1",wantsDownload=url.searchParams.get("download")==="1";
+   if(wantsPreview){
+    if(artifact.artifact_type!=="website_preview"||artifact.content_encoding!=="utf8")return json({error:"Preview is only available for static website artifacts"},415);
+    return new Response(artifact.content_text,{status:200,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store",...securityHeaders,...cors,"Content-Security-Policy":"sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; script-src 'none'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"}});
+   }
+   const metadata={id:artifact.id,artifact_type:artifact.artifact_type,title:artifact.title,file_name:artifact.file_name,mime_type:artifact.mime_type,content_encoding:artifact.content_encoding,content_hash:artifact.content_hash,created_at:artifact.created_at};
+   if(!wantsDownload)return json({artifact:metadata,download_url:"/api/admin/artifacts/"+artifact.id+"?download=1",preview_url:artifact.artifact_type==="website_preview"?"/api/admin/artifacts/"+artifact.id+"?preview=1":null});
+   let payload;
+   if(artifact.content_encoding==="base64"){
+    const decoded=atob(artifact.content_text),bytes=new Uint8Array(decoded.length);
+    for(let i=0;i<decoded.length;i++)bytes[i]=decoded.charCodeAt(i);
+    payload=bytes;
+   }else payload=artifact.content_text;
+   const safeName=String(artifact.file_name||"artifact").replace(/[^A-Za-z0-9._-]/g,"_").slice(0,120)||"artifact";
+   return new Response(payload,{status:200,headers:{"Content-Type":artifact.mime_type||"application/octet-stream","Content-Disposition":'attachment; filename="'+safeName+'"',"Cache-Control":"no-store",...securityHeaders,...cors}});
+  }catch(error){return json({error:"Artifact retrieval failed",detail:String(error.message||error).slice(0,180)},503)}
+ }
+ const enableWebchatMatch=url.pathname.match(/^\\/api\\/admin\\/customer-workspaces\\/([0-9a-f-]{36})\\/webchat\\/enable$/i);
  if(enableWebchatMatch&&request.method==="POST"){
   const workspace=await env.DB.prepare("SELECT id,slug FROM client_workspaces WHERE id=?").bind(enableWebchatMatch[1]).first();
   if(!workspace)return json({error:"Workspace não encontrado."},404);
@@ -1660,7 +1711,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({model_registry:getModelRegistrySnapshot(env),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  return json({motherboard:buildMotherboardSnapshot(env),model_registry:getModelRegistrySnapshot(env),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
