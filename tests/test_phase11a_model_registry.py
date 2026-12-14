@@ -19,7 +19,10 @@ class Phase11AModelRegistryTests(unittest.TestCase):
             self.assertIn(provider + ':Object.freeze(', self.worker)
 
     def test_free_quota_confirmation_is_required_for_routing(self):
-        self.assertIn('return configured&&env[config.freeQuotaFlag]==="true";', self.worker)
+        mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
+        self.assertIn('env[flags[0]] !== "true" || env[flags[1]] !== "free"', mothership)
+        self.assertIn('WORKERS_AI_PLAN_FREE_CONFIRMED !== "true"', mothership)
+        self.assertIn('modelFreeQuotaIsConfirmed(env, provider, channel, model)', mothership)
         for flag in (
             "GEMINI_FREE_QUOTA_CONFIRMED",
             "GROQ_FREE_QUOTA_CONFIRMED",
@@ -28,13 +31,13 @@ class Phase11AModelRegistryTests(unittest.TestCase):
             self.assertIn(flag + ' = "false"', self.wrangler)
 
     def test_fallback_is_limited_to_eligible_configured_providers(self):
-        self.assertIn('const available=configuredModelProviders(env);', self.worker)
+        self.assertIn('const available=configuredModelProviders(env,channel);', self.worker)
         self.assertIn('...fallbackOrder.filter(candidate=>available.includes(candidate))', self.worker)
         self.assertIn('if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");', self.worker)
 
     def test_model_registry_is_exposed_without_secrets(self):
         self.assertIn('model_registry:getModelRegistrySnapshot(env)', self.worker)
-        self.assertIn('free_quota_status:freeQuotaConfirmed?"confirmed_by_operator":"not_verified"', self.worker)
+        self.assertIn('free_quota_status:freeOnly?"provider_policy_confirmed_model_quota_pending":"blocked_or_unverified"', self.worker)
         self.assertNotIn('GEMINI_API_KEY:', self.worker)
         self.assertNotIn('GROQ_API_KEY:', self.worker)
 

@@ -41,7 +41,7 @@ class Phase6Validation(unittest.TestCase):
 
     def test_operational_provider_fallback_and_public_site_hygiene(self) -> None:
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
-        self.assertIn("function configuredModelProviders(env)", worker)
+        self.assertIn('function configuredModelProviders(env,channel="standard")', worker)
         self.assertIn("async function callModelProvider", worker)
         self.assertIn("allowFallback", worker)
         self.assertIn("INDEPENDENT_EVALUATOR_UNAVAILABLE", worker)
@@ -58,9 +58,9 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("web.search", worker)
         self.assertIn("RESEARCH_PROVIDER_NOT_CONFIGURED", worker)
         self.assertNotIn("groundingMetadata", worker)
-        self.assertIn('const m=model||getProviderModel(env,"groq");', worker)
-        self.assertIn('selected===config.legacyModel?config.defaultModel:selected', worker)
-        self.assertIn('function configuredModelProviders(env)', worker)
+        self.assertIn('const m=model||getProviderModel(env,"groq",options.channel==="advanced"?"complex":"fast",options.channel||"standard");', worker)
+        self.assertIn('const legacy=env.GROQ_MODEL===config.legacyModel?config.defaultModel:env.GROQ_MODEL;', worker)
+        self.assertIn('function configuredModelProviders(env,channel="standard")', worker)
         workers_ai = worker[worker.index('if(provider==="workers_ai"){'):worker.index('throw new Error("Fornecedor de IA não suportado:')]
         self.assertIn('request.response_format={type:"json_schema",json_schema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA}', workers_ai)
         self.assertIn("request.max_tokens=2400", workers_ai)
@@ -93,7 +93,7 @@ class Phase6Validation(unittest.TestCase):
         start = worker.index("function extractJsonObject(text){")
         end = worker.index("async function runModel", start)
         helpers = worker[start:end]
-        script = helpers + r"""
+        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + r"""
 const rubric = [{criterion: "Rigor", weight: 60}, {criterion: "Completude", weight: 40}];
 const valid = {
   score: 91,
@@ -133,7 +133,7 @@ if (!missingCriterionRejected) process.exit(5);
         start = worker.index("const AGENT_OPERATING_PROFILES = {")
         end = worker.index("async function runModel(env,provider,model,prompt,options={})", start)
         helpers = worker[start:end]
-        script = helpers + r"""
+        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + r"""
 const codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
 if (Object.keys(AGENT_OPERATING_PROFILES).length !== 12) process.exit(1);
 for (const code of codes) {
@@ -150,9 +150,9 @@ if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !sco
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) process.exit(4);
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
-if (scoutRuntime.provider !== "groq" || scoutRuntime.model !== "llama-3.3-70b-versatile" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) process.exit(5);
+if (scoutRuntime.provider !== "groq" || scoutRuntime.model !== "openai/gpt-oss-20b" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) process.exit(5);
 const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.allowFallback !== true) process.exit(11);
+if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.model !== "gemini-3.5-flash-lite" || approvedSearchRuntime.allowFallback !== true) process.exit(11);
 const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"RESEARCH",model_provider:"workers_ai",model_id:"model"});
 if (!noSearchKey.researchBlocked) process.exit(12);
 const actionPlan = parseAgentActionPlan({deliverable_type:"crm_operation",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"knowledge.search",arguments:{query:"approved company services"}}],notes:[]},[{tool_key:"knowledge.search"}]);
