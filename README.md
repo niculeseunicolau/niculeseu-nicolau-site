@@ -101,7 +101,7 @@ These are workspace profiles, not additional Pechoty OS agents. They do not rece
 
 The task review queue exposes all unarchived tasks in `needs_human_review`. Founder-only archival preserves the original task and verification status, stores a reason and audit event, and does not certify the task. Archived pending tasks are excluded from manual execution and Cron dispatch. Dependency failures are shown as blocked without consuming retry attempts; permanent provider-configuration errors fail fast. The independent verifier's daily quota uses the Africa/Luanda calendar day.
 
-Feature-branch validation on 14 Dec 2026 passed 54 automated tests. The feature branch has not been merged or deployed to production. Public HTTP end-to-end smoke testing and a successful scheduled agent execution remain unverified.
+Feature-branch validation on 14 Dec 2026 passed 55 automated tests. The feature branch has not been merged or deployed to production. Public HTTP end-to-end smoke testing and a successful scheduled agent execution remain unverified.
 ## Security principles
 
 - `ADMIN_TOKEN` is held only as a Cloudflare Worker Secret and is exchanged for a server-side session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
