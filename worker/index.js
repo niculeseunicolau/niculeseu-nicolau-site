@@ -101,7 +101,7 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
- if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
+ if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="GET"&&/^\\/api\\/admin\\/documents\\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
  if(m==="PATCH"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
@@ -1285,7 +1285,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    return json({documents:r.results||[],limit,offset});
   }catch{return json({error:"Document storage migration not applied"},503)}
  }
- const documentMatch=url.pathname.match(/^\\/api\\/admin\\/documents\\/([0-9a-f-]{36})$/i);
+ const documentMatch=url.pathname.match(/^\/api\/admin\/documents\/([0-9a-f-]{36})$/i);
  if(documentMatch&&request.method==="GET"){
   try{
    const document=await env.DB.prepare("SELECT d.id,d.title,d.format,d.content,d.content_length,d.content_hash,d.task_id,d.agent_id,a.code AS agent_code,a.name AS agent_name,d.created_at FROM documents d LEFT JOIN agents a ON a.id=d.agent_id WHERE d.id=?").bind(documentMatch[1]).first();
