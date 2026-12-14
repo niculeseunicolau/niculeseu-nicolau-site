@@ -19,8 +19,9 @@ class AgentScheduleTests(unittest.TestCase):
         for agent in agents:
             self.assertRegex(schedule, rf"\b{agent}:\[\[", f"Missing schedule for {agent}")
 
-    def test_company_break_is_enforced_before_task_dispatch(self):
-        self.assertIn('if(minute>=720&&minute<870)return {skipped:"company_break"', SOURCE)
+    def test_dispatch_has_no_unrequested_midday_blackout(self):
+        self.assertNotIn('company_break', SOURCE)
+        self.assertIn('if(hour<7||hour>=23)return {skipped:"outside_operating_window"', SOURCE)
 
     def test_dispatch_only_selects_agents_inside_their_schedule(self):
         self.assertIn(".find(task=>isAgentScheduled(task.code,minute))", SOURCE)

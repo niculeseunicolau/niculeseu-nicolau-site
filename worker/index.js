@@ -107,6 +107,7 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
  if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/run$/i.test(path))return "tasks.execute";
  if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/verify$/i.test(path))return "tasks.verify";
+ if(m==="POST"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}\/archive$/i.test(path))return "tasks.archive";
  if(m==="POST"&&path==="/api/admin/ai/chat")return "ai.use";
  if(m==="POST"&&path==="/api/admin/orchestrate")return "tasks.orchestrate";
  if(m==="GET"&&path==="/api/admin/approvals")return "approvals.read";
@@ -116,6 +117,10 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/department-messages")return "messages.write";
  if(m==="GET"&&path==="/api/admin/events")return "events.read";
  if(m==="GET"&&/^\/api\/admin\/knowledge\/[0-9a-f-]{36}\/versions$/i.test(path))return "knowledge.read";
+ if(m==="GET"&&path==="/api/admin/editorial-packages")return "editorial_packages.read";
+ if(m==="POST"&&path==="/api/admin/editorial-packages")return "editorial_packages.write";
+ if(m==="PATCH"&&/^\/api\/admin\/editorial-packages\/[0-9a-f-]{36}$/i.test(path))return "editorial_packages.write";
+ if(m==="POST"&&/^\/api\/admin\/editorial-packages\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path))return "editorial_packages.approve";
  if(m==="GET"&&path==="/api/admin/knowledge")return "knowledge.read";
  if(m==="POST"&&path==="/api/admin/knowledge")return "knowledge.write";
  if(m==="PATCH"&&/^\/api\/admin\/knowledge\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
@@ -156,6 +161,43 @@ Não inventes preços, serviços, disponibilidade, clientes, métricas, fontes o
 Pagamentos, contratos, publicação pública, mensagens externas, contacto em massa, confirmações e compromissos comerciais exigem aprovação humana e evidência.
 Trabalha em português claro. Regista resultados, evidências, erros e dependências; se uma ferramenta ou fornecedor falhar, declara o bloqueio e não marques o trabalho como concluído.`;
 function uuid(){return crypto.randomUUID()}
+function normalizeEditorialPackage(body){
+ const allowedChannels=new Set(["youtube","instagram","tiktok","facebook","paid_traffic"]);
+ const channel=String(body.channel||"").trim().toLowerCase();
+ const title=String(body.title||"").trim().slice(0,180);
+ const campaign=String(body.campaign||"").trim().slice(0,120);
+ const objective=String(body.objective||"").trim().slice(0,1000);
+ const audience=String(body.audience||"").trim().slice(0,500);
+ const scheduledFor=body.scheduled_for?String(body.scheduled_for).trim().slice(0,40):null;
+ if(title.length<3)throw new Error("Título do pacote obrigatório.");
+ if(!allowedChannels.has(channel))throw new Error("Canal editorial inválido.");
+ if(!scheduledFor||!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2})?(?:Z|[+-]\\d{2}:\\d{2})$/i.test(scheduledFor)||Number.isNaN(Date.parse(scheduledFor)))throw new Error("Data planeada obrigatória em formato ISO com fuso horário de Luanda.");
+ const raw=body.content&&typeof body.content==="object"&&!Array.isArray(body.content)?body.content:{};
+ const content={
+  hook:String(raw.hook||"").trim().slice(0,1200),
+  script:String(raw.script||"").trim().slice(0,12000),
+  seo_caption:String(raw.seo_caption||"").trim().slice(0,4000),
+  hashtags:Array.isArray(raw.hashtags)?raw.hashtags.map(x=>String(x).trim().slice(0,60)).filter(Boolean).slice(0,30):[],
+  image_prompt:String(raw.image_prompt||"").trim().slice(0,4000),
+  video_prompt:String(raw.video_prompt||"").trim().slice(0,6000),
+  ad_copy:String(raw.ad_copy||"").trim().slice(0,3000),
+  ad_angle:String(raw.ad_angle||"").trim().slice(0,1000),
+  audience:String(raw.audience||audience).trim().slice(0,500),
+  cta:String(raw.cta||"").trim().slice(0,500),
+  ab_variants:Array.isArray(raw.ab_variants)?raw.ab_variants.map(x=>String(x).trim().slice(0,1200)).filter(Boolean).slice(0,4):[]
+ };
+ if(content.hook.length<8||content.script.length<20||content.seo_caption.length<10||content.image_prompt.length<10||content.video_prompt.length<10)throw new Error("O pacote exige hook, roteiro, legenda SEO e prompts visual e vídeo completos.");
+ if(channel==="paid_traffic"&&(!content.ad_copy||!content.ad_angle||!content.audience||content.ab_variants.length<2))throw new Error("Tráfego pago exige público, ângulo, copy e pelo menos duas variantes A/B.");
+ const sourceInput=Array.isArray(body.source_references)?body.source_references:[];
+ if(sourceInput.length>20)throw new Error("Máximo de 20 referências por pacote.");
+ const sourceReferences=sourceInput.map(item=>{
+  const url=String(item.url||"").trim().slice(0,1000);
+  if(!/^https?:\/\/[^\s]+$/i.test(url))throw new Error("Cada referência deve conter um URL HTTP(S) válido.");
+  return {title:String(item.title||"Fonte consultada").trim().slice(0,180),url,publisher:String(item.publisher||"").trim().slice(0,100),observed_at:String(item.observed_at||"").trim().slice(0,40)||null};
+ });
+ return {title,campaign,objective,audience,scheduledFor,channel,content,sourceReferences};
+}
+
 async function ensureConversation(env,id){if(id){const row=await env.DB.prepare("SELECT id FROM ai_conversations WHERE id=? AND status='open'").bind(id).first();if(row)return id}const next=uuid();await env.DB.prepare("INSERT INTO ai_conversations(id,title,channel) VALUES(?,?,'internal')").bind(next,"Conversa com a IA Mãe").run();return next}
 function knowledgeTokens(value){
  const stop=new Set(["para","com","sem","uma","uns","das","dos","que","por","the","and","for","from","this","that","are","was","como","mais","sobre","entre","pela","pelo","nas","nos","aos"]);
@@ -614,7 +656,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
  if(!configuredModelProviders(env,"advanced").includes("workers_ai"))return {status:"needs_human_review",reason:"WORKERS_AI_FREE_ONLY_POLICY_NOT_CONFIRMED",verifier:"independent_agent",daily_limit:dailyLimit};
  if(!Array.isArray(criteria)||criteria.length===0||!criteria.every(item=>typeof item==="string"&&item.trim().length>=4))return {status:"needs_human_review",reason:"ACCEPTANCE_CRITERIA_NOT_REVIEWABLE",verifier:"independent_agent"};
  const verificationId=uuid();
- const reserve=await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) SELECT ?,?,?, 'needs_human_review','independent_agent','1.0.0',?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE (SELECT COUNT(*) FROM task_verifications WHERE verifier_type='independent_agent' AND created_at>=date('now')) < ?")
+ const reserve=await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) SELECT ?,?,?, 'needs_human_review','independent_agent','1.0.0',?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE (SELECT COUNT(*) FROM task_verifications WHERE verifier_type='independent_agent' AND julianday(created_at)>=julianday(datetime('now','+1 hour','start of day','-1 hour'))) < ?")
   .bind(verificationId,task.id,runId,JSON.stringify(criteria),JSON.stringify({reason:"INDEPENDENT_VERIFIER_ATTEMPT_RESERVED"}),dailyLimit).run();
  if(Number(reserve.meta?.changes)!==1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DAILY_LIMIT_REACHED",verifier:"independent_agent",daily_limit:dailyLimit};
  const criteriaText=criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n");
@@ -653,8 +695,9 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
 async function executeTask(env,taskId,triggerType="manual"){
  let runId=null,claimed=false;
  try{
-  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.execution_channel,t.status,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
+  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.execution_channel,t.status,t.archived_at,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
   if(!task)return json({error:"Task not found"},404);
+  if(task.archived_at)return json({error:"TASK_ARCHIVED"},409);
   if(!task.agent_id||!task.code)return json({error:"Atribua um agente activo antes de executar"},422);
   if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
   if(Number(task.attempt_count||0)>=Number(task.max_attempts||3))return json({error:"TASK_RETRY_LIMIT_REACHED"},409);
@@ -663,7 +706,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   const predecessors=await env.DB.prepare("SELECT p.id,p.title,p.result FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND p.status='completed' AND p.verification_status='passed' ORDER BY p.created_at LIMIT 5").bind(taskId).all();
   const dependencyContext=(predecessors.results||[]).map((item,index)=>"\n\nENTREGA DA ETAPA ANTERIOR "+(index+1)+" — "+item.title+"\n"+String(item.result||"").slice(0,10000)).join("").slice(0,40000);
   const agent={...task},runtime=getAgentRuntimeConfig(env,agent);
-  const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
+  const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND archived_at IS NULL AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
   if(Number(claim.meta.changes)!==1)return json({error:"Task already claimed, delayed or retry limit reached"},409);
   claimed=true;
   const attempt=Number(task.attempt_count||0)+1;
@@ -705,7 +748,7 @@ async function executeTask(env,taskId,triggerType="manual"){
  }catch(error){
   const message=String(error.message||error).slice(0,1000);
   if(claimed){
-   const permanent=/TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
+   const permanent=/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
    await env.DB.prepare("UPDATE tasks SET status='failed',attempt_count=CASE WHEN ?=1 THEN max_attempts ELSE attempt_count END,last_error=?,available_at=CASE WHEN ?=1 THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,(1 << attempt_count))||' minutes') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(permanent?1:0,message,permanent?1:0,taskId).run().catch(()=>{});
   }
   if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(message,runId).run().catch(()=>{});
@@ -741,15 +784,16 @@ async function processScheduledTasks(env,cron){
  const minute=luandaMinuteOfDay();
  const hour=Math.floor(minute/60);
  if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour,minute};
- if(minute>=720&&minute<870)return {skipped:"company_break",hour,minute};
+ 
  await env.DB.batch([
   env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text='Execution lease expired; safe retry required',lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
   env.DB.prepare("UPDATE task_runs SET status='failed',error_text='Task execution lease expired',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='running' AND task_id IN (SELECT id FROM tasks WHERE status='in_progress' AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))"),
   env.DB.prepare("UPDATE tasks SET status='failed',last_error='Execution lease expired; safe retry scheduled',available_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+2 minutes'),claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='in_progress' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') AND attempt_count<max_attempts"),
   env.DB.prepare("UPDATE tasks SET status='failed',attempt_count=max_attempts,last_error='Execution lease expired; retry limit reached',claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='in_progress' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') AND attempt_count>=max_attempts"),
-  env.DB.prepare("UPDATE tasks SET status='failed',attempt_count=max_attempts,last_error='A prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
+  env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))"),
+  env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
- const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.attempt_count<t.max_attempts AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
+ const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
  const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
  if(!candidate)return {processed:0,reason:"no_ready_task_for_scheduled_agent",minute,checked:(candidates.results||[]).length,cron};
  await executeTask(env,candidate.id,"scheduler");
@@ -1294,7 +1338,12 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }catch{return json({error:"Document storage migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").all();return json({tasks:r.results||[]})}catch{return json({error:"Workspace migration not applied"},503)}
+  try{
+   const includeArchived=session.role==="founder"&&url.searchParams.get("include_archived")==="true";
+   const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,t.archived_at,t.archived_by,t.archive_reason,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) AS failed_dependencies,CASE WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) THEN 'blocked' WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) THEN 'waiting' ELSE 'ready' END AS dependency_state,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE (?=1 OR t.archived_at IS NULL) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").bind(includeArchived?1:0).all();
+   const summary=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM tasks WHERE verification_status='needs_human_review' AND archived_at IS NULL AND status<>'in_progress') AS review_queue_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))) AS blocked_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))) AS waiting_count,(SELECT COUNT(*) FROM tasks WHERE archived_at IS NOT NULL) AS archived_count").first();
+   return json({tasks:r.results||[],summary:summary||{},can_verify:session.role==="founder",can_archive:session.role==="founder"});
+  }catch{return json({error:"Workspace migration 0017 not applied"},503)}
  }
  const taskVerifyMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/verify$/i);
  if(taskVerifyMatch&&request.method==="POST"){
@@ -1324,6 +1373,23 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    return json({ok:true,task_id:taskId,verification_status:status,review});
   }catch(error){return json({error:"Unable to record human verification.",detail:String(error.message||error).slice(0,300)},503)}
  }
+ const taskArchiveMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/archive$/i);
+ if(taskArchiveMatch&&request.method==="POST"){
+  if(session.role!=="founder")return json({error:"Only Founder may archive tasks."},403);
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const reason=String(body.reason||"").trim().slice(0,2000);
+  if(reason.length<10)return json({error:"A reason of at least 10 characters is required."},422);
+  try{
+   const task=await env.DB.prepare("SELECT id,title,status,verification_status,archived_at FROM tasks WHERE id=?").bind(taskArchiveMatch[1]).first();
+   if(!task)return json({error:"Task not found."},404);
+   if(task.archived_at)return json({error:"Task already archived."},409);
+   if(task.status==="in_progress"||task.verification_status!=="needs_human_review")return json({error:"Only tasks awaiting human review and not currently running can be archived."},409);
+   const changed=await env.DB.prepare("UPDATE tasks SET archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),archived_by=?,archive_reason=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND archived_at IS NULL AND status=? AND status<>'in_progress' AND verification_status='needs_human_review'").bind(session.actor_id,reason,task.id,task.status).run();
+   if(Number(changed.meta.changes)!==1)return json({error:"Task changed during archival; reload and retry."},409);
+   await logEvent(env,{type:"task.archived",actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:task.id,message:"Tarefa arquivada após triagem humana: "+task.title,payload:{reason}});
+   return json({ok:true,task_id:task.id,archived:true,verification_status:"needs_human_review"});
+  }catch(error){return json({error:"Unable to archive task.",detail:String(error.message||error).slice(0,250)},503)}
+ }
  if(url.pathname==="/api/admin/tasks"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const title=String(body.title||"").trim().slice(0,160),description=String(body.description||"").trim().slice(0,4000),agentId=String(body.agent_id||"").trim(),priority=String(body.priority||"normal"),requestedChannel=String(body.execution_channel||"auto").trim().toLowerCase();
@@ -1345,7 +1411,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(taskMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=String(body.status||"");if(!taskStatuses.includes(status))return json({error:"Invalid task status"},422);
-  try{const r=await env.DB.prepare("UPDATE tasks SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,taskMatch[1]).run();if(!r.meta.changes)return json({error:"Task not found"},404);return json({ok:true})}catch{return json({error:"Unable to update task"},503)}
+  try{const r=await env.DB.prepare("UPDATE tasks SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND archived_at IS NULL").bind(status,taskMatch[1]).run();if(!r.meta.changes)return json({error:"Task not found"},404);return json({ok:true})}catch{return json({error:"Unable to update task"},503)}
  }
  if(url.pathname==="/api/admin/ai/chat"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -1361,7 +1427,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const chatChannel=requestedChannel==="auto"?resolveExecutionChannel({agentCode:"MOTHER",title:message}):resolveExecutionChannel({requestedChannel,agentCode:"MOTHER"});
    const prompt=buildChannelContract(chatChannel,"MOTHER")+"\n\n"+[SYSTEM_PROMPT,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+message].join("\n\n");
    validateChannelInput(chatChannel,prompt);
-   const result=await runModel(env,"gemini",getProviderModel(env,"gemini",chatChannel==="advanced"?"complex":"fast",chatChannel),prompt,{channel:chatChannel,maxOutputTokens:channelPolicy(chatChannel).maxOutputTokens});
+   const result=await runModel(env,"gemini",getProviderModel(env,"gemini",chatChannel==="advanced"?"complex":"fast",chatChannel),prompt,{allowFallback:true,channel:chatChannel,maxOutputTokens:channelPolicy(chatChannel).maxOutputTokens});
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content,model) VALUES(?,?,'model',?,?)").bind(uuid(),conversationId,result.answer,result.model).run();
    return json({conversation_id:conversationId,answer:result.answer,execution_channel:chatChannel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null});
   }catch(error){return json({error:"Não foi possível processar a conversa com os fornecedores disponíveis.",detail:String(error.message||error).slice(0,400)},503)}
@@ -1378,7 +1444,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const prompt=buildChannelContract(orchestrationChannel,"MOTHER")+"\n\n"+
     "És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve APENAS JSON válido no formato "+planShape+". Escolhe standard para pesquisa, texto, síntese, classificação e CRM corrente; advanced para código, arquitectura, análise complexa e produção. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. acceptance_criteria deve ter 1 a 5 condições verificáveis. Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
    validateChannelInput(orchestrationChannel,prompt);
-   const result=await runModel(env,"gemini",getProviderModel(env,"gemini","complex",orchestrationChannel),prompt,{channel:orchestrationChannel,maxOutputTokens:channelPolicy(orchestrationChannel).maxOutputTokens});
+   const result=await runModel(env,"gemini",getProviderModel(env,"gemini","complex",orchestrationChannel),prompt,{allowFallback:true,channel:orchestrationChannel,maxOutputTokens:channelPolicy(orchestrationChannel).maxOutputTokens});
    const raw=result.answer.replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,"");
    const jsonText=raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1);const plan=JSON.parse(jsonText);
    if(!Array.isArray(plan.tasks)||!plan.tasks.length||plan.tasks.length>8)throw new Error("Plano inválido ou fora do limite");
@@ -1512,6 +1578,57 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{return json({error:"Memory version history unavailable"},503)}
  }
 
+ if(url.pathname==="/api/admin/editorial-packages"&&request.method==="GET"){
+  const status=String(url.searchParams.get("status")||"");
+  if(status&&!["draft","awaiting_approval","approved","rejected"].includes(status))return json({error:"Invalid editorial status"},400);
+  try{
+   const r=await env.DB.prepare("SELECT id,title,campaign,objective,audience,scheduled_for,channels_json,content_json,source_references_json,status,approved_by,approved_at,created_by,created_at,updated_at FROM editorial_packages WHERE (?='' OR status=?) ORDER BY CASE status WHEN 'awaiting_approval' THEN 0 WHEN 'draft' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,COALESCE(scheduled_for,created_at) ASC LIMIT 100").bind(status,status).all();
+   return json({packages:r.results||[],can_write:session.role==="founder"||session.role==="operator",can_approve:session.role==="founder"});
+  }catch(error){return json({error:"Editorial package schema unavailable",detail:String(error.message||error).slice(0,200)},503)}
+ }
+ if(url.pathname==="/api/admin/editorial-packages"&&request.method==="POST"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  let item;try{item=normalizeEditorialPackage(body)}catch(error){return json({error:String(error.message||error)},422)}
+  const id=uuid(),status=body.submit_for_approval===true?"awaiting_approval":"draft";
+  try{
+   await env.DB.prepare("INSERT INTO editorial_packages(id,title,campaign,objective,audience,scheduled_for,channels_json,content_json,source_references_json,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id,item.title,item.campaign||null,item.objective||null,item.audience||null,item.scheduledFor,JSON.stringify([item.channel]),JSON.stringify(item.content),JSON.stringify(item.sourceReferences),status,session.actor_id).run();
+   await logEvent(env,{department:"Marketing",type:"editorial.package.created",actor_type:session.role,actor_id:session.actor_id,entity_type:"editorial_package",entity_id:id,message:"Pacote editorial criado: "+item.title,payload:{channel:item.channel,status,scheduled_for:item.scheduledFor}});
+   return json({ok:true,id,status},201);
+  }catch(error){return json({error:"Unable to save editorial package",detail:String(error.message||error).slice(0,220)},503)}
+ }
+ const editorialPackageMatch=url.pathname.match(/^\/api\/admin\/editorial-packages\/([0-9a-f-]{36})$/i);
+ if(editorialPackageMatch&&request.method==="PATCH"){
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  let item;try{item=normalizeEditorialPackage(body)}catch(error){return json({error:String(error.message||error)},422)}
+  try{
+   const current=await env.DB.prepare("SELECT id,status,updated_at FROM editorial_packages WHERE id=?").bind(editorialPackageMatch[1]).first();
+   if(!current)return json({error:"Editorial package not found"},404);
+   if(!["draft","rejected"].includes(current.status))return json({error:"Only draft or rejected packages can be edited"},409);
+   if(String(body.expected_updated_at||"")!==String(current.updated_at||""))return json({error:"Package changed since it was loaded. Reload before editing."},409);
+   const nextStatus=body.submit_for_approval===true?"awaiting_approval":"draft";
+   const changed=await env.DB.prepare("UPDATE editorial_packages SET title=?,campaign=?,objective=?,audience=?,scheduled_for=?,channels_json=?,content_json=?,source_references_json=?,status=?,approval_id=NULL,approved_by=NULL,approved_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('draft','rejected') AND updated_at=?").bind(item.title,item.campaign||null,item.objective||null,item.audience||null,item.scheduledFor,JSON.stringify([item.channel]),JSON.stringify(item.content),JSON.stringify(item.sourceReferences),nextStatus,current.id,current.updated_at).run();
+   if(Number(changed.meta.changes)!==1)return json({error:"Package changed during update. Reload and retry."},409);
+   await logEvent(env,{department:"Marketing",type:"editorial.package.updated",actor_type:session.role,actor_id:session.actor_id,entity_type:"editorial_package",entity_id:current.id,message:"Pacote editorial actualizado: "+item.title,payload:{channel:item.channel,status:nextStatus}});
+   return json({ok:true,id:current.id,status:nextStatus});
+  }catch(error){return json({error:"Unable to update editorial package",detail:String(error.message||error).slice(0,220)},503)}
+ }
+ const editorialDecisionMatch=url.pathname.match(/^\/api\/admin\/editorial-packages\/([0-9a-f-]{36})\/(approve|reject)$/i);
+ if(editorialDecisionMatch&&request.method==="POST"){
+  if(session.role!=="founder")return json({error:"Only Founder may approve editorial packages."},403);
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const decision=editorialDecisionMatch[2],note=String(body.note||"").trim().slice(0,1000);
+  if(decision==="reject"&&note.length<10)return json({error:"A rejection reason of at least 10 characters is required."},422);
+  try{
+   const current=await env.DB.prepare("SELECT id,title,status FROM editorial_packages WHERE id=?").bind(editorialDecisionMatch[1]).first();
+   if(!current)return json({error:"Editorial package not found"},404);
+   if(current.status!=="awaiting_approval")return json({error:"Only packages awaiting Founder approval can be decided."},409);
+   const nextStatus=decision==="approve"?"approved":"rejected";
+   const changed=await env.DB.prepare("UPDATE editorial_packages SET status=?,approved_by=?,approved_at=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='awaiting_approval'").bind(nextStatus,decision==="approve"?session.actor_id:null,decision==="approve"?new Date().toISOString():null,current.id).run();
+   if(Number(changed.meta.changes)!==1)return json({error:"Package changed during decision. Reload and retry."},409);
+   await logEvent(env,{department:"Marketing",type:"editorial.package."+decision,actor_type:"founder",actor_id:session.actor_id,entity_type:"editorial_package",entity_id:current.id,message:"Fundador "+(decision==="approve"?"aprovou":"rejeitou")+" o pacote editorial: "+current.title,payload:{note}});
+   return json({ok:true,id:current.id,status:nextStatus,external_publish:false,billing_enabled:false});
+  }catch(error){return json({error:"Unable to decide editorial package",detail:String(error.message||error).slice(0,220)},503)}
+ }
  if(url.pathname==="/api/admin/knowledge"&&request.method==="GET"){
   const department=url.searchParams.get("department")||"",status=url.searchParams.get("status")||"",type=url.searchParams.get("type")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100);
   const limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200),clauses=[],params=[];

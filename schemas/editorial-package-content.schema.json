@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EditorialPackageContent",
+  "type": "object",
+  "properties": {
+    "hook": {"type": "string", "description": "Opening hook intended for the first three seconds"},
+    "script": {"type": "string"},
+    "seo_caption": {"type": "string"},
+    "hashtags": {"type": "array", "items": {"type": "string"}},
+    "image_prompt": {"type": "string"},
+    "video_prompt": {"type": "string"},
+    "ad_copy": {"type": "string"},
+    "ad_angle": {"type": "string"},
+    "audience": {"type": "string"},
+    "cta": {"type": "string"},
+    "ab_variants": {"type": "array", "items": {"type": "string"}, "description": "A/B copy variants as compact labelled strings"}
+  },
+  "required": ["hook", "script", "seo_caption", "image_prompt", "video_prompt"],
+  "additionalProperties": false
+}
