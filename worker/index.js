@@ -1,4 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
+import { getAgentMotherboardChannel, getMotherboardModelCatalog, getMotherboardSnapshot, isMotherboardProviderReady, resolveMotherboardRoute, reserveMotherboardRequest, settleMotherboardRequest } from "./motherboard.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -248,38 +249,44 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
- gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
- groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
- workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
+ groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",fallbackModels:Object.freeze([])}),
+ workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",accountPlanFlag:"WORKERS_FREE_PLAN_CONFIRMED",defaultModel:"@cf/zai-org/glm-4.7-flash",imageModel:"@cf/black-forest-labs/flux-1-schnell",audioModel:"@cf/openai/whisper",fallbackModels:Object.freeze([])})
 });
 function getProviderModel(env,provider,taskClass="default"){
  const config=MODEL_REGISTRY[provider];if(!config)return null;
- if(provider==="gemini"){
-  const envName=taskClass==="complex"?"GEMINI_COMPLEX_MODEL":taskClass==="evaluator"?"GEMINI_EVALUATOR_MODEL":"GEMINI_FAST_MODEL";
-  return env[envName]||config.taskModels[taskClass]||env.GEMINI_MODEL||config.defaultModel;
- }
- if(provider==="groq"){const selected=env.GROQ_MODEL||config.defaultModel;return selected===config.legacyModel?config.defaultModel:selected;}
- if(provider==="workers_ai")return env.WORKERS_AI_MODEL||env.WORKERS_AI_EVALUATOR_MODEL||config.defaultModel;
+ if(provider==="gemini")return taskClass==="complex"?config.taskModels.complex:taskClass==="evaluator"?config.taskModels.evaluator:config.taskModels.fast;
+ if(provider==="groq")return config.defaultModel;
+ if(provider==="workers_ai")return config.defaultModel;
  return null;
 }
 function getModelRegistrySnapshot(env){
- return Object.entries(MODEL_REGISTRY).map(([provider,config])=>{
-  const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
-  const freeQuotaConfirmed=env[config.freeQuotaFlag]==="true";
-  const entry={provider,configured,default_model:getProviderModel(env,provider),free_quota_status:freeQuotaConfirmed?"confirmed_by_operator":"not_verified",eligible_for_routing:configured&&freeQuotaConfirmed,enabled:configured&&freeQuotaConfirmed};
-  if(provider==="gemini")entry.task_models={fast:getProviderModel(env,provider,"fast"),complex:getProviderModel(env,provider,"complex"),evaluator:getProviderModel(env,provider,"evaluator")};
-  return entry;
+ return getMotherboardModelCatalog().map(item=>{
+  const configured=item.provider==="workers_ai"?Boolean(env.AI):Boolean(env[MODEL_REGISTRY[item.provider]?.credential]);
+  const publicEligible=isMotherboardProviderReady(env,item.provider,item.model_id,"public");
+  const internalEligible=isMotherboardProviderReady(env,item.provider,item.model_id,"internal");
+  return {provider:item.provider,model:item.model_id,configured,free_quota_status:publicEligible||internalEligible?"confirmed_by_operator":"not_verified",eligible_for_routing:publicEligible||internalEligible,zero_data_retention:item.zero_data_retention};
  });
 }
-function getAgentRuntimeConfig(env,agent){
+function configuredModelProviders(env){
+ return [...new Set(getMotherboardModelCatalog().filter(item=>
+  isMotherboardProviderReady(env,item.provider,item.model_id,"public")||
+  isMotherboardProviderReady(env,item.provider,item.model_id,"internal")
+ ).map(item=>item.provider))];
+}
+async function getAgentRuntimeConfig(env,agent,dataClass="internal"){
  const profile=getAgentOperatingProfile(agent.code);
- const provider=["gemini","groq","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
- const taskClass=profile.model_class==="complex"?"complex":"fast";
- const configuredAgentModel=agent.model_id||null;
- const model=provider==="gemini"&&(!configuredAgentModel||configuredAgentModel===MODEL_REGISTRY.gemini.defaultModel)
-  ?getProviderModel(env,provider,taskClass):(configuredAgentModel||getProviderModel(env,provider,taskClass));
- if(profile.web_research)return {provider,model,taskClass,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
- return {provider,model,taskClass,allowFallback:true,researchBlocked:false};
+ const channel=agent.motherboard_lane||getAgentMotherboardChannel(agent.code);
+ const route=await resolveMotherboardRoute(env,{channel,dataClass});
+ return {
+  channel,
+  provider:route.status==="ready"?route.primary.provider:"unavailable",
+  model:route.status==="ready"?route.primary.model_id:null,
+  route,
+  allowFallback:route.status==="ready"&&route.fallbacks.length>0,
+  taskClass:channel==="advanced"?"complex":"fast",
+  researchBlocked:Boolean(profile.web_research&&!env.TAVILY_API_KEY)
+ };
 }
 function getTrainingScenario(code,task){
  const normalized=String(code||"").toUpperCase();
@@ -318,7 +325,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="groq"){
   if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
   const m=model||getProviderModel(env,"groq");
-  const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})});
+  const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:Math.min(Number(options.maxOutputTokens||2400),4800),...(options.jsonMode?{response_format:{type:"json_object"}}:{})})});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
   const answer=d.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("Groq devolveu resposta vazia");
   return {provider:"groq",model:m,answer};
@@ -330,7 +337,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   const modelErrors=[];
   for(let index=0;index<modelCandidates.length;index++){
    const m=modelCandidates[index];
-   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:options.jsonMode?3000:6000,...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
+   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:Math.min(Number(options.maxOutputTokens||2400),4800),...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
    const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)});
    const d=await r.json().catch(()=>({}));
    if(!r.ok){
@@ -351,7 +358,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   const request={messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]};
   if(options.jsonMode){
    request.response_format={type:"json_schema",json_schema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA};
-   request.max_tokens=2400;
+   request.max_tokens=Math.min(Number(options.maxOutputTokens||2400),4800);
    request.temperature=0.1;
   }
   const d=await env.AI.run(m,request);
@@ -502,30 +509,39 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
  }
 }
 async function runModel(env,provider,model,prompt,options={}){
- const requested=["gemini","groq","workers_ai"].includes(provider)?provider:"gemini";
- const allowFallback=options.allowFallback!==false;
- const requestedConfig=MODEL_REGISTRY[requested];
- const requestedConfigured=requested==="workers_ai"?Boolean(env[requestedConfig.binding]):Boolean(env[requestedConfig.credential]);
- const requestedFreeQuotaConfirmed=env[requestedConfig.freeQuotaFlag]==="true";
- const available=configuredModelProviders(env);
- if(!allowFallback&&!requestedConfigured)throw new Error(requested.toUpperCase()+"_NOT_CONFIGURED");
- if(!allowFallback&&!requestedFreeQuotaConfirmed)throw new Error(requested.toUpperCase()+"_FREE_QUOTA_NOT_CONFIRMED");
- const fallbackOrder=requested==="groq"?["gemini","workers_ai"]:requested==="gemini"?["workers_ai","groq"]:["gemini","groq"];
- const order=allowFallback?[...(available.includes(requested)?[requested]:[]),...fallbackOrder.filter(candidate=>available.includes(candidate))]:[requested];
- if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");
+ const channel=options.channel||"standard";
+ const dataClass=options.dataClass||"internal";
+ const textPrompt=String(prompt||"");
+ const route=options.route||await resolveMotherboardRoute(env,{channel,dataClass});
+ if(route.status!=="ready")throw new Error("MOTHERBOARD_ROUTE_BLOCKED: "+route.reason+" ["+channel+"/"+dataClass+"]");
+ if(textPrompt.length>route.max_prompt_chars)throw new Error("MOTHERBOARD_INPUT_LIMIT_EXCEEDED");
+ const candidates=[route.primary,...(options.allowFallback===false?[]:route.fallbacks)];
  const errors=[];
- for(const candidate of order){
+ for(const candidate of candidates){
+  let reservation=null;
   try{
-   const result=await callModelProvider(env,candidate,candidate===requested?model:null,prompt,options);
-   return {...result,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
+   reservation=await reserveMotherboardRequest(env,candidate,textPrompt.length);
+   const result=await callModelProvider(env,candidate.provider,candidate.model_id,textPrompt,{
+    ...options,
+    maxOutputTokens:Math.min(Number(options.maxOutputTokens||route.max_output_tokens),route.max_output_tokens)
+   });
+   await settleMotherboardRequest(env,candidate,reservation,result.answer?.length||0,true);
+   return {
+    ...result,
+    channel,
+    data_classification:dataClass,
+    route_key:candidate.route_key,
+    fallback_from:candidate.route_key===route.primary.route_key?null:route.primary.provider,
+    fallback_reason:errors.length?errors.map(item=>item.provider+": "+item.message).join(" | "):null
+   };
   }catch(error){
-   errors.push({provider:candidate,message:String(error.message||error).slice(0,240)});
-   if(!allowFallback)throw error;
+   await settleMotherboardRequest(env,candidate,reservation,0,false).catch(()=>{});
+   errors.push({provider:candidate.provider,model:candidate.model_id,message:String(error.message||error).slice(0,240)});
+   if(options.allowFallback===false)break;
   }
  }
- throw new Error("AI_PROVIDER_CHAIN_FAILED: "+errors.map(item=>item.provider+": "+item.message).join(" | "));
+ throw new Error("MOTHERBOARD_EXECUTION_FAILED: "+errors.map(item=>item.provider+"/"+item.model+": "+item.message).join(" | "));
 }
-
 
 const INDEPENDENT_VERIFIER_SCHEMA = {
  type:"object",
@@ -564,9 +580,8 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
   "ENTREGA A AVALIAR:\n"+String(deliverable||"").slice(0,12000)
  ].join("\n\n");
  try{
-  const model=env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
   const response=await Promise.race([
-   callModelProvider(env,"workers_ai",model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA}),
+   runModel(env,"workers_ai",null,prompt,{channel:"advanced",dataClass:"internal",allowFallback:true,jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA}),
    new Promise((_,reject)=>setTimeout(()=>reject(new Error("INDEPENDENT_VERIFIER_TIMEOUT")),12000))
   ]);
   const parsed=extractJsonObject(response.answer);
@@ -587,7 +602,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
 async function executeTask(env,taskId,triggerType="manual"){
  let runId=null,claimed=false;
  try{
-  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
+  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.status,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,t.data_classification,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.motherboard_lane,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
   if(!task)return json({error:"Task not found"},404);
   if(!task.agent_id||!task.code)return json({error:"Atribua um agente activo antes de executar"},422);
   if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
@@ -596,13 +611,14 @@ async function executeTask(env,taskId,triggerType="manual"){
   if(Number(deps?.pending||0)>0)return json({error:Number(deps.failed||0)>0?"TASK_DEPENDENCY_FAILED":"TASK_DEPENDENCIES_PENDING"},409);
   const predecessors=await env.DB.prepare("SELECT p.id,p.title,p.result FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND p.status='completed' AND p.verification_status='passed' ORDER BY p.created_at LIMIT 5").bind(taskId).all();
   const dependencyContext=(predecessors.results||[]).map((item,index)=>"\n\nENTREGA DA ETAPA ANTERIOR "+(index+1)+" — "+item.title+"\n"+String(item.result||"").slice(0,10000)).join("").slice(0,40000);
-  const agent={...task},runtime=getAgentRuntimeConfig(env,agent);
+  const agent={...task},runtime=await getAgentRuntimeConfig(env,agent,task.data_classification||"internal");
+  if(runtime.route.status!=="ready")return json({error:"Motherboard route unavailable",reason:runtime.route.reason,channel:runtime.channel,data_classification:task.data_classification||"internal"},503);
   const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
   if(Number(claim.meta.changes)!==1)return json({error:"Task already claimed, delayed or retry limit reached"},409);
   claimed=true;
   const attempt=Number(task.attempt_count||0)+1;
   runId=uuid();
-  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
+  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,status,input_text,attempt_number,correlation_id,trigger_type,motherboard_lane,route_key,data_classification) VALUES(?,?,?,?,?,'running',?,?,?,?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType,runtime.channel,runtime.route.primary.route_key,task.data_classification||"internal").run();
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
   if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY para SCOUT/RESEARCH. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
@@ -614,7 +630,7 @@ async function executeTask(env,taskId,triggerType="manual"){
    +"\n\nCRITÉRIOS DE ACEITAÇÃO:\n"+(Array.isArray(criteria)&&criteria.length?criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n"):"Entregável completo, factual e verificável.")
    +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
-  const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA});
+  const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,channel:runtime.channel,dataClass:task.data_classification||"internal",route:runtime.route,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA});
   const plan=parseAgentActionPlan(result.answer,availableTools);
   if(getAgentOperatingProfile(agent.code).web_research&&!plan.tool_calls.some(call=>call.tool==="web.search"))throw new Error("WEB_RESEARCH_ACTION_REQUIRED: o agente não executou a pesquisa web obrigatória.");
   const toolResults=[];
@@ -1090,11 +1106,12 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const trainingScenario=getTrainingScenario(code,task);
    const trainingTask=task+(trainingScenario?"\n\n"+trainingScenario:"");
    const trainingAgent={...module,department:module.domain,skills_json:module.skills_json||module.competencies_json};
-   const runtime=getAgentRuntimeConfig(env,trainingAgent);
+   const runtime=await getAgentRuntimeConfig(env,trainingAgent,"internal");
+   if(runtime.route.status!=="ready")return json({error:"MOTHERBOARD_ROUTE_BLOCKED",reason:runtime.route.reason,channel:runtime.channel},503);
 if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESEARCH_TOOL_NOT_EXECUTED",message:"O simulador de formação não executa ferramentas externas. SCOUT/RESEARCH devem ser avaliados numa tarefa operacional com pesquisa web real; esta simulação foi bloqueada para não fabricar fontes."},409);
    const context=await loadApprovedContext(env,module.domain,trainingTask);
    const prompt=buildAgentExecutionPrompt(trainingAgent,trainingTask,context.prompt,"formação controlada")+"\n\nCURRÍCULO DE FORMAÇÃO:\n"+String(module.curriculum_json||"{}")+"\n\nCOMPETÊNCIAS A DEMONSTRAR:\n"+String(module.competencies_json||"[]");
-    const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback});
+    const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,channel:runtime.channel,dataClass:"internal",route:runtime.route});
     const deliverable=work.answer;
    const rubric=getAgentTrainingRubric(code,module.evaluation_rubric_json);
    if(!Array.isArray(rubric)||!rubric.length||rubric.some(item=>!item.criterion||!Number.isFinite(Number(item.weight))||Number(item.weight)<=0))throw new Error("TRAINING_RUBRIC_INVALID");
