@@ -65,9 +65,11 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn('return "tasks.archive"', source)
         self.assertIn('if(session.role!=="founder")return json({error:"Only Founder may archive tasks."},403)', source)
-        self.assertIn('task.status!=="completed"||task.verification_status!=="needs_human_review"', source)
+        self.assertIn('task.status==="in_progress"||task.verification_status!=="needs_human_review"', source)
         self.assertIn('verification_status:"needs_human_review"', source)
         self.assertIn('archived_by=?,archive_reason=?', source)
+        self.assertIn("status<>'in_progress' AND verification_status='needs_human_review'", source)
+        self.assertIn("status<>'in_progress'", source)
 
     def test_dependency_failure_does_not_consume_attempts(self):
         source = WORKER.read_text(encoding="utf-8")
