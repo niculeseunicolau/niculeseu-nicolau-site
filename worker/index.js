@@ -247,15 +247,36 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  lines.push("TAREFA:\n"+task,"REGRAS GERAIS: responde em português; separa factos, hipóteses e recomendações; mostra fórmulas e cálculos quando aplicável; assinala dados em falta; nunca inventes clientes, métricas, fontes, preços ou resultados; não declares publicação, contacto, pagamento, contratação ou execução externa sem evidência.");
  return lines.join("\n\n");
 }
+const MODEL_REGISTRY = Object.freeze({
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
+ groq:Object.freeze({credential:"GROQ_API_KEY",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
+ workers_ai:Object.freeze({binding:"AI",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
+});
+function getProviderModel(env,provider,taskClass="default"){
+ const config=MODEL_REGISTRY[provider];if(!config)return null;
+ if(provider==="gemini"){
+  const envName=taskClass==="complex"?"GEMINI_COMPLEX_MODEL":taskClass==="evaluator"?"GEMINI_EVALUATOR_MODEL":"GEMINI_FAST_MODEL";
+  return env[envName]||config.taskModels[taskClass]||env.GEMINI_MODEL||config.defaultModel;
+ }
+ if(provider==="groq"){const selected=env.GROQ_MODEL||config.defaultModel;return selected===config.legacyModel?config.defaultModel:selected;}
+ if(provider==="workers_ai")return env.WORKERS_AI_MODEL||env.WORKERS_AI_EVALUATOR_MODEL||config.defaultModel;
+ return null;
+}
+function getModelRegistrySnapshot(env){
+ return Object.entries(MODEL_REGISTRY).map(([provider,config])=>{
+  const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
+  const entry={provider,configured,default_model:getProviderModel(env,provider),free_quota_status:"not_verified",enabled:configured};
+  if(provider==="gemini")entry.task_models={fast:getProviderModel(env,provider,"fast"),complex:getProviderModel(env,provider,"complex"),evaluator:getProviderModel(env,provider,"evaluator")};
+  return entry;
+ });
+}
 function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
  const provider=["gemini","groq","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
- let model=agent.model_id||null;
- if(provider==="gemini"&&(!model||model==="gemini-3.8-flash")){
-  model=profile.model_class==="complex"?(env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen"):(env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite");
- }
-if(profile.web_research)return {provider,model,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
-return {provider,model,allowFallback:true,researchBlocked:false};
+ const taskClass=profile.model_class==="complex"?"complex":"fast";
+ const model=agent.model_id||getProviderModel(env,provider,taskClass);
+ if(profile.web_research)return {provider,model,taskClass,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
+ return {provider,model,taskClass,allowFallback:true,researchBlocked:false};
 }
 function getTrainingScenario(code,task){
  const normalized=String(code||"").toUpperCase();
@@ -284,14 +305,15 @@ const TRAINING_ASSESSMENT_JSON_SCHEMA = {
  additionalProperties:false
 };
 function configuredModelProviders(env){
- return ["gemini","groq","workers_ai"].filter(provider=>provider==="gemini"?Boolean(env.GEMINI_API_KEY):provider==="groq"?Boolean(env.GROQ_API_KEY):Boolean(env.AI));
+ return Object.keys(MODEL_REGISTRY).filter(provider=>{
+  const config=MODEL_REGISTRY[provider];
+  return provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
+ });
 }
 async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="groq"){
   if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
-  const configuredModel=model||env.GROQ_MODEL||"openai/gpt-oss-20b";
-  // llama-3.3-70b-versatile foi desligado no Groq em 16/08/2026.
-  const m=configuredModel==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":configuredModel;
+  const m=model||getProviderModel(env,"groq");
   const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
   const answer=d.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("Groq devolveu resposta vazia");
@@ -299,8 +321,8 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  }
  if(provider==="gemini"){
   if(!env.GEMINI_API_KEY)throw new Error("GEMINI_NOT_CONFIGURED");
-  const requestedModel=model||env.GEMINI_MODEL||"gemini-3.8-flash";
-  const modelCandidates=[...new Set([requestedModel,env.GEMINI_FALLBACK_MODEL||"gemini-3.5-flash-lite","gemini-3.8-flash"])];
+  const requestedModel=model||getProviderModel(env,"gemini");
+  const modelCandidates=[...new Set([requestedModel,...MODEL_REGISTRY.gemini.fallbackModels.map((candidate,index)=>index===0?(env.GEMINI_FALLBACK_MODEL||candidate):candidate)])].filter(Boolean);
   const modelErrors=[];
   for(let index=0;index<modelCandidates.length;index++){
    const m=modelCandidates[index];
@@ -321,7 +343,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  }
  if(provider==="workers_ai"){
   if(!env.AI)throw new Error("WORKERS_AI_NOT_CONFIGURED");
-  const m=model||env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+  const m=model||getProviderModel(env,"workers_ai");
   const request={messages:[{role:"system",content:"És um agente da Pechoty Entertainment. Responde em português e não inventes dados."},{role:"user",content:prompt}]};
   if(options.jsonMode){
    request.response_format={type:"json_schema",json_schema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA};
@@ -478,8 +500,12 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
 async function runModel(env,provider,model,prompt,options={}){
  const requested=["gemini","groq","workers_ai"].includes(provider)?provider:"gemini";
  const allowFallback=options.allowFallback!==false;
+ const available=configuredModelProviders(env);
+ if(!allowFallback&&!available.includes(requested))throw new Error(requested.toUpperCase()+"_NOT_CONFIGURED");
  const fallbackOrder=requested==="groq"?["gemini","workers_ai"]:requested==="gemini"?["workers_ai","groq"]:["gemini","groq"];
- const order=[requested,...(allowFallback?fallbackOrder:[])],errors=[];
+ const order=allowFallback?[...(available.includes(requested)?[requested]:[]),...fallbackOrder.filter(candidate=>available.includes(candidate))]:[requested];
+ if(!order.length)throw new Error("AI_NO_CONFIGURED_PROVIDER");
+ const errors=[];
  for(const candidate of order){
   try{
    const result=await callModelProvider(env,candidate,candidate===requested?model:null,prompt,options);
@@ -1069,7 +1095,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    if(!evaluatorCandidates.length)return json({error:"INDEPENDENT_EVALUATOR_NOT_CONFIGURED",message:"É necessário pelo menos um segundo fornecedor de IA activo para avaliar o resultado. Nenhuma avaliação foi registada."},503);
    let evaluated=null,assessment=null;const evaluatorErrors=[];
    for(const evaluatorProvider of evaluatorCandidates){
-    const evaluatorModel=evaluatorProvider==="gemini"?(env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite"):null;
+    const evaluatorModel=evaluatorProvider==="gemini"?getProviderModel(env,"gemini","evaluator"):null;
     for(let attempt=0;attempt<2;attempt++){
      try{
       const retryPrompt=attempt===0?evalPrompt:evalPrompt+"\n\nCORRECÇÃO OBRIGATÓRIA: a resposta anterior não cumpriu o formato. Devolve agora apenas o objecto JSON com todos os critérios exactos, sem qualquer texto adicional.";
@@ -1349,7 +1375,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
-  try{const result=await runModel(env,provider,provider==="gemini"?(env.GEMINI_MODEL||"gemini-3.8-flash"):provider==="groq"?(env.GROQ_MODEL||"llama-3.3-70b-versatile"):null,"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
+  try{const result=await runModel(env,provider,getProviderModel(env,provider),"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
    return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
   }catch(e){await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}});return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502)}
@@ -1498,7 +1524,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:env.GEMINI_MODEL||"gemini-3.8-flash",fast_model:env.GEMINI_FAST_MODEL||"gemini-3.5-flash-lite",complex_model:env.GEMINI_COMPLEX_MODEL||"gemini-4-hydrogen",evaluator_model:env.GEMINI_EVALUATOR_MODEL||"gemini-3.5-flash-lite"},groq:{configured:Boolean(env.GROQ_API_KEY),model:env.GROQ_MODEL==="llama-3.3-70b-versatile"?"openai/gpt-oss-20b":env.GROQ_MODEL||"openai/gpt-oss-20b"},workers_ai:{configured:Boolean(env.AI),evaluator_model:env.WORKERS_AI_EVALUATOR_MODEL||"@cf/meta/llama-3.3-70b-instruct-fp8-fast",json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  return json({model_registry:getModelRegistrySnapshot(env),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
  }
  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
