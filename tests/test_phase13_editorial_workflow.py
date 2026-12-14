@@ -51,7 +51,7 @@ class Phase13EditorialWorkflowTests(unittest.TestCase):
             "Aprovar pacote",
             "Meta Business Suite",
             "TikTok Studio",
-            "nenhuma campanha, cobrança",
+            "Nenhuma campanha, cobrança",
         ]:
             self.assertIn(marker, ADMIN)
 
