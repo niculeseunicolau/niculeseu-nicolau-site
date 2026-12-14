@@ -5,11 +5,18 @@ workers_dev = true
 
 [vars]
 GEMINI_MODEL = "gemini-3.8-flash"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "openai/gpt-oss-20b"
 # Explicit operator confirmation is required before free-only model routing is enabled.
 GEMINI_FREE_QUOTA_CONFIRMED = "false"
 GROQ_FREE_QUOTA_CONFIRMED = "false"
 WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"
+WORKERS_FREE_PLAN_CONFIRMED = "false"
+WORKERS_AI_IMAGE_FREE_QUOTA_CONFIRMED = "false"
+WORKERS_AI_AUDIO_FREE_QUOTA_CONFIRMED = "false"
+TAVILY_FREE_QUOTA_CONFIRMED = "false"
+GITHUB_PR_EXECUTION_ENABLED = "false"
+MOTHERBOARD_STANDARD_DAILY_LIMIT = "40"
+MOTHERBOARD_ADVANCED_DAILY_LIMIT = "16"
 
 [[d1_databases]]
 binding = "DB"
@@ -28,7 +35,7 @@ binding = "AI"
 # Isolated preview bindings. Never point previews at production D1.
 [previews.vars]
 GEMINI_MODEL = "gemini-3.8-flash"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "openai/gpt-oss-20b"
 GEMINI_FREE_QUOTA_CONFIRMED = "false"
 GROQ_FREE_QUOTA_CONFIRMED = "false"
 WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"

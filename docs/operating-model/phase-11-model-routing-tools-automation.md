@@ -1,12 +1,12 @@
 # Phase 11 — Model routing, tool integrations and production automation
 
-Status: IN PROGRESS — 11A implementation submitted for CI validation; not yet production-certified.
+Status: IN PROGRESS — two-channel Motherboard implementation on branch `phase-11-motherboard-two-lane`; not merged, not deployed, and migration `0017` is not applied to production.
 Owner: Founder approval required for external effects, paid services and credentials.
 Budget constraint: USD 0. Paid usage, trials that auto-convert, credits, subscriptions and billable fallback are prohibited.
 
 ## Objective
 
-Make the existing 12-agent Pechoty runtime capable of selecting an appropriate configured model and authorized tool for each task, producing text, research, code, websites, images, audio and video where a real provider integration exists. Do not label a capability operational until its API call and deliverable have been verified.
+Make the existing 12-agent Pechoty runtime operate through one native serverless control plane with two isolated logical channels: STANDARD for research and lower-complexity text work, and ADVANCED for complex reasoning, analysis, code, planning and production. Route only to allowlisted models, enforce data classification and free-only controls, and expose tools through one permission-gated execution bus. Do not label a capability operational until its API call and deliverable have been verified.
 
 This phase belongs to the Pechoty Entertainment repository and Cloudflare Worker. It is not the separate KONEKTA OS/Floot project.
 
@@ -14,11 +14,11 @@ This phase belongs to the Pechoty Entertainment repository and Cloudflare Worker
 
 - Worker currently supports Gemini, Groq and Cloudflare Workers AI.
 - Tavily-backed `web.search` is permission-gated for SCOUT and RESEARCH.
-- The current executable tool catalogue documents `knowledge.search`, `web.search` and `crm.lead.create`. The last tool is restricted to SALES and SUPPORT.
+- The production baseline executable tool catalogue contains `knowledge.search`, `web.search` and `crm.lead.create`; on the Motherboard branch, six additional adapters are implemented for private artifact/document work, isolated website previews, video-preparation packages, FLUX images, Whisper transcription and founder-reviewable PR requests.
 - Tool execution is recorded with idempotency keys; permissions default to deny; tools requiring human approval are excluded from autonomous execution.
 - The dispatcher executes at most one eligible task per five-minute Cron cycle, respects predecessor dependencies, bounded retries, leases and Africa/Luanda work schedules.
 - Before 11A, model selection was spread across agent configuration and provider handlers, and fallback could attempt providers without credentials.
-- 11A now introduces a central in-code registry for Gemini, Groq and Workers AI; selects Gemini models by task class; exposes registry status without secrets; and limits fallback to configured providers whose free-quota flag is explicitly confirmed.
+- 11A established a central server-side model registry. The Motherboard branch replaces provider-only routing with the two-lane resolver, exact provider/model allowlists, data-classification rules, per-channel request reservations and a fail-closed route status.
 - Free-quota flags default to `false` in both normal and preview Wrangler variables. Credentials alone do not authorize routing. Provider quotas and model IDs still require account-level verification; the registry does not claim they are verified.
 - The first 11A implementation does not require a D1 migration: the registry is server-side configuration, not persisted user data. No production D1 schema was changed.
 - No authenticated production end-to-end execution has yet certified the full multi-agent workflow.
@@ -49,8 +49,8 @@ Initial candidates (not yet certified):
 - Gemini: existing provider; verify current model IDs and quota.
 - Groq: existing provider; verify currently configured model ID and free-tier conditions.
 - Cloudflare Workers AI: existing binding; verify model availability and account quota.
-- QwenCloud: candidate; add only after Founder creates a key in the official console and confirms free-only quota/region. Never ask the user to paste secrets into chat.
-- Qwen Chat web interface: manual evaluation only, not a Worker API integration.
+- Qwen/Alibaba: excluded after the user's console showed zero remaining free quota. No key or route is installed.
+- Qwen Chat/Cloud: excluded from this implementation.
 - Teamily AI: manual platform evaluation only until official API/connector and plan limits are confirmed.
 
 ### 2. Tool registry and capability adapters
@@ -153,7 +153,7 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 ## Known gaps and non-goals
 
 - Public Teamily pages do not establish a supported API for this Worker.
-- Qwen API credentials are not yet configured in this Worker.
+- Qwen is excluded; its displayed account quota was 0/0.
 - Provider-reported quotas and costs are not uniformly available through current integrations.
-- Existing image/video/audio generation tools are not yet part of the Worker tool catalogue.
-- This document does not claim that any new model, adapter, quota source or production pipeline is already enabled.
+- On the Motherboard branch, image and audio adapters are implemented but disabled until the corresponding free-quota and account-plan flags are explicitly confirmed; video is a production package, not a generated video.
+- Branch code and migration `0017` are not merged, deployed or applied to production. No provider API calls have been made.

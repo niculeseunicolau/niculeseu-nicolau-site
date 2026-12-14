@@ -127,7 +127,7 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
  if(m==="GET"&&path==="/api/admin/motherboard")return "motherboard.read";
  if(m==="POST"&&path==="/api/admin/motherboard/artifacts/audio")return "artifacts.upload";
- if(m==="GET"&&/^\\/api\\/admin\\/artifacts\\/[0-9a-f-]{36}(?:\\/preview)?$/i.test(path))return "artifacts.read";
+ if(m==="GET"&&/^\/api\/admin\/artifacts\/[0-9a-f-]{36}(?:\/preview)?$/i.test(path))return "artifacts.read";
  if(m==="POST"&&path==="/api/admin/integrations/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/leads")return "leads.read";
  if(m==="PATCH"&&/^\/api\/admin\/leads\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
@@ -1013,7 +1013,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    return json({ok:true,artifact_type:"audio",...artifact},201);
   }catch(error){return json({error:"Audio artifact could not be stored.",detail:String(error.message||error).slice(0,180)},503)}
  }
- const artifactMatch=url.pathname.match(/^\\/api\\/admin\\/artifacts\\/([0-9a-f-]{36})(\\/preview)?$/i);
+ const artifactMatch=url.pathname.match(/^\/api\/admin\/artifacts\/([0-9a-f-]{36})(\/preview)?$/i);
  if(artifactMatch&&request.method==="GET"){
   try{
    const artifact=await env.DB.prepare("SELECT id,artifact_type,file_name,mime_type,content_text,content_base64,byte_length,content_hash FROM generated_artifacts WHERE id=?").bind(artifactMatch[1]).first();

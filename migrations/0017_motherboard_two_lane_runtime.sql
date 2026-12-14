@@ -122,7 +122,7 @@ VALUES
  'medium',0,1),
 ('repository.create_pr','development','Criar pedido de pull request em revisão do fundador; não cria nem integra PR automaticamente.',
  '{"type":"object","properties":{"title":{"type":"string","minLength":5,"maxLength":180},"body":{"type":"string","minLength":20,"maxLength":8000},"files":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object","properties":{"path":{"type":"string","minLength":1,"maxLength":240},"content":{"type":"string","minLength":1,"maxLength":900000}},"required":["path","content"],"additionalProperties":false}}},"required":["title","body","files"],"additionalProperties":false}',
- 'high',1,1);
+ 'high',0,1);
 
 INSERT OR IGNORE INTO agent_tool_permissions(agent_id,tool_key,permission,enabled,scope_json,granted_by)
 SELECT id,'document.create','allow',1,'{}','founder' FROM agents WHERE status='active';
