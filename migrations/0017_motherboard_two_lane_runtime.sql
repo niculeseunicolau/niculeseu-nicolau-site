@@ -56,13 +56,14 @@ VALUES
 CREATE TABLE IF NOT EXISTS motherboard_daily_usage (
  usage_date TEXT NOT NULL,
  provider TEXT NOT NULL,
+ model_id TEXT NOT NULL,
  channel_key TEXT NOT NULL REFERENCES motherboard_channels(channel_key) ON DELETE RESTRICT,
  requests_reserved INTEGER NOT NULL DEFAULT 0 CHECK(requests_reserved>=0),
  requests_completed INTEGER NOT NULL DEFAULT 0 CHECK(requests_completed>=0),
  input_characters INTEGER NOT NULL DEFAULT 0 CHECK(input_characters>=0),
  output_characters INTEGER NOT NULL DEFAULT 0 CHECK(output_characters>=0),
  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
- PRIMARY KEY(usage_date,provider,channel_key)
+ PRIMARY KEY(usage_date,provider,model_id,channel_key)
 );
 CREATE INDEX IF NOT EXISTS idx_motherboard_usage_date ON motherboard_daily_usage(usage_date,provider);
 

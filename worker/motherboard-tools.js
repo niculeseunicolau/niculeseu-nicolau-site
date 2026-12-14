@@ -169,14 +169,15 @@ export async function executeMotherboardTool(env, agent, task, runId, toolKey, a
     const steps = Math.min(4, Math.max(1, Number(args.steps || 4)));
     if (prompt.length < 5 || prompt.length > 1800) throw new Error("IMAGE_PROMPT_INVALID");
     const channel = agent.motherboard_lane || getAgentMotherboardChannel(agent.code);
-    const usageRoute = { channel_key: channel, provider: "workers_ai", route_key: "workers-ai-flux-schnell" };
+    const usageRoute = { channel_key: channel, provider: "workers_ai", model_id: IMAGE_MODEL, route_key: "workers-ai-flux-schnell" };
     const reservation = await reserveMotherboardRequest(env, usageRoute, prompt.length);
     try {
       const generated = await env.AI.run(IMAGE_MODEL, { prompt, steps });
       const raw = generated?.image ?? generated;
       const bytes = raw instanceof Uint8Array ? raw :
         raw instanceof ArrayBuffer ? new Uint8Array(raw) :
-        Array.isArray(raw) ? new Uint8Array(raw) : null;
+        Array.isArray(raw) ? new Uint8Array(raw) :
+        typeof raw === "string" ? base64ToBytes(raw) : null;
       if (!bytes || bytes.length < 100 || bytes.length > MAX_BINARY_UPLOAD_BYTES) {
         throw new Error("IMAGE_OUTPUT_INVALID_OR_TOO_LARGE");
       }
@@ -209,7 +210,7 @@ export async function executeMotherboardTool(env, agent, task, runId, toolKey, a
     }
     const bytes = base64ToBytes(input.content_base64);
     const channel = agent.motherboard_lane || getAgentMotherboardChannel(agent.code);
-    const usageRoute = { channel_key: channel, provider: "workers_ai", route_key: "workers-ai-whisper" };
+    const usageRoute = { channel_key: channel, provider: "workers_ai", model_id: AUDIO_MODEL, route_key: "workers-ai-whisper" };
     const reservation = await reserveMotherboardRequest(env, usageRoute, bytes.length);
     try {
       const transcribed = await env.AI.run(AUDIO_MODEL, { audio: [...bytes] });
@@ -249,7 +250,9 @@ export async function executeMotherboardTool(env, agent, task, runId, toolKey, a
       totalChars += content.length;
       seen.add(path);
     }
-    if (totalChars > 600000) throw new Error("REPOSITORY_PR_TOTAL_SIZE_LIMIT");
+    if (totalChars > 600000 || new TextEncoder().encode(JSON.stringify(files)).byteLength > 900000) {
+      throw new Error("REPOSITORY_PR_TOTAL_SIZE_LIMIT");
+    }
     const id = crypto.randomUUID();
     await env.DB.prepare(
       "INSERT INTO repository_pr_requests(id,task_id,agent_id,title,body,files_json,status) VALUES(?,?,?,?,?,?,'awaiting_founder_review')"
