@@ -56,6 +56,27 @@ class Phase13EditorialWorkflowTests(unittest.TestCase):
         ]:
             self.assertIn(marker, ADMIN)
 
+    def test_founder_truth_and_viral_playbook_cover_existing_roles(self):
+        truth = (ROOT / ".agents" / "knowledge" / "pechoty-operational-truth.md").read_text(encoding="utf-8")
+        rules = (ROOT / ".agents" / "AGENTS.md").read_text(encoding="utf-8")
+        marketing = (ROOT / ".agents" / "agents" / "pechoty-marketing.md").read_text(encoding="utf-8")
+        creator = (ROOT / ".agents" / "agents" / "pechoty-creator.md").read_text(encoding="utf-8")
+        producer = (ROOT / ".agents" / "agents" / "pechoty-producer.md").read_text(encoding="utf-8")
+        skill = (ROOT / ".agents" / "skills" / "viral-content-production" / "SKILL.md").read_text(encoding="utf-8")
+        for source in [truth, rules, marketing, creator, producer, skill]:
+            self.assertIn("Informação não confirmada na base oficial; encaminhando para validação.", source)
+        for source in [rules, marketing, creator, producer, skill]:
+            self.assertIn("needs_human_review", source)
+        self.assertIn("Fundador (PCA)", truth)
+        self.assertIn("YouTube, Instagram, TikTok e Facebook", truth)
+        self.assertIn("0–3s", rules)
+        self.assertIn("0–3 seconds", producer)
+        self.assertIn("three visual-search keywords", producer)
+        self.assertIn("problem→solution→evidence", skill)
+        self.assertIn("name: pechoty-producer", producer)
+        self.assertNotIn("TAVILY_API_KEY", rules + marketing + creator + producer + skill)
+        self.assertNotIn("run_command", marketing + creator + producer)
+
     def test_antigravity_custom_agents_are_existing_roles_not_new_os_agents(self):
         marketing = (ROOT / ".agents" / "agents" / "pechoty-marketing.md").read_text(encoding="utf-8")
         creator = (ROOT / ".agents" / "agents" / "pechoty-creator.md").read_text(encoding="utf-8")

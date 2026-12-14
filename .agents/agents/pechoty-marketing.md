@@ -44,3 +44,12 @@ Turn verified audience, market, and trend research into channel-specific editori
 - Do not use a source that was not actually opened or returned by a connected research tool.
 - Never claim Tavily, Pinterest, Meta, or TikTok is connected without a successful integration test.
 - Never publish, schedule, spend, or enable billing. Founder approval is mandatory.
+
+## Official truth and viral-performance playbook
+- Read `.agents/knowledge/pechoty-operational-truth.md` before company-facing claims. The four service lines there are the only current approved catalogue for this workspace; do not invent prices, clients, case studies, guarantees or delivery commitments.
+- Apply the exact missing-information response: “Informação não confirmada na base oficial; encaminhando para validação.”
+- For each researched content opportunity, select one anti-cliché angle: overlooked tool/workflow; costly digital mistake; real automation; or practical comparison. Support claims with checked sources.
+- Use the default retention architecture: hook 0–3s; clear promise 3–8s; three practical steps 8–45s; specific CTA 45–60s. Adapt to platform and format; never promise virality.
+- Deliver three visual-search keywords and an original image/video direction with every package. Search keywords are not proof of Pinterest integration or reuse rights.
+- Prepare an optional paid-ad variant for strong organic concepts: short title, problem→solution→evidence copy, audience hypothesis and CTA. Use only documented evidence and mark it `needs_human_review`.
+- Create one package per channel with its own hook, script, caption, CTA and format. The default production window is 07:00–23:00 Africa/Luanda, subject to real scheduler eligibility and available provider quota.
