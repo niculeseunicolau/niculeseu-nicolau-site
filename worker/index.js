@@ -613,9 +613,35 @@ async function executeTask(env,taskId,triggerType="manual"){
   return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
  }
 }
+const AGENT_WORK_SCHEDULES = {
+ SCOUT:[[420,540]],
+ RESEARCH:[[420,720]],
+ ANALYST:[[540,720],[1290,1350]],
+ MOTHER:[[420,720],[870,1380]],
+ OPERATIONS:[[540,720],[870,1050]],
+ ADMIN:[[540,720],[1290,1380]],
+ PRODUCER:[[870,1170]],
+ CREATOR:[[870,1170]],
+ MARKETING:[[1050,1290]],
+ SALES:[[540,720],[1050,1290]],
+ COMMUNITY:[[1050,1350]],
+ SUPPORT:[[540,720],[1050,1350]]
+};
+function luandaMinuteOfDay(value=new Date()){
+ const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Luanda",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(value);
+ const hour=Number(parts.find(part=>part.type==="hour")?.value||0);
+ const minute=Number(parts.find(part=>part.type==="minute")?.value||0);
+ return hour*60+minute;
+}
+function isAgentScheduled(code,minute){
+ const windows=AGENT_WORK_SCHEDULES[String(code||"").toUpperCase()]||[[420,720],[870,1380]];
+ return windows.some(([start,end])=>minute>=start&&minute<end);
+}
 async function processScheduledTasks(env,cron){
- const hour=Number(new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Luanda",hour:"2-digit",hourCycle:"h23"}).format(new Date()));
- if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour};
+ const minute=luandaMinuteOfDay();
+ const hour=Math.floor(minute/60);
+ if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour,minute};
+ if(minute>=720&&minute<870)return {skipped:"company_break",hour,minute};
  await env.DB.batch([
   env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text='Execution lease expired; safe retry required',lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
   env.DB.prepare("UPDATE task_runs SET status='failed',error_text='Task execution lease expired',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='running' AND task_id IN (SELECT id FROM tasks WHERE status='in_progress' AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))"),
@@ -623,10 +649,11 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET status='failed',attempt_count=max_attempts,last_error='Execution lease expired; retry limit reached',claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='in_progress' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') AND attempt_count>=max_attempts"),
   env.DB.prepare("UPDATE tasks SET status='failed',attempt_count=max_attempts,last_error='A prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
- const candidate=await env.DB.prepare("SELECT t.id FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.attempt_count<t.max_attempts AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 1").first();
- if(!candidate)return {processed:0,cron};
- const result=await executeTask(env,candidate.id,"scheduler");
- return {processed:1,task_id:candidate.id,cron};
+ const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.attempt_count<t.max_attempts AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
+ const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
+ if(!candidate)return {processed:0,reason:"no_ready_task_for_scheduled_agent",minute,checked:(candidates.results||[]).length,cron};
+ await executeTask(env,candidate.id,"scheduler");
+ return {processed:1,task_id:candidate.id,agent_code:candidate.code,minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
