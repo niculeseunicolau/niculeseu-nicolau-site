@@ -84,7 +84,22 @@ assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,me
     def test_migration_is_additive_and_preserves_existing_rows(self):
         db = sqlite3.connect(":memory:")
         db.executescript("""
-        CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL);
+        CREATE TABLE tasks(
+          id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL,
+          priority TEXT NOT NULL DEFAULT 'normal',
+          created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        );
+        CREATE TABLE agents(id TEXT PRIMARY KEY, code TEXT NOT NULL, status TEXT NOT NULL);
+        CREATE TABLE agent_tool_catalog(
+          tool_key TEXT PRIMARY KEY, category TEXT NOT NULL, description TEXT NOT NULL,
+          input_schema_json TEXT NOT NULL DEFAULT '{}', risk_level TEXT NOT NULL,
+          requires_human_approval INTEGER NOT NULL DEFAULT 1, enabled INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE agent_tool_permissions(
+          agent_id TEXT NOT NULL, tool_key TEXT NOT NULL, permission TEXT NOT NULL DEFAULT 'deny',
+          enabled INTEGER NOT NULL DEFAULT 0, scope_json TEXT NOT NULL DEFAULT '{}', granted_by TEXT,
+          PRIMARY KEY(agent_id,tool_key)
+        );
         CREATE TABLE task_runs(
           id TEXT PRIMARY KEY,
           task_id TEXT NOT NULL,
