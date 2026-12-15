@@ -825,6 +825,10 @@ async function executeTask(env,taskId,triggerType="manual"){
   }
   if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(message,runId).run().catch(()=>{});
   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message.slice(0,300),trigger:triggerType}}).catch(()=>{});
+  const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
+  if(failedTask&&failedTask.code&&failedTask.code!=="MOTHER"){
+   await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":"+Number(failedTask.attempt_count||0),title:"Diagnosticar falha numa tarefa",priority:"high",description:"A tarefa "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") falhou na tentativa "+Number(failedTask.attempt_count||0)+". Erro técnico: "+message.slice(0,500)+". Analisa a causa, classifica como recuperável ou permanente e propõe uma correcção. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
+  }
   return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
  }
 }
@@ -1442,6 +1446,13 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     await logEvent(env,{department:"Atendimento",type:"customer.appointment_"+status,actor_type:"user",actor_id:session.actor_id,entity_type:"appointment",entity_id:appointment.id,message:"Pedido de marcação "+status+" por decisão humana"});
     return json({ok:true,id:appointment.id,status});
    }catch{return json({error:"Unable to decide appointment"},503)}
+  }
+  if(url.pathname==="/api/admin/metrics/autonomy"&&request.method==="GET"){
+   try{
+    const summary=await env.DB.prepare("SELECT COUNT(*) AS total_tasks,SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN verification_status='needs_human_review' THEN 1 ELSE 0 END) AS human_review,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failures,SUM(CASE WHEN attempt_count>1 THEN 1 ELSE 0 END) AS retried,SUM(CASE WHEN status='completed' AND attempt_count>1 THEN 1 ELSE 0 END) AS recovered,(SELECT COUNT(DISTINCT task_id) FROM task_verifications WHERE verifier_type='independent_agent' AND status='passed' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')) AS independently_verified FROM tasks WHERE created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").first();
+    const total=Number(summary?.total_tasks||0),completed=Number(summary?.completed||0),retried=Number(summary?.retried||0),recovered=Number(summary?.recovered||0),verified=Number(summary?.independently_verified||0);
+    return json({period_days:30,total_tasks:total,completed,human_review:Number(summary?.human_review||0),failures:Number(summary?.failures||0),retried,recovered,independently_verified:verified,autonomy_rate:completed?Math.round(verified/completed*10000)/100:null,recovery_rate:retried?Math.round(recovered/retried*10000)/100:null,source:"tasks + task_verifications",generated_at:new Date().toISOString()});
+   }catch{return json({error:"Autonomy metrics unavailable"},503)}
   }
   if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
   try{
