@@ -95,7 +95,7 @@ class Phase15SocialHubTests(unittest.TestCase):
     def test_social_hub_describes_metricool_as_manual_not_worker_connected(self):
         self.assertIn("Metricool is available through the ChatGPT connector", MIGRATION.read_text(encoding="utf-8"))
         self.assertIn("the Pechoty Worker has no direct Metricool API connection", MIGRATION.read_text(encoding="utf-8"))
-        self.assertIn("the Worker has no credentials", ADMIN)
+        self.assertIn("o Worker não tem credenciais", ADMIN)
         self.assertIn("não publica nem agenda", ADMIN)
 
 
