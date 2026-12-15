@@ -1749,7 +1749,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
-  if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503);\n  if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
+  if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503);
+  if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
   try{
    if(provider==="tavily"){
     const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})});
