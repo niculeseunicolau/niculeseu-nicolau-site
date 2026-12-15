@@ -47,7 +47,7 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
 
     def test_deleted_or_quarantined_assets_are_not_offered_for_download(self):
         self.assertIn('x.status==="stored"?\'<a class="btn ghost"', ADMIN)
-        self.assertIn('<span class="muted">Sem ficheiro activo</span>', ADMIN)
+        self.assertIn('mediaStorageReady?"Sem ficheiro activo":"Armazenamento indisponível"', ADMIN)
 
 
 if __name__ == "__main__":
