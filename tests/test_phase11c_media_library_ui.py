@@ -23,9 +23,10 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
 
     def test_same_file_retry_reuses_idempotency_key(self):
         self.assertIn('mediaUploadRequestId=""', ADMIN)
-        self.assertIn('X-Request-Id":mediaUploadRequestId', ADMIN)
         self.assertIn('$("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=', ADMIN)
-        self.assertNotIn('X-Request-Id":crypto.randomUUID()', ADMIN)
+        upload_handler = ADMIN.split('$("mediaUploadForm").addEventListener("submit",async e=>{', 1)[1].split("\\nasync function loadTraining", 1)[0]
+        self.assertIn('X-Request-Id":mediaUploadRequestId', upload_handler)
+        self.assertNotIn('X-Request-Id":crypto.randomUUID()', upload_handler)
 
     def test_private_image_and_audio_previews_use_authenticated_content_route(self):
         self.assertIn('alt="Pré-visualização do ficheiro privado"', ADMIN)
