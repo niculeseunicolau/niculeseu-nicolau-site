@@ -59,7 +59,7 @@ async function findExisting(env, ownerId, idempotencyKey) {
 
 export async function handleMediaAssetRequest({ env, request, url, session, json, logSecurity }) {
   const collectionPath = "/api/admin/media-assets";
-  if (url.pathname !== collectionPath && !/^\/api\/admin\/media-assets\/[0-9a-f-]{36}$/i.test(url.pathname)) return null;
+  if (url.pathname !== collectionPath && !/^\/api\/admin\/media-assets\/[0-9a-f-]{36}(?:\/content)?$/i.test(url.pathname)) return null;
   if (session.role !== "founder") return response(json, { error: "Forbidden" }, 403);
 
   if (request.method === "POST" && url.pathname === collectionPath) {
@@ -133,6 +133,40 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 100"
     ).bind(String(session.actor_id || "founder")).all();
     return response(json, { assets: rows.results || [] });
+  }
+
+  const contentMatch = url.pathname.match(/^\/api\/admin\/media-assets\/([0-9a-f-]{36})\/content$/i);
+  if (request.method === "GET" && contentMatch) {
+    if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.get !== "function") {
+      return response(json, { error: "MEDIA_STORAGE_NOT_CONFIGURED" }, 503);
+    }
+    const asset = await env.DB.prepare(
+      "SELECT id,owner_id,object_key,content_type,size_bytes,sha256,status FROM media_assets WHERE id=? AND owner_id=?"
+    ).bind(contentMatch[1], String(session.actor_id || "founder")).first();
+    if (!asset || asset.status !== "stored") return response(json, { error: "Media asset not found" }, 404);
+    const object = await env.MEDIA_BUCKET.get(asset.object_key);
+    if (!object) return response(json, { error: "Media object not found" }, 404);
+    try {
+      await logSecurity(env, {
+        type: "media.asset_accessed", actor_type: "founder", actor_id: asset.owner_id, role: session.role,
+        outcome: "success", resource_type: "media_asset", resource_id: asset.id,
+        request_id: request.headers.get("CF-Ray") || null,
+        metadata: { content_type: asset.content_type, size_bytes: asset.size_bytes }
+      });
+    } catch {
+      return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
+    }
+    return new Response(object.body, {
+      status: 200,
+      headers: {
+        "Content-Type": asset.content_type,
+        "Content-Length": String(asset.size_bytes),
+        "Cache-Control": "private, no-store",
+        "Content-Disposition": "inline",
+        "X-Content-Type-Options": "nosniff",
+        "Cross-Origin-Resource-Policy": "same-origin"
+      }
+    });
   }
 
   const match = url.pathname.match(/^\/api\/admin\/media-assets\/([0-9a-f-]{36})$/i);
