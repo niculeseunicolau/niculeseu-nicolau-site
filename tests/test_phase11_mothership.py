@@ -133,7 +133,8 @@ assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,me
         worker = WORKER.read_text(encoding="utf-8")
         self.assertIn('loadAgentTools(env,agentId,channel="standard",agentCode="")', worker)
         self.assertIn("filterChannelTools(result.results||[],agentCode,channel,env)", worker)
-        self.assertIn('configuredModelProviders(env,"advanced").includes("workers_ai")', worker)
+        self.assertIn('const verifierProviders=configuredModelProviders(env,"advanced").filter(provider=>provider!==String(executorProvider||"").toLowerCase())', worker)
+        self.assertIn("NO_SECOND_FREE_ONLY_PROVIDER_AVAILABLE", worker)
         self.assertIn('runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel', worker)
         self.assertIn('path==="/api/admin/mothership"', worker)
 
