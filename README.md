@@ -175,15 +175,16 @@ The current implementation status is maintained in [Padrão próprio de entrega 
 
 - PR #52 and #53: media safety boundary and explicit default-closed Workers AI quota flags.
 - PR #54 and #55: founder-authenticated upload, owner-scoped metadata and private content retrieval with audit.
-- PR #56: Biblioteca multimédia in the existing admin panel; CI and Cloudflare preview builds passed.
-- The media UI supports image previews and file downloads. A follow-up is adding audio playback and stable idempotency across retries.
-- Migration 0025 is in the repository but is **not confirmed as applied to production D1**.
-- R2 binding MEDIA_BUCKET is **not configured/verified in production**. No production media upload has been demonstrated.
+- PR #56: Biblioteca multimédia in the existing admin panel.
+- PR #57: explicit owner identity, stable idempotency across retries, audio playback, method handling and Pechoty's delivery standard. CI and Worker preview build passed.
+- Cloudflare Pages production deployment for commit `d0e6c460fcb238f14c210075e65ebf8e9c84a12f` completed successfully. The Worker was built in preview only; no Worker production deployment was made.
+- A read-only production D1 query confirmed that `media_assets` does not exist and migration 0025 is not recorded.
+- The Cloudflare R2 API returned 403 with `Please enable R2 through the Cloudflare Dashboard`; no R2 bucket or binding exists. No production media upload has been demonstrated.
 - Image generation and audio transcription remain disabled. A private file library is not a media-generation integration.
 
 ### Release boundary
 
-A merged PR or green preview is not a production release. Do not apply migration 0025, create/configure R2 resources, deploy production Worker/Pages or activate provider calls until the D1 backup/restore evidence, account resource, zero-cost/overage controls and Founder authorization have been verified. The current source tree intentionally fails closed while these prerequisites are absent.
+A merged PR or green preview is not a production release. Do not apply migration 0025, create/configure R2 resources, deploy the Worker or activate provider calls until D1 backup/restore evidence, account resource, zero-cost/overage controls and Founder authorization have been verified. Pages was automatically deployed by the main-branch integration above; this did not activate the media backend. The current Worker path intentionally fails closed while its prerequisites are absent.
 
 ### Completion discipline
 
