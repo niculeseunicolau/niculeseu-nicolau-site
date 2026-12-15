@@ -163,8 +163,11 @@ Pagamentos, contratos, publicação pública, mensagens externas, contacto em ma
 Trabalha em português claro. Regista resultados, evidências, erros e dependências; se uma ferramenta ou fornecedor falhar, declara o bloqueio e não marques o trabalho como concluído.`;
 function uuid(){return crypto.randomUUID()}
 function normalizeEditorialPackage(body){
- const allowedChannels=new Set(["youtube","instagram","tiktok","facebook","paid_traffic"]);
- const channel=String(body.channel||"").trim().toLowerCase();
+ const allowedChannels=new Set(["youtube","instagram","tiktok","facebook","pinterest","paid_traffic"]);
+ const channels=[...new Set((Array.isArray(body.channels)?body.channels:[body.channel]).map(value=>String(value||"").trim().toLowerCase()).filter(Boolean))];
+ if(!channels.length||channels.some(value=>!allowedChannels.has(value)))throw new Error("Selecione pelo menos um canal editorial válido.");
+ if(channels.includes("paid_traffic")&&channels.length!==1)throw new Error("Tráfego pago deve ser preparado num pacote separado.");
+ const channel=channels[0];
  const title=String(body.title||"").trim().slice(0,180);
  const campaign=String(body.campaign||"").trim().slice(0,120);
  const objective=String(body.objective||"").trim().slice(0,1000);
@@ -185,18 +188,23 @@ function normalizeEditorialPackage(body){
   ad_angle:String(raw.ad_angle||"").trim().slice(0,1000),
   audience:String(raw.audience||audience).trim().slice(0,500),
   cta:String(raw.cta||"").trim().slice(0,500),
-  ab_variants:Array.isArray(raw.ab_variants)?raw.ab_variants.map(x=>String(x).trim().slice(0,1200)).filter(Boolean).slice(0,4):[]
+  ab_variants:Array.isArray(raw.ab_variants)?raw.ab_variants.map(x=>String(x).trim().slice(0,1200)).filter(Boolean).slice(0,4):[],
+  visual_search_keywords:Array.isArray(raw.visual_search_keywords)?raw.visual_search_keywords.map(x=>String(x).trim().slice(0,100)).filter(Boolean).slice(0,3):[]
  };
- if(content.hook.length<8||content.script.length<20||content.seo_caption.length<10||content.image_prompt.length<10||content.video_prompt.length<10)throw new Error("O pacote exige hook, roteiro, legenda SEO e prompts visual e vídeo completos.");
+ if(content.hook.length<8||content.script.length<20||content.seo_caption.length<10||content.image_prompt.length<10||content.video_prompt.length<10||content.visual_search_keywords.length!==3)throw new Error("O pacote exige hook, roteiro, legenda SEO, prompts visual e vídeo e exactamente três palavras-chave de pesquisa visual.");
  if(channel==="paid_traffic"&&(!content.ad_copy||!content.ad_angle||!content.audience||content.ab_variants.length<2))throw new Error("Tráfego pago exige público, ângulo, copy e pelo menos duas variantes A/B.");
  const sourceInput=Array.isArray(body.source_references)?body.source_references:[];
  if(sourceInput.length>20)throw new Error("Máximo de 20 referências por pacote.");
  const sourceReferences=sourceInput.map(item=>{
   const url=String(item.url||"").trim().slice(0,1000);
   if(!/^https?:\/\/[^\s]+$/i.test(url))throw new Error("Cada referência deve conter um URL HTTP(S) válido.");
-  return {title:String(item.title||"Fonte consultada").trim().slice(0,180),url,publisher:String(item.publisher||"").trim().slice(0,100),observed_at:String(item.observed_at||"").trim().slice(0,40)||null};
+  const usageRights=String(item.usage_rights||"unknown").trim().toLowerCase();
+  if(!["original","public_domain","licensed","permission","unknown"].includes(usageRights))throw new Error("Estado de direitos de utilização inválido.");
+  const licenseUrl=String(item.license_url||"").trim().slice(0,1000);
+  if(licenseUrl&&!/^https?:\/\/[^\s]+$/i.test(licenseUrl))throw new Error("URL de licença inválido.");
+  return {title:String(item.title||"Fonte consultada").trim().slice(0,180),url,publisher:String(item.publisher||"").trim().slice(0,100),observed_at:String(item.observed_at||"").trim().slice(0,40)||null,usage_rights:usageRights,license_name:String(item.license_name||"").trim().slice(0,180),license_url:licenseUrl||null,attribution:String(item.attribution||"").trim().slice(0,500),asset_type:["image","video","audio","other"].includes(String(item.asset_type||"").toLowerCase())?String(item.asset_type).toLowerCase():"other"};
  });
- return {title,campaign,objective,audience,scheduledFor,channel,content,sourceReferences};
+ return {title,campaign,objective,audience,scheduledFor,channel,channels,content,sourceReferences};
 }
 
 async function ensureConversation(env,id){if(id){const row=await env.DB.prepare("SELECT id FROM ai_conversations WHERE id=? AND status='open'").bind(id).first();if(row)return id}const next=uuid();await env.DB.prepare("INSERT INTO ai_conversations(id,title,channel) VALUES(?,?,'internal')").bind(next,"Conversa com a IA Mãe").run();return next}
@@ -1613,8 +1621,8 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   let item;try{item=normalizeEditorialPackage(body)}catch(error){return json({error:String(error.message||error)},422)}
   const id=uuid(),status=body.submit_for_approval===true?"awaiting_approval":"draft";
   try{
-   await env.DB.prepare("INSERT INTO editorial_packages(id,title,campaign,objective,audience,scheduled_for,channels_json,content_json,source_references_json,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id,item.title,item.campaign||null,item.objective||null,item.audience||null,item.scheduledFor,JSON.stringify([item.channel]),JSON.stringify(item.content),JSON.stringify(item.sourceReferences),status,session.actor_id).run();
-   await logEvent(env,{department:"Marketing",type:"editorial.package.created",actor_type:session.role,actor_id:session.actor_id,entity_type:"editorial_package",entity_id:id,message:"Pacote editorial criado: "+item.title,payload:{channel:item.channel,status,scheduled_for:item.scheduledFor}});
+   await env.DB.prepare("INSERT INTO editorial_packages(id,title,campaign,objective,audience,scheduled_for,channels_json,content_json,source_references_json,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id,item.title,item.campaign||null,item.objective||null,item.audience||null,item.scheduledFor,JSON.stringify(item.channels),JSON.stringify(item.content),JSON.stringify(item.sourceReferences),status,session.actor_id).run();
+   await logEvent(env,{department:"Marketing",type:"editorial.package.created",actor_type:session.role,actor_id:session.actor_id,entity_type:"editorial_package",entity_id:id,message:"Pacote editorial criado: "+item.title,payload:{channels:item.channels,status,scheduled_for:item.scheduledFor}});
    return json({ok:true,id,status},201);
   }catch(error){return json({error:"Unable to save editorial package",detail:String(error.message||error).slice(0,220)},503)}
  }
@@ -1628,9 +1636,9 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    if(!["draft","rejected"].includes(current.status))return json({error:"Only draft or rejected packages can be edited"},409);
    if(String(body.expected_updated_at||"")!==String(current.updated_at||""))return json({error:"Package changed since it was loaded. Reload before editing."},409);
    const nextStatus=body.submit_for_approval===true?"awaiting_approval":"draft";
-   const changed=await env.DB.prepare("UPDATE editorial_packages SET title=?,campaign=?,objective=?,audience=?,scheduled_for=?,channels_json=?,content_json=?,source_references_json=?,status=?,approval_id=NULL,approved_by=NULL,approved_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('draft','rejected') AND updated_at=?").bind(item.title,item.campaign||null,item.objective||null,item.audience||null,item.scheduledFor,JSON.stringify([item.channel]),JSON.stringify(item.content),JSON.stringify(item.sourceReferences),nextStatus,current.id,current.updated_at).run();
+   const changed=await env.DB.prepare("UPDATE editorial_packages SET title=?,campaign=?,objective=?,audience=?,scheduled_for=?,channels_json=?,content_json=?,source_references_json=?,status=?,approval_id=NULL,approved_by=NULL,approved_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('draft','rejected') AND updated_at=?").bind(item.title,item.campaign||null,item.objective||null,item.audience||null,item.scheduledFor,JSON.stringify(item.channels),JSON.stringify(item.content),JSON.stringify(item.sourceReferences),nextStatus,current.id,current.updated_at).run();
    if(Number(changed.meta.changes)!==1)return json({error:"Package changed during update. Reload and retry."},409);
-   await logEvent(env,{department:"Marketing",type:"editorial.package.updated",actor_type:session.role,actor_id:session.actor_id,entity_type:"editorial_package",entity_id:current.id,message:"Pacote editorial actualizado: "+item.title,payload:{channel:item.channel,status:nextStatus}});
+   await logEvent(env,{department:"Marketing",type:"editorial.package.updated",actor_type:session.role,actor_id:session.actor_id,entity_type:"editorial_package",entity_id:current.id,message:"Pacote editorial actualizado: "+item.title,payload:{channels:item.channels,status:nextStatus}});
    return json({ok:true,id:current.id,status:nextStatus});
   }catch(error){return json({error:"Unable to update editorial package",detail:String(error.message||error).slice(0,220)},503)}
  }
