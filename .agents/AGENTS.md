@@ -43,3 +43,18 @@ These rules apply to the Pechoty Entertainment AI Office repository.
 - Every content package should include three visual-reference search keywords and original image/video prompts. Keywords do not prove Pinterest API access or asset licensing.
 - For each suitable organic concept, prepare an optional paid-traffic variation with title, problem→solution→evidence copy, audience hypothesis and CTA. Mark it `needs_human_review`; evidence must be real and traceable.
 - Content generation may be prepared during the configured 07:00–23:00 Africa/Luanda operating window. The schedule does not bypass provider quota, task eligibility, research availability or Founder approval gates.
+
+## Definition of Done — obrigatório em todas as tarefas
+
+O padrão completo está em `docs/operating-model/product-delivery-standard.md`. Ler e aplicar antes de implementar qualquer funcionalidade.
+
+- Não entregar apenas interface, schema, rota ou documentação isolada quando o pedido exige uma funcionalidade operacional. Fechar o fluxo frontend → API → autorização → validação → persistência → auditoria → estados de erro/recuperação → testes.
+- Não deixar botões sem acção, endpoints sem handler, ferramentas placeholder, dados de demonstração confundidos com dados reais ou indicadores calculados sem fonte.
+- Não marcar como concluído por ter escrito código, criado PR, passado CI ou gerado preview. Identificar separadamente integração, preview e produção.
+- Cada alteração deve incluir testes de sucesso, falha, permissões, isolamento, idempotência/concorrência quando aplicável e recuperação de falha parcial.
+- Se uma configuração depender de conta, recurso, segredo, quota ou aprovação que não está disponível, manter o módulo bloqueado no runtime e na UI; registar exactamente a dependência e nunca simular sucesso.
+- Antes de fechar, percorrer os critérios Definition of Done do padrão e actualizar a documentação operacional e o README quando o estado do produto mudar.
+- Não deixar pendências silenciosas. Cada pendência tem de ter dono, dependência, estado e critério verificável de resolução.
+- A roster permanece exactamente 12 agentes. Não criar agentes adicionais nem duplicar tabelas, filas, fontes de verdade ou projectos.
+- Orçamento 0 USD: bloquear qualquer uso com custo possível, overage, upgrade ou fallback pago até autorização específica do Fundador.
+- Não executar migrações D1, deploy de produção, alterações de recursos Cloudflare ou efeitos externos sem backup/validação e autorização específica.
