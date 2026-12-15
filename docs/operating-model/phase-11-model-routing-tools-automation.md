@@ -131,11 +131,11 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 ## Verified progress — 15 December 2026
 
 - **11A — complete as code delivery:** PR #31 is merged into `main`; GitHub Actions passed. This does not activate any provider: the free-quota and billing-policy flags remain closed until verified in the provider accounts.
-- **11C — partial:** durable document creation/retrieval and the `media.prepare_video` preparation handler exist. Repository/code execution adapters are not implemented. Image generation and audio transcription remain deliberately hidden because their handlers and storage paths are not implemented.
-- **11D — in progress:** draft PR #43 exposes the existing 12-agent tool allowlist in the Mothership API and interface. The matrix is role-level eligibility only; D1 grants, provider readiness and actual execution are checked separately. PR #43 is not merged or deployed.
+- **11C — in review:** PR #44 adds a bounded, read-only reader for files in the allowlisted public Pechoty repository. It has no repository write or code execution permission; migration `0022` is not applied to production. Image generation and audio transcription remain unimplemented. Image generation and audio transcription remain deliberately hidden because their handlers and storage paths are not implemented.
+- **11D — integrated as code:** PR #43 is merged into `main` and CI passed. The matrix is role-level eligibility only; D1 grants, provider readiness and actual execution are checked separately. No authenticated production execution is certified by this merge.
 - **11B — blocked:** QwenCloud requires account-level confirmation of the exact model, region, free quota, expiry and overage controls, followed by secure credential setup. No key is requested or stored in this phase.
 - **11E — manual evaluation only:** Teamily AI has no verified supported API/connector contract for this Worker; it is not a live integration.
-- **11F — partially implemented:** free-only gates and status visibility exist, but provider-reported quota, token usage and cost telemetry are not uniformly available. Unknown quota remains blocked; no paid fallback is permitted.
+- **11F — in progress:** free-only routing gates remain fail-closed. PR #45 adds daily local request counters, duration and provider-reported token totals with a 30-day operator view. It does not estimate cost or remaining quota; migration `0023` is not applied to production.
 - **11G — pending final validation:** isolated CI tests are required for each sub-phase. Authenticated production smoke tests require separate approval and must not be inferred from CI or deployment status.
 
 ## Delivery sequence
