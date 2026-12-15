@@ -21,9 +21,13 @@ function fixture({ auditFails = false, bucketEnabled = true } = {}) {
       return {
         bind(...values) { params = values; return this; },
         async first() {
-          if (sql.includes("SELECT id,kind,content_type,size_bytes,sha256,created_at FROM media_assets")) {
+          if (sql.includes("FROM security_audit_log")) {
+            return events.some(event => event.type === "media.asset_uploaded" && event.resource_id === params[0] && event.outcome === "success")
+              ? { id: "audit-upload" } : null;
+          }
+          if (sql.includes("SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets")) {
             const row = [...rows.values()].find(x => x.owner_id === params[0] && x.idempotency_key === params[1]);
-            return row ? { id: row.id, kind: row.kind, content_type: row.content_type, size_bytes: row.size_bytes, sha256: row.sha256, created_at: row.created_at } : null;
+            return row ? { id: row.id, kind: row.kind, content_type: row.content_type, size_bytes: row.size_bytes, sha256: row.sha256, status: row.status, created_at: row.created_at } : null;
           }
           if (sql.includes("WHERE id=? AND owner_id=?")) {
             const row = rows.get(params[0]);
@@ -162,12 +166,17 @@ test("oversized and signature-mismatched uploads are rejected before storage", a
   assert.equal(f.objects.size, 0);
 });
 
-test("audit failure removes stored object and metadata instead of reporting success", async () => {
+test("audit failure quarantines the upload and prevents false idempotent success", async () => {
   const f = fixture({ auditFails: true });
   const response = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: png }));
   assert.equal(response.status, 503);
-  assert.deepEqual([...f.rows.keys()], []);
-  assert.equal(f.objects.size, 0);
+  assert.equal(f.rows.size, 1);
+  const asset = [...f.rows.values()][0];
+  assert.equal(asset.status, "quarantined");
+  assert.equal(f.objects.size, 1);
+  const retry = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: png }));
+  assert.equal(retry.status, 503);
+  assert.equal((await retry.json()).error, "MEDIA_ASSET_RECOVERY_REQUIRED");
 });
 
 test("media deletion is owner-scoped, audited, and retry-safe", async () => {
