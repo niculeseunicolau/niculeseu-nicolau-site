@@ -1,6 +1,6 @@
 # Phase 11 — Model routing, tool integrations and production automation
 
-Status: IN PROGRESS — 11A, 11C read-only repository access, the 11D capability matrix and 11F provider usage telemetry are integrated into main. The reusable pipeline engine is being delivered separately in the Phase 11D branch. Provider execution remains blocked by unconfirmed free quotas; migrations 0022, 0023 and 0024 are not applied to production.
+Status: IN PROGRESS — 11A, 11C read-only repository access and its security hardening, 11D capability matrix and reusable pipeline engine, 11F provider usage telemetry, and 11G isolated runtime validation are integrated into main. Provider execution remains blocked by unconfirmed free quotas; migrations 0022, 0023 and 0024 are not applied to production.
 Owner: Founder approval required for external effects, paid services and credentials.
 Budget constraint: USD 0. Paid usage, trials that auto-convert, credits, subscriptions and billable fallback are prohibited.
 
@@ -136,7 +136,7 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 - **11B — blocked:** QwenCloud requires account-level confirmation of the exact model, region, free quota, expiry and overage controls, followed by secure credential setup. No key is requested or stored in this phase.
 - **11E — manual evaluation only:** Teamily AI has no verified supported API/connector contract for this Worker; it is not a live integration.
 - **11F — integrated:** PR #45 is merged into `main`. It adds daily local request counters, duration and provider-reported token totals with a 30-day operator view. Missing token usage remains unknown. It does not estimate cost or remaining quota; migration `0023` is not applied to production and no Worker deployment has occurred.
-- **11G — isolated CI validation passed:** PR #46 passed 98 repository tests and the Worker build check. This is code/preview evidence only; authenticated production smoke tests, production D1 migration and production deployment remain pending separate backup verification and explicit approval.
+- **11G — isolated CI/runtime validation passed:** PR #46 integrated the reusable pipeline engine (98 repository tests and Worker build check); PR #47 hardened concurrent idempotency and passed 99 tests; PR #48 added direct Node runtime tests for the pipeline handler and passed the runtime suite plus repository validation. PR #49 added repository allowlist and Tavily free-only regression tests; its PR CI and post-merge `main` CI passed. These are isolated CI/runtime evidence only; authenticated production smoke tests, production D1 migrations and production deployment remain pending separate backup verification and explicit approval.
 
 ## 11D — reusable production pipeline engine (integrated as code)
 
