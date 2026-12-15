@@ -239,6 +239,28 @@ async function logEvent(env,event){
  await env.DB.prepare("INSERT INTO operational_events(id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,payload_json) VALUES(?,?,?,?,?,?,?,?,?)")
  .bind(uuid(),event.department||"Direcção",event.type||"system.event",event.actor_type||"system",event.actor_id||null,event.entity_type||null,event.entity_id||null,event.message||event.type||"Evento",JSON.stringify(event.payload||{})).run();
 }
+
+async function enqueueEventTask(env,agentCode,details){
+ const code=String(agentCode||"").trim().toUpperCase();
+ const eventKey=String(details.eventKey||"").trim().slice(0,120);
+ if(!eventKey)return {queued:false,reason:"event_key_required"};
+ const agent=await env.DB.prepare("SELECT id,department,name FROM agents WHERE code=? AND status='active'").bind(code).first();
+ if(!agent)return {queued:false,reason:"agent_unavailable"};
+ const idempotencyKey=("event:"+code+":"+eventKey).slice(0,180);
+ const existing=await env.DB.prepare("SELECT id FROM tasks WHERE idempotency_key=?").bind(idempotencyKey).first();
+ if(existing)return {queued:true,task_id:existing.id,reused:true};
+ const id=uuid(),correlationId=await tokenHash("correlation:"+idempotencyKey);
+ const semantic=Array.isArray(details.semanticCriteria)?details.semanticCriteria.map(x=>String(x||"").trim().slice(0,240)).filter(x=>x.length>=5).slice(0,5):[];
+ if(!semantic.length)semantic.push("A entrega deve cumprir o objectivo, usar apenas dados autorizados e não executar acções externas.");
+ const criteria={deterministic:{min_length:80,max_length:12000},semantic};
+ const inserted=await env.DB.prepare("INSERT OR IGNORE INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','event_trigger',?,?,?,?,?,'standard')")
+  .bind(id,String(details.title||"Tarefa gerada por evento").trim().slice(0,160),String(details.description||"").trim().slice(0,4000),agent.id,["low","normal","high","urgent"].includes(details.priority)?details.priority:"normal",details.parentTaskId||null,correlationId,JSON.stringify(criteria),idempotencyKey).run();
+ const row=await env.DB.prepare("SELECT id FROM tasks WHERE idempotency_key=?").bind(idempotencyKey).first();
+ if(Number(inserted.meta?.changes||0)===1){
+  await logEvent(env,{department:agent.department,type:"event.task_enqueued",actor_type:"system",actor_id:"event-trigger",entity_type:"task",entity_id:id,message:"Evento encaminhado para "+agent.name+": "+String(details.title||"Tarefa").slice(0,120),payload:{event_key:eventKey,agent_code:code,correlation_id:correlationId}});
+ }
+ return row?{queued:true,task_id:row.id,reused:Number(inserted.meta?.changes||0)!==1}:{queued:false,reason:"enqueue_failed"};
+}
 const AGENT_OPERATING_PROFILES = {
  ADMIN:{mission:"Garantir controlo documental, administrativo e de acesso.",method:["Identificar o processo, proprietário, finalidade e prazo.","Inventariar documentos, versões, campos obrigatórios e lacunas.","Aplicar controlo de acesso, minimização de dados e trilho de auditoria.","Separar documentos recebidos, preparados, revistos e aprovados."],deliverable:["Índice de documentos e estado de cada peça.","Procedimento passo a passo, responsáveis e prazos.","Registo de lacunas, riscos, permissões e evidências."],gate:["Não inventar documentos, assinaturas, aprovações ou dados pessoais.","Não substituir validação jurídica, financeira ou do Founder."],model_class:"standard"},
  ANALYST:{mission:"Transformar dados disponíveis em análise quantitativa reproduzível para decisões.",method:["Confirmar origem, período, unidade, população, granularidade e definições de cada métrica.","Auditar dados em falta, duplicados, valores inválidos e denominadores antes de calcular.","Mostrar fórmula, substituição numérica, resultado e unidade de cada indicador.","Segmentar resultados quando os dados permitirem; separar correlação de causalidade.","Interpretar drivers, limitações, sensibilidade e implicações para o negócio."],deliverable:["Resumo executivo com pergunta e período analisado.","Tabela de qualidade e definições dos dados.","Tabela de métricas com fórmula, numerador, denominador e resultado.","Análise de tendências/segmentos, discussão de limitações e recomendações priorizadas."],gate:["Nunca fabricar métricas ou apresentar dados sintéticos como dados reais.","Se a amostra não permitir uma conclusão, declarar insuficiência em vez de extrapolar."],model_class:"complex"},
