@@ -1,6 +1,6 @@
 # Phase 11 — Model routing, tool integrations and production automation
 
-Status: IN PROGRESS — 11A is merged and CI-validated; provider execution remains blocked by unconfirmed free quotas. 11D capability-matrix work is under review in draft PR #43.
+Status: IN PROGRESS — 11A and 11D are integrated as code. 11C read-only repository access is in draft PR #44; 11F provider usage telemetry is in draft PR #45. Provider execution remains blocked by unconfirmed free quotas; neither migration 0022 nor 0023 is applied to production.
 Owner: Founder approval required for external effects, paid services and credentials.
 Budget constraint: USD 0. Paid usage, trials that auto-convert, credits, subscriptions and billable fallback are prohibited.
 
@@ -131,12 +131,12 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 ## Verified progress — 15 December 2026
 
 - **11A — complete as code delivery:** PR #31 is merged into `main`; GitHub Actions passed. This does not activate any provider: the free-quota and billing-policy flags remain closed until verified in the provider accounts.
-- **11C — partial:** durable document creation/retrieval and `media.prepare_video` preparation exist. PR #44 adds a bounded, read-only file reader for the allowlisted public Pechoty repository; no code execution or repository writes are enabled. The reader is gated by migration `0022`, which is not applied to production. Image generation and audio transcription remain deliberately hidden because their handlers and storage paths are not implemented.
+- **11C — in review:** PR #44 adds a bounded, read-only reader for files in the allowlisted public Pechoty repository. It has no repository write or code execution permission; migration `0022` is not applied to production. Image generation and audio transcription remain unimplemented. Image generation and audio transcription remain deliberately hidden because their handlers and storage paths are not implemented.
 - **11D — integrated as code:** PR #43 is merged into `main` and CI passed. The matrix is role-level eligibility only; D1 grants, provider readiness and actual execution are checked separately. No authenticated production execution is certified by this merge.
 - **11B — blocked:** QwenCloud requires account-level confirmation of the exact model, region, free quota, expiry and overage controls, followed by secure credential setup. No key is requested or stored in this phase.
 - **11E — manual evaluation only:** Teamily AI has no verified supported API/connector contract for this Worker; it is not a live integration.
-- **11F — partially implemented:** free-only gates and status visibility exist, but provider-reported quota, token usage and cost telemetry are not uniformly available. Unknown quota remains blocked; no paid fallback is permitted.
-- **11G — pending final validation:** isolated CI tests are required for each sub-phase. Authenticated production smoke tests require separate approval and must not be inferred from CI or deployment status.
+- **11F — CI-validated draft:** PR #45 adds daily local request counters, duration and provider-reported token totals with a 30-day operator view. Missing token usage remains unknown. It does not estimate cost or remaining quota; migration `0023` is not applied to production and no Worker deployment has occurred.
+- **11G — CI validation in progress:** the latest PR #45 run passed all 89 repository tests, including the new provider-usage normalization, migration and UI-contract tests. This is isolated CI evidence only; authenticated production smoke tests remain pending separate approval.
 
 ## Delivery sequence
 
