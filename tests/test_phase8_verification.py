@@ -42,7 +42,9 @@ class Phase8VerificationTests(unittest.TestCase):
     def test_independent_verifier_is_separate_and_fail_closed(self):
         source=WORKER.read_text(encoding="utf-8")
         self.assertIn("async function verifyIndependently", source)
-        self.assertIn('callModelProvider(env,"workers_ai"', source)
+        self.assertIn('const verifierProviders=configuredModelProviders(env,"advanced").filter(provider=>provider!==String(executorProvider||"").toLowerCase())', source)
+        self.assertIn('callModelProvider(env,verifierProvider,model,prompt', source)
+        self.assertIn("NO_SECOND_FREE_ONLY_PROVIDER_AVAILABLE", source)
         self.assertIn('INDEPENDENT_VERIFIER_ENABLED', source)
         self.assertIn('INDEPENDENT_VERIFIER_DAILY_LIMIT', source)
         self.assertIn('ACCEPTANCE_CRITERIA_NOT_REVIEWABLE', source)
