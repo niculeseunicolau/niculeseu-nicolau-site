@@ -606,6 +606,7 @@ $("trainingRows").addEventListener("click",async e=>{
  finally{b.disabled=false}
 });
 let selectedWorkspace="";
+let selectedConversation="";
 async function loadCustomerOps(){
  try{
   const d=await req("/api/admin/customer-workspaces");
@@ -613,7 +614,7 @@ async function loadCustomerOps(){
   $("workspaceRows").innerHTML=rows.map(w=>'<div class="list-row"><div><strong>'+esc(w.name)+'</strong><br><small>'+esc(w.business_type)+' · '+esc(w.status)+' · '+esc(w.conversations)+' conversas · '+esc(w.appointments)+' marcações</small></div><button class="btn ghost" data-select-workspace="'+esc(w.id)+'">Configurar</button></div>').join("")||'<div class="empty">Ainda não existem negócios clientes.</div>';
   $("workspaceSelect").innerHTML='<option value="">Seleccione um negócio</option>'+rows.map(w=>'<option value="'+esc(w.id)+'">'+esc(w.name)+'</option>').join("");
   if(selectedWorkspace&&rows.some(w=>w.id===selectedWorkspace))$("workspaceSelect").value=selectedWorkspace;
-  if(selectedWorkspace){await loadWorkspaceServices();await loadBusinessHours()}
+  if(selectedWorkspace){await loadWorkspaceServices();await loadBusinessHours();await loadWorkspaceConversations()}
  }catch(e){$("workspaceRows").innerHTML='<div class="error">'+esc(e.message)+'</div>'}
 }
 
@@ -671,7 +672,7 @@ async function loadWorkspaceServices(){
   const services=s.services||[],appointments=a.appointments||[];
   $("serviceRows").innerHTML=services.map(v=>'<div class="list-row"><span><strong>'+esc(v.name)+'</strong><br><small>'+esc(v.duration_minutes)+' min · '+(v.price_minor==null?"Preço não definido":esc(v.price_minor)+" "+esc(v.currency||""))+'</small></span><span class="pill '+(v.active?"green":"amber")+'">'+(v.active?"Activo":"Inactivo")+'</span></div>').join("")||'<div class="empty">Sem serviços configurados.</div>';
   $("appointmentService").innerHTML='<option value="">Seleccione serviço</option>'+services.filter(v=>v.active).map(v=>'<option value="'+esc(v.id)+'">'+esc(v.name)+' · '+esc(v.duration_minutes)+' min</option>').join("");
-  $("appointmentRows").innerHTML=appointments.map(v=>'<div class="list-row"><span><strong>'+esc(v.customer_name)+'</strong><br><small>'+esc(v.service_name||"Serviço")+' · '+esc(new Date(v.starts_at).toLocaleString("pt-PT"))+'</small></span><span class="pill amber">'+esc(v.status)+'</span></div>').join("")||'<div class="empty">Sem pedidos de marcação.</div>';
+  $("appointmentRows").innerHTML=appointments.map(v=>'<div class="list-row"><span><strong>'+esc(v.customer_name)+'</strong><br><small>'+esc(v.service_name||"Serviço")+' · '+esc(new Date(v.starts_at).toLocaleString("pt-PT"))+'</small><div class="muted">'+esc(v.confirmation_reference)+'</div></span><span>'+(v.status==="requested"?'<button class="btn secondary" data-appointment-decision="'+esc(v.id)+'" data-decision="confirmed">Confirmar</button> <button class="btn ghost" data-appointment-decision="'+esc(v.id)+'" data-decision="cancelled">Cancelar</button>':'<span class="pill">'+esc(v.status)+'</span>')+'</span></div>').join("")||'<div class="empty">Sem pedidos de marcação.</div>';
  }catch(e){$("serviceRows").textContent=e.message}
 }
 $("refreshCustomers").addEventListener("click",loadCustomerOps);
@@ -681,9 +682,9 @@ $("workspaceForm").addEventListener("submit",async e=>{
  catch(err){$("workspaceNotice").textContent=err.message}
 });
 $("workspaceRows").addEventListener("click",async e=>{
- const b=e.target.closest("[data-select-workspace]");if(!b)return;selectedWorkspace=b.dataset.selectWorkspace;$("workspaceSelect").value=selectedWorkspace;await loadWorkspaceServices();
+ const b=e.target.closest("[data-select-workspace]");if(!b)return;selectedWorkspace=b.dataset.selectWorkspace;$("workspaceSelect").value=selectedWorkspace;selectedConversation="";await loadWorkspaceServices();await loadBusinessHours();await loadWorkspaceConversations();
 });
-$("workspaceSelect").addEventListener("change",async e=>{selectedWorkspace=e.target.value;await loadWorkspaceServices();await loadBusinessHours()});
+$("workspaceSelect").addEventListener("change",async e=>{selectedWorkspace=e.target.value;selectedConversation="";await loadWorkspaceServices();await loadBusinessHours();await loadWorkspaceConversations()});
 $("serviceForm").addEventListener("submit",async e=>{
  e.preventDefault();if(!selectedWorkspace){alert("Seleccione primeiro um negócio.");return}
  try{await req("/api/admin/customer-workspaces/"+selectedWorkspace+"/services",{method:"POST",body:JSON.stringify({name:$("serviceName").value,duration_minutes:Number($("serviceDuration").value),price_minor:$("servicePrice").value===""?null:Number($("servicePrice").value),currency:$("serviceCurrency").value||null})});$("serviceForm").reset();$("serviceDuration").value=30;await loadWorkspaceServices()}
