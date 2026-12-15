@@ -257,3 +257,8 @@ export function describeMothershipStatus(env, registry, modelResolver) {
     paid_fallback: false
   };
 }
+
+export function tavilyFreeOnlyAllowed(env = {}) {
+  return String(env.TAVILY_FREE_QUOTA_CONFIRMED || "").toLowerCase() === "true"
+    && String(env.TAVILY_PAID_OVERAGE_DISABLED || "").toLowerCase() === "true";
+}
