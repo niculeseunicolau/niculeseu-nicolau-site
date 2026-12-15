@@ -35,6 +35,11 @@ function fixture({ auditFails = false, bucketEnabled = true } = {})
           return { results: [...rows.values()].filter(x => x.owner_id === params[0]).slice(0, 100) };
         },
         async run() {
+          if (sql.startsWith("DELETE FROM media_assets")) {
+            const row = rows.get(params[0]);
+            if (row?.owner_id === params[1]) rows.delete(params[0]);
+            return { meta: { changes: 1 } };
+          }
           const [id, owner_id, kind, object_key, content_type, size_bytes, sha256, idempotency_key] = params;
           if ([...rows.values()].some(x => x.owner_id === owner_id && x.idempotency_key === idempotency_key)) return { meta: { changes: 0 } };
           rows.set(id, { id, owner_id, kind, object_key, content_type, size_bytes, sha256, idempotency_key, status: "stored", created_at: "2026-12-15T00:00:00Z" });
