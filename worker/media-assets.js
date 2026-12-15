@@ -53,7 +53,7 @@ async function sha256(bytes) {
 
 async function findExisting(env, ownerId, idempotencyKey) {
   return env.DB.prepare(
-    "SELECT id,kind,content_type,size_bytes,sha256,created_at FROM media_assets WHERE owner_id=? AND idempotency_key=?"
+    "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE owner_id=? AND idempotency_key=?"
   ).bind(ownerId, idempotencyKey).first();
 }
 
@@ -81,6 +81,12 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
     const existing = await findExisting(env, ownerId, idempotencyKey);
     if (existing) {
       if (existing.sha256 !== digest) return response(json, { error: "MEDIA_IDEMPOTENCY_CONFLICT" }, 409);
+      if (existing.status === "quarantined") return response(json, { error: "MEDIA_ASSET_RECOVERY_REQUIRED" }, 503);
+      if (existing.status !== "stored") return response(json, { error: "MEDIA_IDEMPOTENCY_KEY_CONSUMED" }, 409);
+      const uploadAudit = await env.DB.prepare(
+        "SELECT id FROM security_audit_log WHERE event_type='media.asset_uploaded' AND resource_id=? AND outcome='success' LIMIT 1"
+      ).bind(existing.id).first();
+      if (!uploadAudit) return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
       return response(json, { asset: existing, reused: true }, 200);
     }
 
@@ -111,8 +117,9 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
         request_id: idempotencyKey, metadata: { kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest }
       });
     } catch {
-      await env.DB.prepare("DELETE FROM media_assets WHERE id=? AND owner_id=?").bind(id, ownerId).run().catch(() => {});
-      await env.MEDIA_BUCKET.delete(key).catch(() => {});
+      await env.DB.prepare(
+        "UPDATE media_assets SET status='quarantined' WHERE id=? AND owner_id=? AND status='stored'"
+      ).bind(id, ownerId).run().catch(() => {});
       throw new Error("MEDIA_AUDIT_PERSISTENCE_FAILED");
     }
     return response(json, {
@@ -215,7 +222,18 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
           if (!current || (current.status !== "quarantined" && current.status !== "deleted")) {
             return response(json, { error: "MEDIA_ASSET_STATE_CONFLICT" }, 409);
           }
-          if (current.status === "deleted") return response(json, { asset: { id: asset.id, status: "deleted" }, reused: true });
+          if (current.status === "deleted") {
+            try {
+              await logSecurity(env, {
+                type: "media.asset_delete_reconciled", actor_type: "founder", actor_id: ownerId, role: session.role,
+                outcome: "success", resource_type: "media_asset", resource_id: asset.id,
+                request_id: request.headers.get("X-Request-Id") || request.headers.get("CF-Ray") || null
+              });
+            } catch {
+              return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
+            }
+            return response(json, { asset: { id: asset.id, status: "deleted" }, reused: true });
+          }
         }
       } catch {
         return response(json, { error: "MEDIA_METADATA_UPDATE_FAILED" }, 503);
