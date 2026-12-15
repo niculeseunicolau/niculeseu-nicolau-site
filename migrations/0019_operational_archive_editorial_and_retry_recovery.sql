@@ -11,6 +11,8 @@ CREATE INDEX IF NOT EXISTS idx_tasks_archive_review_queue
 
 INSERT OR IGNORE INTO role_permissions(role,permission_key,enabled)
 VALUES('founder','tasks.archive',1);
+INSERT OR IGNORE INTO role_permissions(role,permission_key,enabled)
+VALUES('founder','tasks.retry',1);
 
 CREATE TABLE IF NOT EXISTS editorial_packages (
  id TEXT PRIMARY KEY,
