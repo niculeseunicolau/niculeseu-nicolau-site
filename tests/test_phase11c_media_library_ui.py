@@ -30,7 +30,7 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
     def test_private_image_and_audio_previews_use_authenticated_content_route(self):
         self.assertIn('alt="Pré-visualização do ficheiro privado"', ADMIN)
         self.assertIn('<audio controls preload="none"', ADMIN)
-        self.assertIn('/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content', ADMIN)
+        self.assertIn("/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content", ADMIN)
 
     def test_delete_requires_confirmation_and_supports_quarantine_retry(self):
         self.assertIn('confirm("Remover este ficheiro privado? Esta acção não pode ser desfeita.")', ADMIN)
