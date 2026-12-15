@@ -71,12 +71,13 @@ const producerAdvanced = filterChannelTools(tools, "PRODUCER", "advanced", {
   WORKERS_AI_PLAN_FREE_CONFIRMED:"true",
   WORKERS_AI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"true"
 });
-assert(producerAdvanced.map(x=>x.tool_key).join(",") === "knowledge.search,image.generate,audio.transcribe", "PRODUCER advanced tools must follow the matrix");
+assert(producerAdvanced.map(x=>x.tool_key).join(",") === "knowledge.search", "unimplemented image/audio tools must not be exposed");
 const producerPreparation = filterChannelTools(tools.concat([{tool_key:"media.prepare_video"},{tool_key:"document.create"}]), "PRODUCER", "advanced", {});
 assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,media.prepare_video,document.create", "video preparation should work without R2; binary image/audio must stay blocked");
 """
         result = subprocess.run(
-            ["node", "--experimental-default-type=module", "--input-type=module", "-e", script],
+            ["node", "--input-type=module", "-"],
+            input=script,
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -132,7 +133,8 @@ assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,me
         worker = WORKER.read_text(encoding="utf-8")
         self.assertIn('loadAgentTools(env,agentId,channel="standard",agentCode="")', worker)
         self.assertIn("filterChannelTools(result.results||[],agentCode,channel,env)", worker)
-        self.assertIn('configuredModelProviders(env,"advanced").includes("workers_ai")', worker)
+        self.assertIn('const verifierProviders=configuredModelProviders(env,"advanced").filter(provider=>provider!==String(executorProvider||"").toLowerCase())', worker)
+        self.assertIn("NO_SECOND_FREE_ONLY_PROVIDER_AVAILABLE", worker)
         self.assertIn('runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel', worker)
         self.assertIn('path==="/api/admin/mothership"', worker)
 

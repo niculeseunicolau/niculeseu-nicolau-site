@@ -90,6 +90,10 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/training")return "agents.read";
  if(m==="POST"&&/^\/api\/admin\/training\/[A-Z0-9_-]+\/practice$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/customer-workspaces")return "leads.read";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/conversations$/i.test(path))return "leads.read";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/conversations\/[0-9a-f-]{36}\/messages$/i.test(path))return "leads.read";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/conversations\/[0-9a-f-]{36}\/messages$/i.test(path))return "leads.update";
+ if(m==="PATCH"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
  if(m==="POST"&&path==="/api/admin/customer-workspaces")return "leads.update";
  if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.read";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.update";
@@ -101,6 +105,7 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
+ if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
  if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
@@ -239,6 +244,28 @@ async function logEvent(env,event){
  await env.DB.prepare("INSERT INTO operational_events(id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,payload_json) VALUES(?,?,?,?,?,?,?,?,?)")
  .bind(uuid(),event.department||"Direcção",event.type||"system.event",event.actor_type||"system",event.actor_id||null,event.entity_type||null,event.entity_id||null,event.message||event.type||"Evento",JSON.stringify(event.payload||{})).run();
 }
+
+async function enqueueEventTask(env,agentCode,details){
+ const code=String(agentCode||"").trim().toUpperCase();
+ const eventKey=String(details.eventKey||"").trim().slice(0,120);
+ if(!eventKey)return {queued:false,reason:"event_key_required"};
+ const agent=await env.DB.prepare("SELECT id,department,name FROM agents WHERE code=? AND status='active'").bind(code).first();
+ if(!agent)return {queued:false,reason:"agent_unavailable"};
+ const idempotencyKey=("event:"+code+":"+eventKey).slice(0,180);
+ const existing=await env.DB.prepare("SELECT id FROM tasks WHERE idempotency_key=?").bind(idempotencyKey).first();
+ if(existing)return {queued:true,task_id:existing.id,reused:true};
+ const id=uuid(),correlationId=await tokenHash("correlation:"+idempotencyKey);
+ const semantic=Array.isArray(details.semanticCriteria)?details.semanticCriteria.map(x=>String(x||"").trim().slice(0,240)).filter(x=>x.length>=5).slice(0,5):[];
+ if(!semantic.length)semantic.push("A entrega deve cumprir o objectivo, usar apenas dados autorizados e não executar acções externas.");
+ const criteria={deterministic:{min_length:80,max_length:12000},semantic};
+ const inserted=await env.DB.prepare("INSERT OR IGNORE INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','event_trigger',?,?,?,?,'standard')")
+  .bind(id,String(details.title||"Tarefa gerada por evento").trim().slice(0,160),String(details.description||"").trim().slice(0,4000),agent.id,["low","normal","high","urgent"].includes(details.priority)?details.priority:"normal",details.parentTaskId||null,correlationId,JSON.stringify(criteria),idempotencyKey).run();
+ const row=await env.DB.prepare("SELECT id FROM tasks WHERE idempotency_key=?").bind(idempotencyKey).first();
+ if(Number(inserted.meta?.changes||0)===1){
+  await logEvent(env,{department:agent.department,type:"event.task_enqueued",actor_type:"system",actor_id:"event-trigger",entity_type:"task",entity_id:id,message:"Evento encaminhado para "+agent.name+": "+String(details.title||"Tarefa").slice(0,120),payload:{event_key:eventKey,agent_code:code,correlation_id:correlationId}});
+ }
+ return row?{queued:true,task_id:row.id,reused:Number(inserted.meta?.changes||0)!==1}:{queued:false,reason:"enqueue_failed"};
+}
 const AGENT_OPERATING_PROFILES = {
  ADMIN:{mission:"Garantir controlo documental, administrativo e de acesso.",method:["Identificar o processo, proprietário, finalidade e prazo.","Inventariar documentos, versões, campos obrigatórios e lacunas.","Aplicar controlo de acesso, minimização de dados e trilho de auditoria.","Separar documentos recebidos, preparados, revistos e aprovados."],deliverable:["Índice de documentos e estado de cada peça.","Procedimento passo a passo, responsáveis e prazos.","Registo de lacunas, riscos, permissões e evidências."],gate:["Não inventar documentos, assinaturas, aprovações ou dados pessoais.","Não substituir validação jurídica, financeira ou do Founder."],model_class:"standard"},
  ANALYST:{mission:"Transformar dados disponíveis em análise quantitativa reproduzível para decisões.",method:["Confirmar origem, período, unidade, população, granularidade e definições de cada métrica.","Auditar dados em falta, duplicados, valores inválidos e denominadores antes de calcular.","Mostrar fórmula, substituição numérica, resultado e unidade de cada indicador.","Segmentar resultados quando os dados permitirem; separar correlação de causalidade.","Interpretar drivers, limitações, sensibilidade e implicações para o negócio."],deliverable:["Resumo executivo com pergunta e período analisado.","Tabela de qualidade e definições dos dados.","Tabela de métricas com fórmula, numerador, denominador e resultado.","Análise de tendências/segmentos, discussão de limitações e recomendações priorizadas."],gate:["Nunca fabricar métricas ou apresentar dados sintéticos como dados reais.","Se a amostra não permitir uma conclusão, declarar insuficiência em vez de extrapolar."],model_class:"complex"},
@@ -307,7 +334,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
- gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
  groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
  workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
 });
@@ -568,6 +595,24 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    ]);
    return {tool:toolKey,status:"completed",result,reused:false};
   }
+  if(toolKey==="crm.lead.read"){
+   const leadId=String(args.lead_id||"").trim();
+   if(!/^[0-9a-f-]{36}$/i.test(leadId))throw new Error("CRM_LEAD_ID_INVALID");
+   const lead=await env.DB.prepare("SELECT id,service,message,source,status,locale,created_at,updated_at FROM leads WHERE id=?").bind(leadId).first();
+   if(!lead)throw new Error("CRM_LEAD_NOT_FOUND");
+   result={lead,contact_fields_excluded:true,read_only:true};
+   return await finish(result);
+  }
+  if(toolKey==="customer.conversation.read"){
+   const conversationId=String(args.conversation_id||"").trim();
+   if(!/^[0-9a-f-]{36}$/i.test(conversationId))throw new Error("CUSTOMER_CONVERSATION_ID_INVALID");
+   const conversation=await env.DB.prepare("SELECT c.id,c.workspace_id,c.channel,c.status,c.consent_status,c.last_message_at,c.created_at,w.name AS business_name,w.business_type FROM customer_conversations c JOIN client_workspaces w ON w.id=c.workspace_id WHERE c.id=?").bind(conversationId).first();
+   if(!conversation)throw new Error("CUSTOMER_CONVERSATION_NOT_FOUND");
+   if(conversation.consent_status!=="granted")throw new Error("CUSTOMER_CONVERSATION_CONSENT_NOT_GRANTED");
+   const messages=await env.DB.prepare("SELECT direction,content,sender_type,created_at FROM customer_messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 40").bind(conversationId).all();
+   result={conversation,messages:messages.results||[],read_only:true};
+   return await finish(result);
+  }
   if(toolKey==="document.create"){
    const title=String(args.title||"").trim().slice(0,180);
    const content=String(args.content||"").trim();
@@ -661,12 +706,26 @@ const INDEPENDENT_VERIFIER_SCHEMA = {
  additionalProperties:false
 };
 // Phase 8: second-agent review; reserve quota and require evidence for every criterion.
-async function verifyIndependently(env,task,criteria,deliverable,runId){
+function normalizeAcceptanceCriteria(raw){
+ const fallback={min_length:80,max_length:12000};
+ if(Array.isArray(raw)){
+  const semantic=raw.map(item=>String(item||"").trim()).filter(item=>item.length>=4).slice(0,5);
+  return {deterministic:fallback,semantic:semantic.length?semantic:["A entrega responde ao objectivo e não declara acções ou evidências inexistentes."]};
+ }
+ const source=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};
+ const deterministic=source.deterministic&&typeof source.deterministic==="object"&&!Array.isArray(source.deterministic)
+  ?source.deterministic:Object.fromEntries(Object.entries(source).filter(([key])=>!["semantic","deterministic"].includes(key)));
+ const semantic=Array.isArray(source.semantic)?source.semantic.map(item=>String(item||"").trim()).filter(item=>item.length>=4).slice(0,5):[];
+ return {deterministic:Object.keys(deterministic).length?deterministic:fallback,semantic:semantic.length?semantic:["A entrega responde ao objectivo, apresenta evidência concreta e não inventa factos, fontes ou acções."]};
+}
+async function verifyIndependently(env,task,criteria,deliverable,runId,executorProvider){
  const enabled=String(env.INDEPENDENT_VERIFIER_ENABLED||"").toLowerCase()==="true";
  const configuredLimit=Math.floor(Number(env.INDEPENDENT_VERIFIER_DAILY_LIMIT||0));
- const dailyLimit=Math.max(0,Math.min(10,configuredLimit));
- if(!enabled||!env.AI||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_UNAVAILABLE",verifier:"independent_agent"};
- if(!configuredModelProviders(env,"advanced").includes("workers_ai"))return {status:"needs_human_review",reason:"WORKERS_AI_FREE_ONLY_POLICY_NOT_CONFIRMED",verifier:"independent_agent",daily_limit:dailyLimit};
+ const dailyLimit=Math.max(0,Math.min(100,configuredLimit));
+ const verifierProviders=configuredModelProviders(env,"advanced").filter(provider=>provider!==String(executorProvider||"").toLowerCase());
+ const verifierProvider=verifierProviders[0]||null;
+ if(!enabled||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_DAILY_LIMIT_NOT_SET",verifier:"independent_agent"};
+ if(!verifierProvider)return {status:"needs_human_review",reason:"NO_SECOND_FREE_ONLY_PROVIDER_AVAILABLE",verifier:"independent_agent",daily_limit:dailyLimit};
  if(!Array.isArray(criteria)||criteria.length===0||!criteria.every(item=>typeof item==="string"&&item.trim().length>=4))return {status:"needs_human_review",reason:"ACCEPTANCE_CRITERIA_NOT_REVIEWABLE",verifier:"independent_agent"};
  const verificationId=uuid();
  const reserve=await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) SELECT ?,?,?, 'needs_human_review','independent_agent','1.0.0',?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE (SELECT COUNT(*) FROM task_verifications WHERE verifier_type='independent_agent' AND julianday(created_at)>=julianday(datetime('now','+1 hour','start of day','-1 hour'))) < ?")
@@ -685,9 +744,9 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
   "ENTREGA A AVALIAR:\n"+String(deliverable||"").slice(0,12000)
  ].join("\n\n");
  try{
-  const model=getProviderModel(env,"workers_ai","complex","advanced");
+  const model=getProviderModel(env,verifierProvider,"complex","advanced");
   const response=await Promise.race([
-   callModelProvider(env,"workers_ai",model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA,channel:"advanced",maxOutputTokens:2048}),
+   callModelProvider(env,verifierProvider,model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA,channel:"advanced",maxOutputTokens:2048}),
    new Promise((_,reject)=>setTimeout(()=>reject(new Error("INDEPENDENT_VERIFIER_TIMEOUT")),12000))
   ]);
   const parsed=extractJsonObject(response.answer);
@@ -731,9 +790,10 @@ async function executeTask(env,taskId,triggerType="manual"){
   const availableTools=await loadAgentTools(env,agent.agent_id,runtime.channel,agent.code);
   if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
   const toolPrompt=availableTools.map(tool=>({tool:tool.tool_key,description:tool.description,input_schema:(()=>{try{return JSON.parse(tool.input_schema_json||"{}")}catch{return {}}})()}));
-  let criteria=[];try{criteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{criteria=null}
+  let rawCriteria=[];try{rawCriteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{rawCriteria=[]}
+  const criteria=normalizeAcceptanceCriteria(rawCriteria);
   const prompt=buildChannelContract(runtime.channel,agent.code)+"\n\n"+buildAgentExecutionPrompt(agent,task.title+"\n"+task.description+dependencyContext,context.prompt,"execução operacional")
-   +"\n\nCRITÉRIOS DE ACEITAÇÃO:\n"+(Array.isArray(criteria)&&criteria.length?criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n"):"Entregável completo, factual e verificável.")
+   +"\n\nCRITÉRIOS SEMÂNTICOS DE ACEITAÇÃO:\n"+criteria.semantic.map((x,i)=>(i+1)+". "+String(x)).join("\n")
    +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
   const channelInput=validateChannelInput(runtime.channel,prompt);const channelPolicyForRun=channelPolicy(runtime.channel);const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
@@ -743,11 +803,11 @@ async function executeTask(env,taskId,triggerType="manual"){
   for(let index=0;index<plan.tool_calls.length;index++)toolResults.push(await executeAgentTool(env,agent,task,runId,plan.tool_calls[index],index));
   const outputText="NAVE-MÃE — CANAL "+runtime.channel.toUpperCase()+"\n\nENTREGÁVEL — "+plan.deliverable_type.toUpperCase()+"\n\n"+plan.deliverable+"\n\nACÇÕES E FERRAMENTAS EXECUTADAS:\n"+(toolResults.length?toolResults.map(item=>item.tool+" — "+item.status+"\n"+JSON.stringify(item.result)).join("\n\n"):"Nenhuma acção de ferramenta necessária ou autorizada para esta tarefa.")+(plan.notes.length?"\n\nNOTAS DE EXECUÇÃO:\n- "+plan.notes.join("\n- "):"");
   const resultJson=JSON.stringify({execution_channel:runtime.channel,channel_input:channelInput,deliverable_type:plan.deliverable_type,deliverable:plan.deliverable,tool_results:toolResults,notes:plan.notes,provider:result.provider,model:result.model,correlation_id:task.correlation_id||null});
-  const deterministicVerification=verifyTaskResult({criteria,outputText,deliverable:plan.deliverable,toolResults});
+  const deterministicVerification=verifyTaskResult({criteria:criteria.deterministic,outputText,deliverable:plan.deliverable,toolResults});
   await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uuid(),taskId,runId,deterministicVerification.status,"deterministic","1.0.0",JSON.stringify(criteria),JSON.stringify(deterministicVerification)).run();
   let verification=deterministicVerification;
   if(deterministicVerification.status!=="failed"){
-   const independent=await verifyIndependently(env,task,criteria,plan.deliverable,runId);
+   const independent=await verifyIndependently(env,task,criteria.semantic,plan.deliverable,runId,result.provider);
    if(independent.status==="failed")verification={...independent,deterministic:deterministicVerification};
    else if(independent.status==="passed"&&deterministicVerification.status!=="failed")verification={...independent,deterministic:deterministicVerification};
    else verification={status:"needs_human_review",reason:independent.reason||"INDEPENDENT_REVIEW_REQUIRED",deterministic:deterministicVerification,independent};
@@ -766,22 +826,26 @@ async function executeTask(env,taskId,triggerType="manual"){
   }
   if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(message,runId).run().catch(()=>{});
   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message.slice(0,300),trigger:triggerType}}).catch(()=>{});
+  const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
+  if(failedTask&&failedTask.code&&failedTask.code!=="MOTHER"){
+   await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":"+Number(failedTask.attempt_count||0),title:"Diagnosticar falha numa tarefa",priority:"high",description:"A tarefa "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") falhou na tentativa "+Number(failedTask.attempt_count||0)+". Erro técnico: "+message.slice(0,500)+". Analisa a causa, classifica como recuperável ou permanente e propõe uma correcção. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
+  }
   return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
  }
 }
 const AGENT_WORK_SCHEDULES = {
- SCOUT:[[420,540]],
- RESEARCH:[[420,720]],
- ANALYST:[[540,720],[1290,1350]],
- MOTHER:[[420,720],[870,1380]],
- OPERATIONS:[[540,720],[870,1050]],
- ADMIN:[[540,720],[1290,1380]],
- PRODUCER:[[870,1170]],
- CREATOR:[[870,1170]],
- MARKETING:[[1050,1290]],
- SALES:[[540,720],[1050,1290]],
- COMMUNITY:[[1050,1350]],
- SUPPORT:[[540,720],[1050,1350]]
+ SCOUT:[[420,1380]],
+ RESEARCH:[[420,1380]],
+ ANALYST:[[420,1380]],
+ MOTHER:[[420,1380]],
+ OPERATIONS:[[420,1380]],
+ ADMIN:[[420,1380]],
+ PRODUCER:[[420,1380]],
+ CREATOR:[[420,1380]],
+ MARKETING:[[420,1380]],
+ SALES:[[420,1380]],
+ COMMUNITY:[[420,1380]],
+ SUPPORT:[[420,1380]]
 };
 function luandaMinuteOfDay(value=new Date()){
  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Luanda",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(value);
@@ -806,11 +870,15 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))"),
   env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
- const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
- const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
- if(!candidate)return {processed:0,reason:"no_ready_task_for_scheduled_agent",minute,checked:(candidates.results||[]).length,cron};
- await executeTask(env,candidate.id,"scheduler");
- return {processed:1,task_id:candidate.id,agent_code:candidate.code,minute,cron};
+ const processed=[];
+ for(let slot=0;slot<2;slot++){
+  const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
+  const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
+  if(!candidate)break;
+  await executeTask(env,candidate.id,"scheduler");
+  processed.push({task_id:candidate.id,agent_code:candidate.code});
+ }
+ return {processed:processed.length,tasks:processed,reason:processed.length?"scheduled_work_executed":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
@@ -995,6 +1063,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    if(Number(ipRecent.total||0)>=5||Number(emailRecent.total||0)>=3)return json({error:"Too many requests. Please try again later."},429);
    await env.DB.prepare("INSERT INTO contact_rate_limits(id,ip_hash,email_hash) VALUES(?,?,?)").bind(uuid(),ipHash,emailHash).run();
    const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,NULL,?,?,?,'new','website')").bind(id,name,email,service,message,locale).run();
+   await enqueueEventTask(env,"SALES",{eventKey:"lead:"+id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
    return json({ok:true,reference:id},201)
   }catch{return json({error:"Unable to save your request right now."},503)}
  }
@@ -1013,6 +1082,14 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
      env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(workspace.id).all()
     ]);
     return json({workspace:{name:workspace.name,business_type:workspace.business_type,timezone:workspace.timezone},services:services.results||[],business_hours:hours.results||[],privacy:JSON.parse(workspace.privacy_policy_json||"{}")});
+   }
+   if(action==="messages"&&request.method==="GET"){
+    const thread=String(url.searchParams.get("session_id")||"").trim();
+    if(thread.length<12)return json({error:"Sessão inválida."},422);
+    const conversation=await env.DB.prepare("SELECT id,consent_status,status FROM customer_conversations WHERE workspace_id=? AND channel='webchat' AND external_thread_id=?").bind(workspace.id,thread).first();
+    if(!conversation||conversation.consent_status!=="granted"||conversation.status==="closed")return json({messages:[]});
+    const rows=await env.DB.prepare("SELECT id,content,created_at FROM customer_messages WHERE conversation_id=? AND sender_type='human' AND direction='outbound' ORDER BY created_at ASC LIMIT 30").bind(conversation.id).all();
+    return json({messages:rows.results||[]});
    }
    if(action==="messages"&&request.method==="POST"){
     if(Number(request.headers.get("Content-Length")||0)>8000)return json({error:"Mensagem demasiado grande."},413);
@@ -1039,6 +1116,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     if(urgent&&/cl[ií]nica|hospital|sa[uú]de|consulta|m[eé]dico/i.test(workspace.business_type+" "+message)){
      answer="A sua mensagem foi sinalizada para atendimento humano prioritário. Se existir perigo imediato ou sintomas graves, contacte os serviços de emergência locais ou dirija-se à unidade de saúde mais próxima. Este assistente não presta diagnóstico nem aconselhamento médico.";
      await env.DB.prepare("UPDATE customer_conversations SET status='escalated',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+      await enqueueEventTask(env,"SUPPORT",{eventKey:"conversation_escalated:"+conversation.id,title:"Revisão humana prioritária de webchat",priority:"urgent",description:"Uma conversa de cliente foi escalada e exige revisão humana prioritária. Referência interna: "+conversation.id+". Não processe dados sensíveis por IA. A equipa deve abrir a caixa de entrada e avaliar o caso; não enviar resposta externa automática."}).catch(error=>logEvent(env,{type:"event.webchat_dispatch_failed",message:"Falha ao encaminhar conversa escalada",payload:{conversation_id:conversation.id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
     }else{
      const [services,hours]=await Promise.all([
       env.DB.prepare("SELECT name,description,duration_minutes,price_minor,currency FROM workspace_services WHERE workspace_id=? AND active=1 ORDER BY name LIMIT 30").bind(workspace.id).all(),
@@ -1116,7 +1194,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   catch{return json({error:"Role permissions unavailable"},503)}
  }
  if(url.pathname==="/api/admin/security/agent-permissions"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT a.id,a.code,a.name,COUNT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN 1 END) AS active_grants,GROUP_CONCAT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN p.tool_key END) AS tools FROM agents a LEFT JOIN agent_tool_permissions p ON p.agent_id=a.id GROUP BY a.id,a.code,a.name ORDER BY a.code").all();return json({agents:r.results||[],default_policy:"deny",tool_execution_available:false})}
+  try{const r=await env.DB.prepare("SELECT a.id,a.code,a.name,COUNT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN 1 END) AS active_grants,GROUP_CONCAT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN p.tool_key END) AS tools FROM agents a LEFT JOIN agent_tool_permissions p ON p.agent_id=a.id GROUP BY a.id,a.code,a.name ORDER BY a.code").all();return json({agents:r.results||[],default_policy:"deny",tool_execution_available:true})}
   catch{return json({error:"Agent permissions unavailable"},503)}
  }
  const rolePermissionMatch=url.pathname.match(/^\/api\/admin\/security\/roles\/(operator|auditor)\/permissions$/i);
@@ -1320,7 +1398,64 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    return json({ok:true,id,status:"requested",reference,starts_at:start.toISOString(),ends_at:end},201);
   }catch{return json({error:"Unable to create appointment request"},503)}
  }
- if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
+ const conversationsMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/conversations(?:\/([0-9a-f-]{36})\/messages)?$/i);
+  if(conversationsMatch&&request.method==="GET"&&!conversationsMatch[2]){
+   try{
+    const rows=await env.DB.prepare("SELECT c.id,c.channel,c.status,c.consent_status,c.customer_name,c.last_message_at,c.created_at,(SELECT content FROM customer_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,(SELECT direction FROM customer_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_direction FROM customer_conversations c WHERE c.workspace_id=? ORDER BY COALESCE(c.last_message_at,c.created_at) DESC LIMIT 100").bind(conversationsMatch[1]).all();
+    return json({conversations:rows.results||[]});
+   }catch{return json({error:"Unable to load customer conversations"},503)}
+  }
+  if(conversationsMatch&&conversationsMatch[2]&&request.method==="GET"){
+   try{
+    const conversation=await env.DB.prepare("SELECT id,status,consent_status FROM customer_conversations WHERE id=? AND workspace_id=?").bind(conversationsMatch[2],conversationsMatch[1]).first();
+    if(!conversation)return json({error:"Conversation not found"},404);
+    const rows=await env.DB.prepare("SELECT id,direction,content,sender_type,delivery_status,created_at FROM customer_messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 100").bind(conversation.id).all();
+    return json({conversation,messages:rows.results||[]});
+   }catch{return json({error:"Unable to load conversation messages"},503)}
+  }
+  if(conversationsMatch&&conversationsMatch[2]&&request.method==="POST"){
+   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+   const message=String(body.message||"").trim().slice(0,3000);
+   if(message.length<2)return json({error:"A resposta não pode estar vazia."},422);
+   try{
+    const conversation=await env.DB.prepare("SELECT id,status,consent_status FROM customer_conversations WHERE id=? AND workspace_id=?").bind(conversationsMatch[2],conversationsMatch[1]).first();
+    if(!conversation||conversation.status==="closed"||conversation.consent_status!=="granted")return json({error:"Conversation is unavailable or consent was withdrawn"},409);
+    const id=uuid();
+    await env.DB.batch([
+     env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'human','sent')").bind(id,conversation.id,message),
+     env.DB.prepare("UPDATE customer_conversations SET status='open',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id)
+    ]);
+    await logEvent(env,{department:"Atendimento",type:"customer.conversation_human_reply",actor_type:"user",actor_id:session.actor_id,entity_type:"conversation",entity_id:conversation.id,message:"Resposta humana registada no webchat"});
+    return json({ok:true,message_id:id,status:"sent"},201);
+   }catch{return json({error:"Unable to send reply to conversation"},503)}
+  }
+  const appointmentDecisionMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/appointments\/([0-9a-f-]{36})$/i);
+  if(appointmentDecisionMatch&&request.method==="PATCH"){
+   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+   const status=String(body.status||"");
+   if(!["confirmed","cancelled"].includes(status))return json({error:"Only confirm or cancel decisions are supported"},422);
+   try{
+    const appointment=await env.DB.prepare("SELECT id,starts_at,ends_at,status FROM customer_appointments WHERE id=? AND workspace_id=?").bind(appointmentDecisionMatch[2],appointmentDecisionMatch[1]).first();
+    if(!appointment)return json({error:"Appointment not found"},404);
+    if(appointment.status!=="requested")return json({error:"Only requested appointments can be decided"},409);
+    if(status==="confirmed"){
+     const conflict=await env.DB.prepare("SELECT id FROM customer_appointments WHERE workspace_id=? AND id<>? AND status='confirmed' AND starts_at<? AND ends_at>? LIMIT 1").bind(appointmentDecisionMatch[1],appointment.id,appointment.ends_at,appointment.starts_at).first();
+     if(conflict)return json({error:"Já existe uma marcação confirmada nesse horário."},409);
+    }
+    const updated=await env.DB.prepare("UPDATE customer_appointments SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),notes=CASE WHEN notes='' THEN ? ELSE notes||char(10)||? END WHERE id=? AND workspace_id=? AND status='requested'").bind(status,"Decisão humana: "+status,"Decisão humana: "+status,appointment.id,appointmentDecisionMatch[1]).run();
+    if(Number(updated.meta?.changes||0)!==1)return json({error:"Appointment decision conflict"},409);
+    await logEvent(env,{department:"Atendimento",type:"customer.appointment_"+status,actor_type:"user",actor_id:session.actor_id,entity_type:"appointment",entity_id:appointment.id,message:"Pedido de marcação "+status+" por decisão humana"});
+    return json({ok:true,id:appointment.id,status});
+   }catch{return json({error:"Unable to decide appointment"},503)}
+  }
+  if(url.pathname==="/api/admin/metrics/autonomy"&&request.method==="GET"){
+   try{
+    const summary=await env.DB.prepare("SELECT COUNT(*) AS total_tasks,SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN verification_status='needs_human_review' THEN 1 ELSE 0 END) AS human_review,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failures,SUM(CASE WHEN attempt_count>1 THEN 1 ELSE 0 END) AS retried,SUM(CASE WHEN status='completed' AND attempt_count>1 THEN 1 ELSE 0 END) AS recovered,(SELECT COUNT(DISTINCT task_id) FROM task_verifications WHERE verifier_type='independent_agent' AND status='passed' AND created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')) AS independently_verified FROM tasks WHERE created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").first();
+    const total=Number(summary?.total_tasks||0),completed=Number(summary?.completed||0),retried=Number(summary?.retried||0),recovered=Number(summary?.recovered||0),verified=Number(summary?.independently_verified||0);
+    return json({period_days:30,total_tasks:total,completed,human_review:Number(summary?.human_review||0),failures:Number(summary?.failures||0),retried,recovered,independently_verified:verified,autonomy_rate:completed?Math.round(verified/completed*10000)/100:null,recovery_rate:retried?Math.round(recovered/retried*10000)/100:null,source:"tasks + task_verifications",generated_at:new Date().toISOString()});
+   }catch{return json({error:"Autonomy metrics unavailable"},503)}
+  }
+  if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
   try{
    const [leads,tasks,agents,conversations]=await Promise.all([
     env.DB.prepare("SELECT status,COUNT(*) AS total FROM leads GROUP BY status").all(),
@@ -1475,9 +1610,9 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const roster=available.results||[];if(!roster.length)return json({error:"Não existem agentes activos"},409);
    const context=await loadApprovedContext(env,"*",objective);
    const orchestrationChannel="advanced";
-   const planShape=JSON.stringify({tasks:[{title:"...",description:"...",agent_code:"...",execution_channel:"standard|advanced",priority:"normal",depends_on:[0],acceptance_criteria:["..."]}]});
+   const planShape=JSON.stringify({tasks:[{title:"...",description:"...",agent_code:"...",execution_channel:"standard|advanced",priority:"normal",depends_on:[0],acceptance_criteria:{deterministic:{min_length:80,max_length:12000},semantic:["..."]}}]});
    const prompt=buildChannelContract(orchestrationChannel,"MOTHER")+"\n\n"+
-    "És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve APENAS JSON válido no formato "+planShape+". Escolhe standard para pesquisa, texto, síntese, classificação e CRM corrente; advanced para código, arquitectura, análise complexa e produção. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. acceptance_criteria deve ter 1 a 5 condições verificáveis. Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
+    "És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve APENAS JSON válido no formato "+planShape+". Escolhe standard para pesquisa, texto, síntese, classificação e CRM corrente; advanced para código, arquitectura, análise complexa e produção. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. acceptance_criteria deve ser um objecto com deterministic (min_length:80 e max_length:12000) e semantic (1 a 5 critérios claros, avaliáveis por um segundo fornecedor). Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
    validateChannelInput(orchestrationChannel,prompt);
    const result=await runModel(env,"gemini",getProviderModel(env,"gemini","complex",orchestrationChannel),prompt,{allowFallback:true,channel:orchestrationChannel,maxOutputTokens:channelPolicy(orchestrationChannel).maxOutputTokens});
    const raw=result.answer.replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,"");
@@ -1489,11 +1624,13 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     const title=String(item.title||"").trim().slice(0,160),description=String(item.description||"").trim().slice(0,4000),priority=["low","normal","high","urgent"].includes(item.priority)?item.priority:"normal",executionChannel=String(item.execution_channel||"auto").trim().toLowerCase();
     if(title.length<3||!["auto","standard","advanced"].includes(executionChannel))continue;
     if(executionChannel!=="auto"&&!AGENT_CAPABILITY_MATRIX[String(agent.code||"").toUpperCase()]?.includes(executionChannel))continue;
-    const id=uuid(),criteria=Array.isArray(item.acceptance_criteria)?item.acceptance_criteria.map(x=>String(x).trim().slice(0,240)).filter(x=>x.length>=5).slice(0,5):[];
-    if(!criteria.length)criteria.push("Entregável completo, factual e verificável para a tarefa.");
+    const id=uuid(),rawAcceptance=item.acceptance_criteria,rawSemantic=Array.isArray(rawAcceptance)?rawAcceptance:(rawAcceptance&&Array.isArray(rawAcceptance.semantic)?rawAcceptance.semantic:[]),semanticCriteria=rawSemantic.map(x=>String(x||"").trim().slice(0,240)).filter(x=>x.length>=5).slice(0,5);
+    if(!semanticCriteria.length)semanticCriteria.push("A entrega responde ao objectivo, é factual, completa e sustentada por evidência verificável.");
+    const criteria={deterministic:{min_length:80,max_length:12000},semantic:semanticCriteria};
     const rawDeps=Array.isArray(item.depends_on)?item.depends_on:[];
     const deps=[...new Set(rawDeps.map(Number).filter(n=>Number.isInteger(n)&&n>=0&&n<index))].filter(n=>createdByIndex[n]);
-    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?)").bind(id,title,description,agent.id,priority,objectiveId,JSON.stringify(criteria),objectiveId+":"+index,executionChannel).run();
+    const parentTaskId=deps.length?createdByIndex[deps[0]]:null;
+    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?,?)").bind(id,title,description,agent.id,priority,parentTaskId,objectiveId,JSON.stringify(criteria),objectiveId+":"+index,executionChannel).run();
     for(const depIndex of deps)await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,'ia_mother')").bind(uuid(),id,createdByIndex[depIndex]).run();
     createdByIndex[index]=id;
     await logEvent(env,{department:agent.department,type:"task.delegated",actor_type:"mother",actor_id:"agent-mother",entity_type:"task",entity_id:id,message:"IA Mãe atribuiu a tarefa a "+agent.name+": "+title,payload:{objective_id:objectiveId,execution_channel:executionChannel,depends_on:deps.map(n=>createdByIndex[n])}});
@@ -1518,14 +1655,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }catch{return json({error:"Unable to update agent"},503)}
  }
 
- if(url.pathname==="/api/admin/agents"&&request.method==="POST"){
-  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const code=String(body.code||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"").slice(0,32),name=String(body.name||"").trim().slice(0,100),department=String(body.department||"").trim().slice(0,100),purpose=String(body.purpose||"").trim().slice(0,500),brain=String(body.brain||"fourth"),provider=String(body.model_provider||"gemini"),model=String(body.model_id||"gemini-3.8-flash"),skills=Array.isArray(body.skills)?body.skills.slice(0,30):[],instructions=String(body.instructions||"").slice(0,4000);
-  if(!code||name.length<2||!department||purpose.length<10)return json({error:"Identidade, departamento e finalidade são obrigatórios"},422);
-  if(!["mother","third","fourth"].includes(brain)||!["gemini","groq","workers_ai"].includes(provider))return json({error:"Brain ou provider inválido"},422);
-  try{const id=uuid();await env.DB.prepare("INSERT INTO agents(id,code,name,department,purpose,brain,model_provider,model_id,skills_json,instructions) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id,code,name,department,purpose,brain,provider,model,JSON.stringify(skills),instructions).run();await logEvent(env,{department,type:"agent.created",actor_type:"founder",entity_type:"agent",entity_id:id,message:"Novo agente criado: "+name});return json({ok:true,id},201)}catch(e){return json({error:"Não foi possível criar o agente. Verifique se o código já existe.",detail:String(e.message).slice(0,250)},409)}
- }
- if(url.pathname==="/api/admin/approvals"&&request.method==="GET"){
+ if(url.pathname==="/api/admin/agents"&&request.method==="POST")return json({error:"ROSTER_LOCKED",message:"A Pechoty mantém exactamente os 12 agentes oficiais. A criação de novos agentes está desactivada."},403);
+  if(url.pathname==="/api/admin/approvals"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT h.id,h.action_type,h.title,h.payload_json,h.status,h.requested_by,h.decided_by,h.decision_note,h.created_at,h.decided_at,i.expires_at,CASE WHEN i.payload_hash IS NULL THEN 'legacy_unbound' WHEN i.expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN 'expired' ELSE 'bound' END AS integrity_status FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id ORDER BY CASE h.status WHEN 'pending' THEN 0 ELSE 1 END,h.created_at DESC LIMIT 100").all();return json({approvals:r.results||[]})}catch{return json({error:"Approvals migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/approvals"&&request.method==="POST"){
@@ -1581,17 +1712,30 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/integrations/test"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const provider=String(body.provider||"gemini");
-  if(!["gemini","groq","workers_ai"].includes(provider))return json({error:"Invalid provider"},422);
+  if(!["gemini","groq","workers_ai","tavily"].includes(provider))return json({error:"Invalid provider"},422);
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
-  try{const result=await runModel(env,provider,getProviderModel(env,provider),"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
+  if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
+  try{
+   if(provider==="tavily"){
+    const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error("TAVILY_HTTP_"+response.status+": "+String(data.detail||data.message||"search request failed").slice(0,220));
+    const resultCount=Array.isArray(data.results)?data.results.length:0;
+    if(resultCount<1)throw new Error("TAVILY_NO_RESULTS");
+    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste Tavily concluído com resultado real",payload:{provider:"tavily",result_count:resultCount}});
+    return json({ok:true,provider:"tavily",model:"search-basic",response:"Pesquisa real concluída; "+resultCount+" resultado(s)."});
+   }
+   const result=await runModel(env,provider,getProviderModel(env,provider),"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
    return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
-  }catch(e){await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}});return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502)}
+  }catch(e){
+   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}}).catch(()=>{});
+   return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502);
+  }
  }
- 
-  const runMatch=url.pathname.match(new RegExp("^/api/admin/tasks/([0-9a-f-]{36})/run$","i"));
+   const runMatch=url.pathname.match(new RegExp("^/api/admin/tasks/([0-9a-f-]{36})/run$","i"));
   if(runMatch&&request.method==="POST")return await executeTask(env,runMatch[1],"manual");
 
 const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]{36})\/versions$/i);
@@ -1878,9 +2022,27 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),agent_capabilities:AGENT_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env)});
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  const tests=await env.DB.prepare("SELECT event_type,payload_json,created_at FROM operational_events WHERE event_type IN ('integration.test_succeeded','integration.test_failed') ORDER BY created_at DESC LIMIT 100").all().catch(()=>({results:[]}));
+  const latest={};
+  for(const item of tests.results||[]){
+   let payload={};try{payload=JSON.parse(item.payload_json||"{}")}catch{}
+   const provider=String(payload.provider||"").toLowerCase();
+   if(provider&&!latest[provider])latest[provider]={status:item.event_type==="integration.test_succeeded"?"success":"failed",tested_at:item.created_at};
+  }
+  const status=(provider,configured)=>{
+   const last=latest[provider]||null;
+   return {configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO"};
+  };
+  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
+   gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
+   groq:{...status("groq",Boolean(env.GROQ_API_KEY)),model:getProviderModel(env,"groq")},
+   workers_ai:{...status("workers_ai",Boolean(env.AI)),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},
+   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},
+   whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
+   notion:{...status("notion",false),mode:"A integrar"}
+  }});
  }
- if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
+  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
   if(status&&!statuses.includes(status))return json({error:"Invalid status"},400);
   try{let sql="SELECT id,name,email,company,service,message,locale,status,source,created_at,updated_at FROM leads";const clauses=[],params=[];if(status){clauses.push("status=?");params.push(status)}if(q){clauses.push("(name LIKE ? OR email LIKE ? OR company LIKE ?)");params.push("%"+q+"%","%"+q+"%","%"+q+"%")}if(clauses.length)sql+=" WHERE "+clauses.join(" AND ");sql+=" ORDER BY created_at DESC LIMIT ?";params.push(limit);const rows=await env.DB.prepare(sql).bind(...params).all();return json({leads:rows.results||[],count:(rows.results||[]).length})}catch{return json({error:"Unable to load leads"},503)}

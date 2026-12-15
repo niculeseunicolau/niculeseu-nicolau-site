@@ -25,7 +25,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     maxOutputTokens: 6144,
     defaultModelClass: "complex",
     models: Object.freeze({
-      gemini: "gemini-4-hydrogen",
+      gemini: "gemini-3.8-flash",
       groq: "openai/gpt-oss-20b",
       workers_ai: "@cf/zai-org/glm-4.7-flash"
     })
@@ -51,6 +51,8 @@ const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "knowledge.search": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "SUPPORT", "COMMUNITY", "OPERATIONS", "ADMIN"],
   "web.search": ["SCOUT", "RESEARCH"],
   "crm.lead.create": ["SALES", "SUPPORT"],
+  "crm.lead.read": ["SALES", "ANALYST", "MOTHER"],
+  "customer.conversation.read": ["SUPPORT", "MOTHER"],
   "document.create": ["MOTHER", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN"],
   "image.generate": ["CREATOR", "MARKETING", "PRODUCER"],
   "audio.transcribe": ["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"],
@@ -61,6 +63,8 @@ const TOOL_CHANNEL_ALLOWLIST = Object.freeze({
   "knowledge.search": ["standard", "advanced"],
   "web.search": ["standard", "advanced"],
   "crm.lead.create": ["standard", "advanced"],
+  "crm.lead.read": ["standard", "advanced"],
+  "customer.conversation.read": ["standard", "advanced"],
   "document.create": ["standard", "advanced"],
   "image.generate": ["advanced"],
   "audio.transcribe": ["advanced"],
@@ -122,8 +126,7 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
   const modelFlags = {
     gemini: {
       "gemini-3.5-flash-lite": "GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED",
-      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED",
-      "gemini-4-hydrogen": "GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"
+      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED"
     },
     groq: {
       "openai/gpt-oss-20b": "GROQ_MODEL_OPENAI_GPT_OSS_20B_FREE_CONFIRMED"
@@ -170,12 +173,15 @@ export function eligibleProviders(env, channel, registry, modelResolver) {
   });
 }
 
+const UNIMPLEMENTED_TOOLS = new Set(["image.generate", "audio.transcribe"]);
+
 export function filterChannelTools(tools, agentCode, channel, env) {
   const code = String(agentCode || "").trim().toUpperCase();
   const normalized = normalizeExecutionChannel(channel);
   if (!normalized || !AGENT_CAPABILITY_MATRIX[code]?.includes(normalized)) return [];
   return (tools || []).filter(tool => {
     const key = String(tool.tool_key || "");
+    if (UNIMPLEMENTED_TOOLS.has(key)) return false; // Not exposed until a real handler and storage path exist.
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
     if (key === "web.search" && !env.TAVILY_API_KEY) return false;

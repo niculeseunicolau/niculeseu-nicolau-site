@@ -135,6 +135,18 @@ The combined feature branch is tracked in [PR #40](https://github.com/niculeseun
 
 Phase 6 code and migration `0011`, Phase 7A migration `0012`, and Phase 7B migrations `0013`–`0014` are integrated. Phase 7A is not yet certified: no successful production tool execution or Tavily-backed end-to-end research run has been recorded. Phase 7B dispatcher infrastructure is deployed, but its first scheduled production run and retry/lease recovery behaviour still require live verification. Dependent agents now receive the completed outputs of predecessor tasks. Phase 8 code is integrated, but independent semantic verification, production D1 migrations and integrated runtime smoke tests remain open; do not certify the phase as operational. The production Pages deployment is built from `main`.
 
+## Audit remediation status — 15 December 2026
+
+A dedicated correction branch is being validated: `fix/audit-p0-p4-2026-12-15`. The production D1 database was checked read-only before edits: migration ledger `0019` and `0020` are present, and the fixed agent roster contains 12 agents. A Cloudflare D1 export was created before the new migration was proposed.
+
+- `0021_event_driven_read_tools.sql` was applied once to the production D1 database on 15 December 2026 after a pre-change export. Post-migration verification confirmed 12 agents, two enabled read-only tool catalog entries, three CRM-read grants and two conversation-read grants. The migration ledger contains `0021_event_driven_read_tools`. Never replay `0019`, `0020` or `0021` against this production database.
+- `automation_events` is a legacy table. `operational_events` is the active event log. Keep the legacy table intact; do not delete it as part of this remediation.
+- `worker/index.js` and `admin.html` remain large monolithic files. Their extraction into domain modules is documented maintenance debt and should be done separately with parity tests; it is not safe to combine a broad refactor with this reliability correction.
+- AI free-quota and data-policy confirmations remain disabled in configuration. A configured API secret is not proof of a free quota or acceptable data policy; model execution stays blocked until those confirmations are legitimately established.
+- Public publishing, external messages, contracts, payments and appointment confirmations remain behind human approval. A queued internal task, generated document or successful integration test does not prove an external action occurred.
+
+The correction branch is not production until its automated checks pass, its changes are merged and deployed, and post-deployment smoke tests confirm the Worker and Pages proxy. The D1 migration is already present and verified.
+
 ## Deployment
 
 Cloudflare Pages project: `niculeseu-nicolau-site` (production branch: `main`).
