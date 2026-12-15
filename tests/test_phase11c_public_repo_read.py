@@ -106,6 +106,12 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+    def test_agent_search_and_manual_integration_test_share_the_tavily_guard(self):
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('if(!tavilyFreeOnlyAllowed(env))throw new Error("TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED")', worker)
+        self.assertIn('if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503)', worker)
+        self.assertIn('CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA', worker)
+
     def test_tavily_search_fails_closed_without_both_free_only_confirmations(self):
         script = r"""
 import { tavilyFreeOnlyAllowed } from "./worker/mothership.js";
