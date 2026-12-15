@@ -35,6 +35,15 @@ function fixture({ auditFails = false, bucketEnabled = true } = {}) {
           return { results: [...rows.values()].filter(x => x.owner_id === params[0]).slice(0, 100) };
         },
         async run() {
+          if (sql.startsWith("UPDATE media_assets SET status=")) {
+            const row = rows.get(params[0]);
+            if (!row || row.owner_id !== params[1]) return { meta: { changes: 0 } };
+            const nextStatus = sql.includes("status='quarantined'") ? "quarantined" : "deleted";
+            const expected = nextStatus === "quarantined" ? "stored" : "quarantined";
+            if (row.status !== expected) return { meta: { changes: 0 } };
+            row.status = nextStatus;
+            return { meta: { changes: 1 } };
+          }
           if (sql.startsWith("DELETE FROM media_assets")) {
             const row = rows.get(params[0]);
             if (row?.owner_id === params[1]) rows.delete(params[0]);
@@ -159,6 +168,29 @@ test("audit failure removes stored object and metadata instead of reporting succ
   assert.equal(response.status, 503);
   assert.deepEqual([...f.rows.keys()], []);
   assert.equal(f.objects.size, 0);
+});
+
+test("media deletion is owner-scoped, audited, and retry-safe", async () => {
+  const f = fixture();
+  const upload = await call(f, new Request("https://unit.test/api/admin/media-assets", {
+    method: "POST", headers: headers(), body: png
+  }), "owner-a");
+  assert.equal(upload.status, 201);
+  const id = (await upload.json()).asset.id;
+  const denied = await call(f, new Request("https://unit.test/api/admin/media-assets/" + id, { method: "DELETE" }), "owner-b");
+  assert.equal(denied.status, 404);
+  assert.equal(f.objects.size, 1);
+  const deleted = await call(f, new Request("https://unit.test/api/admin/media-assets/" + id, { method: "DELETE" }), "owner-a");
+  assert.equal(deleted.status, 200);
+  assert.equal((await deleted.json()).asset.status, "deleted");
+  assert.equal(f.objects.size, 0);
+  assert.equal(f.rows.get(id).status, "deleted");
+  assert.ok(f.events.some(event => event.type === "media.asset_delete_requested"));
+  assert.ok(f.events.some(event => event.type === "media.asset_deleted"));
+  const retry = await call(f, new Request("https://unit.test/api/admin/media-assets/" + id, { method: "DELETE" }), "owner-a");
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).reused, true);
+  assert.ok(f.events.some(event => event.type === "media.asset_delete_reconciled"));
 });
 
 test("private content retrieval streams only to the owning founder and audits access", async () => {
