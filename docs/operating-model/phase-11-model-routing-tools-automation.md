@@ -132,13 +132,13 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 
 - **11A — complete as code delivery:** PR #31 is merged into `main`; GitHub Actions passed. This does not activate any provider: the free-quota and billing-policy flags remain closed until verified in the provider accounts.
 - **11C — integrated:** PR #44 is merged into `main`. It adds a bounded, read-only reader for files in the allowlisted public Pechoty repository. It has no repository write or code execution permission; migration `0022` is not applied to production. Image generation and audio transcription remain unimplemented.
-- **11D — capability matrix integrated:** PR #43 is merged into `main` and CI passed. The matrix is role-level eligibility only; D1 grants, provider readiness and actual execution are checked separately. The reusable pipeline engine is being added in the current isolated branch, using the existing durable task queue and dependency graph.
+- **11D — integrated as code:** PR #43 adds the agent-to-tool capability matrix and PR #46 adds the reusable production pipeline engine; both are merged into `main`. The matrix is role-level eligibility only; D1 grants, provider readiness and actual execution are checked separately. The pipeline engine reuses the existing durable task queue and dependency graph. Migration `0024` is present in `main` but has not been applied to production D1.
 - **11B — blocked:** QwenCloud requires account-level confirmation of the exact model, region, free quota, expiry and overage controls, followed by secure credential setup. No key is requested or stored in this phase.
 - **11E — manual evaluation only:** Teamily AI has no verified supported API/connector contract for this Worker; it is not a live integration.
 - **11F — integrated:** PR #45 is merged into `main`. It adds daily local request counters, duration and provider-reported token totals with a 30-day operator view. Missing token usage remains unknown. It does not estimate cost or remaining quota; migration `0023` is not applied to production and no Worker deployment has occurred.
-- **11G — CI baseline passed:** the PR #45 validation run passed all 89 repository tests, including provider-usage normalization, migration and UI-contract tests. This is CI evidence only; authenticated production smoke tests remain pending separate approval.
+- **11G — isolated CI validation passed:** PR #46 passed 98 repository tests and the Worker build check. This is code/preview evidence only; authenticated production smoke tests, production D1 migration and production deployment remain pending separate backup verification and explicit approval.
 
-## 11D — reusable production pipeline engine (isolated implementation)
+## 11D — reusable production pipeline engine (integrated as code)
 
 The implementation reuses the existing `tasks`, `task_runs` and `task_dependencies` dispatcher. It does not create a second queue or execute provider calls when a pipeline is created.
 
@@ -149,11 +149,11 @@ The implementation reuses the existing `tasks`, `task_runs` and `task_dependenci
 - A pipeline can enter human review only after every step is completed and independently verified. Founder approval/rejection is an internal review record only.
 - The pipeline engine does not generate media, build/deploy websites, publish content, send messages, sign contracts or process payments. Templates describe preparation and handoff tasks only where the corresponding execution adapter is not implemented.
 - Idempotency keys prevent duplicate run creation; task keys and the existing task dependency uniqueness protect stage creation.
-- Migration `0024` is included in the branch only. It has not been applied to production D1, and no Worker/Pages deployment or provider call is part of this implementation.
+- Migration `0024` is included in `main` but has not been applied to production D1. No Worker/Pages production deployment or provider call is part of this implementation.
 
 ## Limites operacionais e fronteira de produção
 
-A migration `0024_reusable_production_pipelines` ainda **não foi aplicado** à base D1 de produção. A migration permanece apenas no código desta branch até existir backup verificado, validação completa e autorização específica do fundador.
+A migration `0024_reusable_production_pipelines` ainda **não foi aplicado** à base D1 de produção. A migration está no código da branch `main`, mas continua por aplicar à D1 de produção até existir backup verificado, validação completa e autorização específica do fundador.
 
 O motor de pipelines **não executa** chamadas a fornecedores, geração de imagem/áudio/vídeo, publicação externa, envio de mensagens, contratos, pagamentos, deploy do Worker ou alterações à base de dados de produção. A criação de um pipeline apenas regista etapas como tarefas pendentes na fila existente; cada execução real depende dos adaptadores, permissões, quotas gratuitas confirmadas e aprovações humanas exigidas.
 
