@@ -85,6 +85,8 @@ class Phase15SocialHubTests(unittest.TestCase):
         self.assertIn('visual_search_keywords.length!==3', WORKER)
         self.assertIn('usage_rights:usageRights', WORKER)
         self.assertIn('license_name:String(item.license_name||"")', WORKER)
+        self.assertIn('publisher="",observed_at=""', ADMIN)
+        self.assertIn('observed_at', ADMIN)
         self.assertIn('JSON.stringify(item.channels)', WORKER)
         self.assertIn('id="editorialVisualKeywords"', ADMIN)
         self.assertIn('id="socialChannels"', ADMIN)
