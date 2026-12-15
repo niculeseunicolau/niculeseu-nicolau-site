@@ -216,12 +216,13 @@ Se qualquer ponto obrigatório falhar, o estado é EM REVISÃO ou BLOQUEADO, nun
 ## 11. Estado real conhecido da biblioteca multimédia
 
 - PRs #54 e #55 implementam endpoints autenticados de upload, listagem, detalhe e leitura privada com controlo de proprietário e auditoria.
-- PR #56 adicionou a página Biblioteca multimédia ao painel e passou CI e builds de preview.
-- Migration 0025 está no repositório, mas não está confirmada como aplicada em produção.
-- O binding R2 MEDIA_BUCKET não está declarado nem confirmado no Worker de produção.
+- PR #56 adicionou a página Biblioteca multimédia ao painel. PR #57 fechou identidade explícita do proprietário, idempotência estável em retries, reprodução de áudio e contrato de conclusão. CI e Worker preview passaram.
+- Cloudflare Pages publicou o commit `d0e6c460fcb238f14c210075e65ebf8e9c84a12f` em produção; o Worker só teve build de preview e não foi actualizado em produção.
+- Consulta read-only à D1 de produção confirmou que a tabela `media_assets` não existe e que a migration 0025 não está registada.
+- A API Cloudflare devolveu 403 ao listar buckets R2, com a indicação de que R2 precisa de ser activado no Dashboard. Não existe bucket nem binding MEDIA_BUCKET verificado.
 - Não existe evidência de upload real em produção.
 - Geração de imagem e transcrição de áudio continuam desactivadas; armazenamento de ficheiros não equivale a geração/transcrição.
-- Até migration e bucket estarem configurados e testados, a biblioteca deve mostrar o estado bloqueado e não simular sucesso.
+- Até a migration e o bucket estarem configurados e testados, a biblioteca deve mostrar o estado bloqueado e não simular sucesso. R2 tem uma franquia gratuita mensal, mas o consumo acima da franquia é cobrado; as spending limits documentadas pela Cloudflare cobrem Workers e Durable Objects, não R2. A política de orçamento 0 USD impede activar R2 sem uma salvaguarda de custo compatível e aprovada.
 
 ## 12. Registo de decisão
 
