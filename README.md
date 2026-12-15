@@ -40,12 +40,11 @@ The production D1 database contains two distinct migration histories with differ
 | `0017_mothership_dual_channels.sql` | Shared STANDARD/ADVANCED execution-channel policy | Applied in production |
 | `0018_document_artifact_store.sql` | Document artifact storage | Applied in production |
 | `0017_operational_archive_and_editorial_packages.sql` | Task archive and editorial package schema | Applied only in the restore-test D1; not production |
-| `0019_operational_archive_editorial_and_retry_recovery.sql` | Production catch-up for archive/editorial schema, dependency-only attempt repair and permanent-error quarantine | Feature branch only; not production |
-| `0020_social_hub_dispatch.sql` | Idempotent Social Hub outbox and per-channel delivery ledger | Feature branch only; not production |
+| `0019_operational_archive_editorial_and_retry_recovery.sql` | Production catch-up for archive/editorial schema, dependency-only attempt repair and permanent-error quarantine | Applied in production on 15 Dec 2026 |
+| `0020_social_hub_dispatch.sql` | Idempotent Social Hub outbox and per-channel delivery ledger | Applied in production on 15 Dec 2026 |
+| `0021_event_driven_read_tools.sql` | Scoped read-only CRM and consented-conversation tools with explicit agent grants | Applied in production on 15 Dec 2026 |
 
-A read-only production inspection confirmed that the ledger contains `0017_mothership_dual_channels` and `0018_document_artifact_store`, but not `0019` or `0020`; the production table inventory also does not contain `editorial_packages` or the three task archive columns. The current task/editorial API paths that query those missing fields can therefore return migration/schema errors until the catch-up is applied. The feature branch adds migration `0019` as a forward-only catch-up instead of re-running either historical `0017`. Migration `0020` depends on `0019`.
-
-Before production rollout, create and verify a fresh D1 export/recovery point, apply `0019` then `0020`, deploy the matching Worker, and run health and controlled smoke tests. None of these production actions has been performed by this feature branch. Do not deploy the new Worker before its required migrations are applied.
+The production D1 migration ledger was read directly on 15 Dec 2026 and contains `0019`, `0020` and `0021`. The historical `0017_operational_archive_and_editorial_packages.sql` remains a restore-test migration; it was not replayed in production. Do not infer migration order from filenames alone and never re-run an applied migration.
 
 ## Worker secrets and variables
 
@@ -84,7 +83,7 @@ The five-minute Cron Trigger is configured for 07:00–23:00 `Africa/Luanda`; th
 
 Phase 2 reliability changes in the feature branch preserve real `task_runs`, stop retrying permanent provider/configuration failures automatically, and avoid consuming attempts for dependency-only blocks. Founder-only recovery resets the retry counter only after an explicit reason; execution history remains intact. These changes require migration `0019` and a Worker deployment before production use.
 
-The Mothership keeps one Worker, one D1 database and one IA Mãe. STANDARD/ADVANCED are logical execution channels, not separate offices or databases. Gemini, Groq and Workers AI remain ineligible for autonomous model execution until their free quota is confirmed for the actual account and configuration. No paid fallback is enabled.
+The Mothership keeps one Worker, one D1 database and one IA Mãe (MOTHER). STANDARD/ADVANCED are logical execution channels, not separate offices or databases. Gemini, Groq and Workers AI remain ineligible for autonomous model execution until their free quota is confirmed for the actual account and configuration. No paid fallback is enabled.
 
 ## Editorial packages and Social Hub
 
@@ -143,7 +142,7 @@ The audit corrections were merged into `main` in PR #41 (merge commit `1fb977767
 
 - **CI:** GitHub Actions `phase6-validation` passed; the suite ran 78 tests with result `OK`.
 - **Cloudflare Pages:** the public Pechoty site and admin login page were fetched successfully from the production domain. The production branch is `main`; the latest deployment completed with status `success`.
-- **Worker:** `niculeseu-company-api` version 144 is active at 100% traffic. The public `GET /health` endpoint returned `status: ok`; D1 returned `ok`, and phases 5, 6, 7, 7B, 14 and 15 report `ready`.
+- **Worker:** `niculeseu-company-api` version 145 is active at 100% traffic (Cloudflare deployment inventory checked 15 Dec 2026). The public `GET /health` endpoint returned `status: ok`; D1 returned `ok`, and phases 5, 6, 7, 7B, 14 and 15 report `ready`.
 - **D1:** a pre-change export/bookmark was created. Migrations 0019 and 0020 were already present and were not replayed. Migration `0021_event_driven_read_tools` was applied once and verified: 12 active agents, two enabled read-only tools, three CRM-read grants and two consented-conversation-read grants.
 - **Roster:** exactly 12 official agents are preserved. Arbitrary agent creation is disabled.
 - **Webchat:** the webchat uses the same-origin Pages proxy. Human responses are exposed only for the matching session and a conversation with granted consent. The administrative inbox and manual appointment decisions are deployed.
