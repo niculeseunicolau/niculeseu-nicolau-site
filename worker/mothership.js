@@ -56,7 +56,8 @@ const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "document.create": ["MOTHER", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN"],
   "image.generate": ["CREATOR", "MARKETING", "PRODUCER"],
   "audio.transcribe": ["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"],
-  "media.prepare_video": ["CREATOR", "PRODUCER"]
+  "media.prepare_video": ["CREATOR", "PRODUCER"],
+  "repo.read_file": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "OPERATIONS", "ADMIN"]
 });
 
 const UNIMPLEMENTED_TOOLS = new Set(["image.generate", "audio.transcribe"]);
@@ -82,7 +83,8 @@ const TOOL_CHANNEL_ALLOWLIST = Object.freeze({
   "document.create": ["standard", "advanced"],
   "image.generate": ["advanced"],
   "audio.transcribe": ["advanced"],
-  "media.prepare_video": ["advanced"]
+  "media.prepare_video": ["advanced"],
+  "repo.read_file": ["standard", "advanced"]
 });
 
 const HIGH_COMPLEXITY_PATTERN = /\b(arquitectura|arquitectar|implementar|integra[cç][aã]o|pipeline|sistema|backend|frontend|c[oó]digo|programa[cç][aã]o|depura[cç][aã]o|auditoria t[eé]cnica|an[aá]lise avan[cç]ada|modelo financeiro|produ[cç][aã]o audiovisual|gerar imagem|transcrever [aá]udio|storyboard|v[ií]deo|multi.?etapa|orquestra[cç][aã]o)\b/i;
