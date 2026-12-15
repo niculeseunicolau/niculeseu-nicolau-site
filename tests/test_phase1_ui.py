@@ -75,6 +75,24 @@ class Phase1ExecutiveUiTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_private_navigation_is_accessible_and_tracks_the_active_page(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn('aria-label="Navegação principal"', html)
+        self.assertIn('aria-label="Operações e gestão"', html)
+        self.assertIn('aria-current="page"', html)
+        self.assertIn('aria-controls="sidebar"', html)
+        self.assertIn('function setSidebarOpen(open)', html)
+        self.assertIn('button.setAttribute("aria-expanded",String(open))', html)
+
+    def test_operational_statuses_are_localized_without_changing_api_states(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn('in_progress:"Em execução"', html)
+        self.assertIn('completed:"Concluído"', html)
+        self.assertIn('failed:"Falhado"', html)
+        self.assertIn('needs_human_review:"Aguardando aprovação"', html)
+        self.assertIn('Bloqueado · pré-requisito falhou', html)
+        self.assertIn('Aguardando pré-requisitos', html)
+
 
 if __name__ == "__main__":
     unittest.main()
