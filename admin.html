@@ -133,6 +133,7 @@ td,th{padding:13px 11px}
 </div>
 <div id="mothershipChannels" class="channel-grid"><div class="card empty">A consultar a política de canais...</div></div>
 <div class="card" style="margin-top:16px"><h2 class="section-title">Matriz de canais por agente</h2><p class="muted" style="font-size:11px">Permissões declaradas pela política central; não representam prova de execução.</p><div id="mothershipAgentMatrix" class="list"><div class="empty">A carregar matriz...</div></div></div>
+<div class="card" style="margin-top:16px"><h2 class="section-title">Matriz de ferramentas por agente</h2><p class="muted" style="font-size:11px">Elegibilidade declarada pela política central. Não representa concessão D1, fornecedor ligado ou execução bem-sucedida.</p><div id="mothershipToolMatrix" class="list"><div class="empty">A carregar matriz de ferramentas...</div></div></div>
 <div class="card" style="margin-top:16px"><h2 class="section-title">Regras de encaminhamento</h2><div class="list">
 <div class="list-row"><span>STANDARD</span><span>Pesquisa, texto, síntese, classificação, CRM e tarefas correntes.</span></div>
 <div class="list-row"><span>ADVANCED</span><span>Planeamento complexo, código, análise avançada e preparação multimédia.</span></div>
@@ -510,6 +511,8 @@ async function loadMothership(){
   $("mothershipPaidFallback").textContent=m.paid_fallback===false?"Desactivado":"Não confirmado";
   const matrix=Object.entries(d.agent_capabilities||{});
   $("mothershipAgentMatrix").innerHTML=matrix.length?matrix.map(([agent,allowed])=>'<div class="list-row"><strong>'+esc(agent)+'</strong><span style="display:flex;gap:6px;flex-wrap:wrap">'+(allowed||[]).map(channel=>'<span class="pill blue">'+esc(String(channel).toUpperCase())+'</span>').join("")+'</span></div>').join(""):'<div class="empty">A API não devolveu a matriz de permissões.</div>';
+  const toolMatrix=Object.entries(d.agent_tool_capabilities||{});
+  $("mothershipToolMatrix").innerHTML=toolMatrix.length?toolMatrix.map(([agent,tools])=>'<div class="list-row"><strong>'+esc(agent)+'</strong><span style="display:flex;gap:6px;flex-wrap:wrap">'+(tools||[]).map(tool=>'<span class="pill">'+esc(tool)+'</span>').join("")+'</span></div>').join(""):'<div class="empty">A API não devolveu a matriz de ferramentas.</div>';
   const rows=m.channels||[];
   channels.innerHTML=rows.map(channel=>{
    const providers=channel.models||[],eligible=providers.filter(p=>p.eligible).length;
