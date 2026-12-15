@@ -661,12 +661,26 @@ const INDEPENDENT_VERIFIER_SCHEMA = {
  additionalProperties:false
 };
 // Phase 8: second-agent review; reserve quota and require evidence for every criterion.
-async function verifyIndependently(env,task,criteria,deliverable,runId){
+function normalizeAcceptanceCriteria(raw){
+ const fallback={min_length:80,max_length:12000};
+ if(Array.isArray(raw)){
+  const semantic=raw.map(item=>String(item||"").trim()).filter(item=>item.length>=4).slice(0,5);
+  return {deterministic:fallback,semantic:semantic.length?semantic:["A entrega responde ao objectivo e não declara acções ou evidências inexistentes."]};
+ }
+ const source=raw&&typeof raw==="object"&&!Array.isArray(raw)?raw:{};
+ const deterministic=source.deterministic&&typeof source.deterministic==="object"&&!Array.isArray(source.deterministic)
+  ?source.deterministic:Object.fromEntries(Object.entries(source).filter(([key])=>!["semantic","deterministic"].includes(key)));
+ const semantic=Array.isArray(source.semantic)?source.semantic.map(item=>String(item||"").trim()).filter(item=>item.length>=4).slice(0,5):[];
+ return {deterministic:Object.keys(deterministic).length?deterministic:fallback,semantic:semantic.length?semantic:["A entrega responde ao objectivo, apresenta evidência concreta e não inventa factos, fontes ou acções."]};
+}
+async function verifyIndependently(env,task,criteria,deliverable,runId,executorProvider){
  const enabled=String(env.INDEPENDENT_VERIFIER_ENABLED||"").toLowerCase()==="true";
  const configuredLimit=Math.floor(Number(env.INDEPENDENT_VERIFIER_DAILY_LIMIT||0));
- const dailyLimit=Math.max(0,Math.min(10,configuredLimit));
- if(!enabled||!env.AI||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_UNAVAILABLE",verifier:"independent_agent"};
- if(!configuredModelProviders(env,"advanced").includes("workers_ai"))return {status:"needs_human_review",reason:"WORKERS_AI_FREE_ONLY_POLICY_NOT_CONFIRMED",verifier:"independent_agent",daily_limit:dailyLimit};
+ const dailyLimit=Math.max(0,Math.min(100,configuredLimit));
+ const verifierProviders=configuredModelProviders(env,"advanced").filter(provider=>provider!==String(executorProvider||"").toLowerCase());
+ const verifierProvider=verifierProviders[0]||null;
+ if(!enabled||dailyLimit<1)return {status:"needs_human_review",reason:"INDEPENDENT_VERIFIER_DISABLED_OR_DAILY_LIMIT_NOT_SET",verifier:"independent_agent"};
+ if(!verifierProvider)return {status:"needs_human_review",reason:"NO_SECOND_FREE_ONLY_PROVIDER_AVAILABLE",verifier:"independent_agent",daily_limit:dailyLimit};
  if(!Array.isArray(criteria)||criteria.length===0||!criteria.every(item=>typeof item==="string"&&item.trim().length>=4))return {status:"needs_human_review",reason:"ACCEPTANCE_CRITERIA_NOT_REVIEWABLE",verifier:"independent_agent"};
  const verificationId=uuid();
  const reserve=await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) SELECT ?,?,?, 'needs_human_review','independent_agent','1.0.0',?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE (SELECT COUNT(*) FROM task_verifications WHERE verifier_type='independent_agent' AND julianday(created_at)>=julianday(datetime('now','+1 hour','start of day','-1 hour'))) < ?")
@@ -685,9 +699,9 @@ async function verifyIndependently(env,task,criteria,deliverable,runId){
   "ENTREGA A AVALIAR:\n"+String(deliverable||"").slice(0,12000)
  ].join("\n\n");
  try{
-  const model=getProviderModel(env,"workers_ai","complex","advanced");
+  const model=getProviderModel(env,verifierProvider,"complex","advanced");
   const response=await Promise.race([
-   callModelProvider(env,"workers_ai",model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA,channel:"advanced",maxOutputTokens:2048}),
+   callModelProvider(env,verifierProvider,model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA,channel:"advanced",maxOutputTokens:2048}),
    new Promise((_,reject)=>setTimeout(()=>reject(new Error("INDEPENDENT_VERIFIER_TIMEOUT")),12000))
   ]);
   const parsed=extractJsonObject(response.answer);
@@ -731,9 +745,10 @@ async function executeTask(env,taskId,triggerType="manual"){
   const availableTools=await loadAgentTools(env,agent.agent_id,runtime.channel,agent.code);
   if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
   const toolPrompt=availableTools.map(tool=>({tool:tool.tool_key,description:tool.description,input_schema:(()=>{try{return JSON.parse(tool.input_schema_json||"{}")}catch{return {}}})()}));
-  let criteria=[];try{criteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{criteria=null}
+  let rawCriteria=[];try{rawCriteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{rawCriteria=[]}
+  const criteria=normalizeAcceptanceCriteria(rawCriteria);
   const prompt=buildChannelContract(runtime.channel,agent.code)+"\n\n"+buildAgentExecutionPrompt(agent,task.title+"\n"+task.description+dependencyContext,context.prompt,"execução operacional")
-   +"\n\nCRITÉRIOS DE ACEITAÇÃO:\n"+(Array.isArray(criteria)&&criteria.length?criteria.map((x,i)=>(i+1)+". "+String(x)).join("\n"):"Entregável completo, factual e verificável.")
+   +"\n\nCRITÉRIOS SEMÂNTICOS DE ACEITAÇÃO:\n"+criteria.semantic.map((x,i)=>(i+1)+". "+String(x)).join("\n")
    +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
   const channelInput=validateChannelInput(runtime.channel,prompt);const channelPolicyForRun=channelPolicy(runtime.channel);const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
@@ -743,11 +758,11 @@ async function executeTask(env,taskId,triggerType="manual"){
   for(let index=0;index<plan.tool_calls.length;index++)toolResults.push(await executeAgentTool(env,agent,task,runId,plan.tool_calls[index],index));
   const outputText="NAVE-MÃE — CANAL "+runtime.channel.toUpperCase()+"\n\nENTREGÁVEL — "+plan.deliverable_type.toUpperCase()+"\n\n"+plan.deliverable+"\n\nACÇÕES E FERRAMENTAS EXECUTADAS:\n"+(toolResults.length?toolResults.map(item=>item.tool+" — "+item.status+"\n"+JSON.stringify(item.result)).join("\n\n"):"Nenhuma acção de ferramenta necessária ou autorizada para esta tarefa.")+(plan.notes.length?"\n\nNOTAS DE EXECUÇÃO:\n- "+plan.notes.join("\n- "):"");
   const resultJson=JSON.stringify({execution_channel:runtime.channel,channel_input:channelInput,deliverable_type:plan.deliverable_type,deliverable:plan.deliverable,tool_results:toolResults,notes:plan.notes,provider:result.provider,model:result.model,correlation_id:task.correlation_id||null});
-  const deterministicVerification=verifyTaskResult({criteria,outputText,deliverable:plan.deliverable,toolResults});
+  const deterministicVerification=verifyTaskResult({criteria:criteria.deterministic,outputText,deliverable:plan.deliverable,toolResults});
   await env.DB.prepare("INSERT INTO task_verifications(id,task_id,run_id,status,verifier_type,verifier_version,criteria_json,result_json,created_at) VALUES(?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(uuid(),taskId,runId,deterministicVerification.status,"deterministic","1.0.0",JSON.stringify(criteria),JSON.stringify(deterministicVerification)).run();
   let verification=deterministicVerification;
   if(deterministicVerification.status!=="failed"){
-   const independent=await verifyIndependently(env,task,criteria,plan.deliverable,runId);
+   const independent=await verifyIndependently(env,task,criteria.semantic,plan.deliverable,runId,result.provider);
    if(independent.status==="failed")verification={...independent,deterministic:deterministicVerification};
    else if(independent.status==="passed"&&deterministicVerification.status!=="failed")verification={...independent,deterministic:deterministicVerification};
    else verification={status:"needs_human_review",reason:independent.reason||"INDEPENDENT_REVIEW_REQUIRED",deterministic:deterministicVerification,independent};
