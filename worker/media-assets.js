@@ -140,7 +140,10 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
     const rows = await env.DB.prepare(
       "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 100"
     ).bind(ownerId).all();
-    return response(json, { assets: rows.results || [] });
+    return response(json, {
+      assets: rows.results || [],
+      storage_ready: Boolean(env.MEDIA_BUCKET && typeof env.MEDIA_BUCKET.put === "function" && typeof env.MEDIA_BUCKET.get === "function" && typeof env.MEDIA_BUCKET.delete === "function")
+    });
   }
 
   const contentMatch = url.pathname.match(/^\/api\/admin\/media-assets\/([0-9a-f-]{36})\/content$/i);
