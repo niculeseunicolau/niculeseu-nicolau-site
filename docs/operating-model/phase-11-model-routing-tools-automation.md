@@ -208,7 +208,7 @@ The founder-only `media.manage` routes provide:
 - `GET /api/admin/media-assets` and `GET /api/admin/media-assets/:id`: metadata scoped to the authenticated founder identity.
 - `GET /api/admin/media-assets/:id/content`: private R2 object streaming after owner verification; no public object URL.
 - Image/audio MIME allowlists, binary signature validation, bounded streaming reads, SHA-256 integrity, owner-scoped idempotency, private/no-store response metadata and security audit.
-- A failed upload audit write triggers cleanup and does not return success. Content reads are also audited.
+- A failed upload audit write quarantines the asset and does not return success. An idempotent retry checks for the persisted upload audit before reusing an asset; quarantined assets must be removed/reconciled, not reported as uploaded. Content reads are also audited.
 - Migration `0025_owned_media_assets.sql` creates a separate metadata registry; it does not reuse the task-linked `documents` table.
 
 **Not active in production:** migration 0025 is not applied, no `MEDIA_BUCKET` R2 binding is declared or verified, no production deployment was performed, and no real upload or provider call was made. Requests fail closed until the R2 binding and D1 migration are separately approved and configured. Image generation and transcription remain disabled; asset storage does not enable Workers AI adapters.
