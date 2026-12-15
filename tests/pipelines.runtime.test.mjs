@@ -32,6 +32,7 @@ function harness({ role = "founder", existing = null, missingAgents = [], verifi
         async all() {
           state.reads.push(sql);
           if (sql.includes("SELECT template_key,version,name")) return { results: [template] };
+          if (sql.includes("FROM agents WHERE status='active'")) return { results: ["SCOUT", "ANALYST"].filter(code => !missingAgents.includes(code)).map(code => ({ id: "agent-" + code, code, name: code, department: "Ops" })) };
           if (sql.includes("SELECT r.id,r.template_key")) return { results: [] };
           if (sql.includes("SELECT s.pipeline_run_id")) return { results: [] };
           return { results: [] };
