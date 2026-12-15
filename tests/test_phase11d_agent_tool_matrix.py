@@ -49,11 +49,12 @@ for (const code of agents) {
         self.assertIn("executeAgentTool", source)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_mothership_screen_displays_role_level_tool_eligibility_with_clear_limits(self):
         admin = (ROOT / "admin.html").read_text(encoding="utf-8")
         self.assertIn('id="mothershipToolMatrix"', admin)
         self.assertIn("d.agent_tool_capabilities", admin)
         self.assertIn("Não representa concessão D1, fornecedor ligado ou execução bem-sucedida.", admin)
+
+
+if __name__ == "__main__":
+    unittest.main()
