@@ -227,3 +227,12 @@ The founder-only `media.manage` routes provide:
 - A validação com utilizadores reais ainda não está documentada. Não declarar o módulo pronto para clientes antes de concluir testes de interface, upload/recuperação em ambiente controlado, isolamento de proprietário, recuperação de falhas e validação de utilizadores.
 
 O critério de fecho de qualquer fase segue agora o documento `docs/operating-model/product-delivery-standard.md`: fluxo completo, contratos, permissões, persistência, auditoria, falhas, testes, documentação e evidência. Um bloqueio de conta ou recurso externo deve continuar visível como bloqueio e não pode ser descrito como conclusão.
+
+## 11C — contrato de remoção de activos e recuperação (PR #58 em validação)
+
+- O endpoint DELETE de activo é Founder-only e owner-scoped.
+- A remoção usa estados stored → quarantined → deleted, registo de pedido, remoção do objecto R2, persistência final e auditoria.
+- Se R2 ou D1 falhar após a quarentena, a operação permanece recuperável por repetição do pedido; se a auditoria final falhar depois da remoção, o retry regista a reconciliação.
+- A interface pede confirmação, distingue disponível/a remover/removido, permite repetir uma remoção pendente e não oferece download para activos em quarentena.
+- O contrato detalhado está em docs/operating-model/phase-11c-media-library-contract.md.
+- Esta extensão está em validação CI/preview; não está integrada até o PR ser aprovado e merged.
