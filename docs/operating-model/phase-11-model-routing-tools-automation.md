@@ -212,3 +212,16 @@ The founder-only `media.manage` routes provide:
 - Migration `0025_owned_media_assets.sql` creates a separate metadata registry; it does not reuse the task-linked `documents` table.
 
 **Not active in production:** migration 0025 is not applied, no `MEDIA_BUCKET` R2 binding is declared or verified, no production deployment was performed, and no real upload or provider call was made. Requests fail closed until the R2 binding and D1 migration are separately approved and configured. Image generation and transcription remain disabled; asset storage does not enable Workers AI adapters.
+
+## 11C — Biblioteca multimédia no painel (PR #56 merged)
+
+- A página Biblioteca multimédia está integrada no painel administrativo e é visível apenas para a sessão Founder.
+- A interface chama os endpoints autenticados de listagem e upload; imagens são pré-visualizadas pelo endpoint privado de conteúdo e os ficheiros podem ser transferidos.
+- A interface não cria URLs públicas e não publica nem envia ficheiros para serviços externos.
+- CI do repositório e builds de preview do Worker/Pages passaram no commit de PR #56.
+- O merge e o preview não aplicaram a migration 0025 nem criaram/configuraram um bucket R2.
+- A migration 0025 e o binding MEDIA_BUCKET continuam dependências de produção não verificadas. O módulo não está certificado para uploads reais em produção.
+- A biblioteca armazena ficheiros existentes; não gera imagens, não transcreve áudio e não substitui os adaptadores de media ainda não implementados.
+- A validação com utilizadores reais ainda não está documentada. Não declarar o módulo pronto para clientes antes de concluir testes de interface, upload/recuperação em ambiente controlado, isolamento de proprietário, recuperação de falhas e validação de utilizadores.
+
+O critério de fecho de qualquer fase segue agora o documento `docs/operating-model/product-delivery-standard.md`: fluxo completo, contratos, permissões, persistência, auditoria, falhas, testes, documentação e evidência. Um bloqueio de conta ou recurso externo deve continuar visível como bloqueio e não pode ser descrito como conclusão.
