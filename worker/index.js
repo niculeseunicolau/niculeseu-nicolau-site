@@ -1,4 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
+import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError } from "./usage.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
@@ -630,6 +631,12 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    ]);
    if(Number(writes?.[1]?.meta?.changes||0)!==1)throw new Error("DOCUMENT_EXECUTION_FINALIZATION_FAILED");
    return {tool:toolKey,status:"completed",result,reused:false};
+  }
+  if(toolKey==="repo.read_file"){
+   const path=String(args.path||"").trim();
+   const file=await readPublicRepositoryFile({path});
+   result={repository:"niculeseunicolau/niculeseu-nicolau-site",...file,read_only:true,content_untrusted:true};
+   return await finish(result);
   }
   if(toolKey==="media.prepare_video"){
    const title=String(args.title||"").trim().slice(0,180);
