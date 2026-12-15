@@ -1749,6 +1749,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
+  if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503);
   if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
   try{
    if(provider==="tavily"){
@@ -2075,7 +2076,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    groq:{...status("groq",Boolean(env.GROQ_API_KEY)),model:getProviderModel(env,"groq")},
    workers_ai:{...status("workers_ai",Boolean(env.AI)),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},
-   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
+   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),state:!env.TAVILY_API_KEY?"NÃO CONFIGURADO":!tavilyFreeOnlyAllowed(env)?"CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA":status("tavily",true).state,mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
    notion:{...status("notion",false),mode:"A integrar"}
   }});
