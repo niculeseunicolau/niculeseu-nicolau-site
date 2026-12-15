@@ -646,7 +646,7 @@ $("mediaAssetRows").addEventListener("click",async e=>{
  const id=button.dataset.mediaDelete;
  if(!confirm("Remover este ficheiro privado? Esta acção não pode ser desfeita."))return;
  button.disabled=true;
- try{await req("/api/admin/media-assets/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Request-Id":crypto.randomUUID()}});$("mediaUploadNotice").textContent="Ficheiro removido e operação registada.";await loadMediaAssets()}
+ try{await req("/api/admin/media-assets/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Request-Id":crypto.randomUUID()}});$("mediaUploadNotice").textContent="Ficheiro removido e operação registada.";$("mediaFile").value="";mediaUploadRequestId="";await loadMediaAssets()}
  catch(error){$("mediaUploadNotice").textContent=error.message+" · Se a remoção ficou em recuperação, use Repetir remoção."}
  finally{button.disabled=false}
 });
@@ -668,7 +668,7 @@ $("mediaUploadForm").addEventListener("submit",async e=>{
   if(!response.ok)throw new Error([data.error||"Falha no envio","HTTP "+response.status].join(" — "));
   notice.textContent=data.reused?"Ficheiro já existente; registo reutilizado.":"Ficheiro guardado com sucesso.";
   $("mediaFile").value="";mediaUploadRequestId="";await loadMediaAssets();
- }catch(error){notice.textContent=error.message+" · A configuração de produção pode ainda estar bloqueada."}
+ }catch(error){notice.textContent=error.message+" · A configuração de produção pode ainda estar bloqueada.";await loadMediaAssets()}
  finally{button.disabled=!mediaStorageReady}
 });
 async function loadTraining(){
