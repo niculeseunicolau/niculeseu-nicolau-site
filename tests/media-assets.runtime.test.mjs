@@ -87,6 +87,26 @@ test("media endpoints reject non-founder sessions", async () => {
   assert.equal(response.status, 403);
 });
 
+test("media endpoints reject a founder session without an explicit actor identity", async () => {
+  const f = fixture();
+  const response = await handleMediaAssetRequest({
+    env: f.env,
+    request: new Request("https://unit.test/api/admin/media-assets"),
+    url: new URL("https://unit.test/api/admin/media-assets"),
+    session: { role: "founder" },
+    json
+  });
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "MEDIA_OWNER_ID_REQUIRED");
+});
+
+test("unsupported methods return 405 after route authorization", async () => {
+  const f = fixture();
+  const response = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "PUT" }));
+  assert.equal(response.status, 405);
+});
+
+
 test("upload fails closed when R2 is not configured", async () => {
   const f = fixture();
   delete f.env.MEDIA_BUCKET;
