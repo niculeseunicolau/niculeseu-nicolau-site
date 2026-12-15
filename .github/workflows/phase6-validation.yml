@@ -6,6 +6,7 @@ on:
       - "worker/index.js"
       - "worker/pipelines.js"
       - "worker/mothership.js"
+      - "worker/media.js"
       - "worker/verification.js"
       - "admin.html"
       - "index.html"
