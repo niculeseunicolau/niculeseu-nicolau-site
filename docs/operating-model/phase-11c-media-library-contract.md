@@ -43,7 +43,7 @@ Validação:
 - Proprietário obtido da sessão.
 - Object key não controlada pelo cliente.
 - Metadados privados/no-store.
-- Auditoria obrigatória antes de devolver sucesso.
+- Auditoria obrigatória antes de devolver sucesso. Se a auditoria falhar após a gravação, o activo passa para quarantined; o objecto e os metadados ficam identificados para remoção/reconciliação, nunca para reutilização como upload concluído. Um retry idempotente só reutiliza activos stored com evento de auditoria persistido.
 
 Respostas:
 - 201: objecto e metadados persistidos, auditoria registada.
