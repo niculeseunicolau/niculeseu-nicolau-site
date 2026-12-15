@@ -1,6 +1,6 @@
 # Phase 11 — Model routing, tool integrations and production automation
 
-Status: IN PROGRESS — 11A and 11D are integrated as code. 11C read-only repository access is in draft PR #44; 11F provider usage telemetry is in draft PR #45. Provider execution remains blocked by unconfirmed free quotas; neither migration 0022 nor 0023 is applied to production.
+Status: IN PROGRESS — 11A, 11C read-only repository access, the 11D capability matrix and 11F provider usage telemetry are integrated into main. The reusable pipeline engine is being delivered separately in the Phase 11D branch. Provider execution remains blocked by unconfirmed free quotas; migrations 0022, 0023 and 0024 are not applied to production.
 Owner: Founder approval required for external effects, paid services and credentials.
 Budget constraint: USD 0. Paid usage, trials that auto-convert, credits, subscriptions and billable fallback are prohibited.
 
@@ -131,12 +131,31 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 ## Verified progress — 15 December 2026
 
 - **11A — complete as code delivery:** PR #31 is merged into `main`; GitHub Actions passed. This does not activate any provider: the free-quota and billing-policy flags remain closed until verified in the provider accounts.
-- **11C — in review:** PR #44 adds a bounded, read-only reader for files in the allowlisted public Pechoty repository. It has no repository write or code execution permission; migration `0022` is not applied to production. Image generation and audio transcription remain unimplemented. Image generation and audio transcription remain deliberately hidden because their handlers and storage paths are not implemented.
-- **11D — integrated as code:** PR #43 is merged into `main` and CI passed. The matrix is role-level eligibility only; D1 grants, provider readiness and actual execution are checked separately. No authenticated production execution is certified by this merge.
+- **11C — integrated:** PR #44 is merged into `main`. It adds a bounded, read-only reader for files in the allowlisted public Pechoty repository. It has no repository write or code execution permission; migration `0022` is not applied to production. Image generation and audio transcription remain unimplemented.
+- **11D — capability matrix integrated:** PR #43 is merged into `main` and CI passed. The matrix is role-level eligibility only; D1 grants, provider readiness and actual execution are checked separately. The reusable pipeline engine is being added in the current isolated branch, using the existing durable task queue and dependency graph.
 - **11B — blocked:** QwenCloud requires account-level confirmation of the exact model, region, free quota, expiry and overage controls, followed by secure credential setup. No key is requested or stored in this phase.
 - **11E — manual evaluation only:** Teamily AI has no verified supported API/connector contract for this Worker; it is not a live integration.
-- **11F — CI-validated draft:** PR #45 adds daily local request counters, duration and provider-reported token totals with a 30-day operator view. Missing token usage remains unknown. It does not estimate cost or remaining quota; migration `0023` is not applied to production and no Worker deployment has occurred.
-- **11G — CI validation in progress:** the latest PR #45 run passed all 89 repository tests, including the new provider-usage normalization, migration and UI-contract tests. This is isolated CI evidence only; authenticated production smoke tests remain pending separate approval.
+- **11F — integrated:** PR #45 is merged into `main`. It adds daily local request counters, duration and provider-reported token totals with a 30-day operator view. Missing token usage remains unknown. It does not estimate cost or remaining quota; migration `0023` is not applied to production and no Worker deployment has occurred.
+- **11G — CI baseline passed:** the PR #45 validation run passed all 89 repository tests, including provider-usage normalization, migration and UI-contract tests. This is CI evidence only; authenticated production smoke tests remain pending separate approval.
+
+## 11D — reusable production pipeline engine (isolated implementation)
+
+The implementation reuses the existing `tasks`, `task_runs` and `task_dependencies` dispatcher. It does not create a second queue or execute provider calls when a pipeline is created.
+
+- Migration `0024_reusable_production_pipelines` stores versioned templates, run metadata and ordered step-to-task links.
+- Initial templates: website delivery, video production, image package, marketing campaign and commercial service.
+- Starting a run creates ordinary pending tasks for the existing 12-agent roster and explicit predecessor dependencies. It fails closed if a required agent is inactive or missing.
+- Every task retains the existing bounded retries, leases, acceptance criteria, execution channel and independent/human verification workflow.
+- A pipeline can enter human review only after every step is completed and independently verified. Founder approval/rejection is an internal review record only.
+- The pipeline engine does not generate media, build/deploy websites, publish content, send messages, sign contracts or process payments. Templates describe preparation and handoff tasks only where the corresponding execution adapter is not implemented.
+- Idempotency keys prevent duplicate run creation; task keys and the existing task dependency uniqueness protect stage creation.
+- Migration `0024` is included in the branch only. It has not been applied to production D1, and no Worker/Pages deployment or provider call is part of this implementation.
+
+## Limites operacionais e fronteira de produção
+
+A migration `0024_reusable_production_pipelines` ainda **não foi aplicado** à base D1 de produção. A migration permanece apenas no código desta branch até existir backup verificado, validação completa e autorização específica do fundador.
+
+O motor de pipelines **não executa** chamadas a fornecedores, geração de imagem/áudio/vídeo, publicação externa, envio de mensagens, contratos, pagamentos, deploy do Worker ou alterações à base de dados de produção. A criação de um pipeline apenas regista etapas como tarefas pendentes na fila existente; cada execução real depende dos adaptadores, permissões, quotas gratuitas confirmadas e aprovações humanas exigidas.
 
 ## Delivery sequence
 
