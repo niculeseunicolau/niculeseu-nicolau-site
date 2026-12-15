@@ -307,7 +307,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
- gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
  groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
  workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
 });
