@@ -218,7 +218,7 @@ Se qualquer ponto obrigatório falhar, o estado é EM REVISÃO ou BLOQUEADO, nun
 - PRs #54 e #55 implementam endpoints autenticados de upload, listagem, detalhe e leitura privada com controlo de proprietário e auditoria.
 - PR #56 adicionou a página Biblioteca multimédia ao painel. PR #57 fechou identidade explícita do proprietário, idempotência estável em retries, reprodução de áudio e contrato de conclusão. CI e Worker preview passaram.
 - PR #58 em validação acrescenta remoção auditada e recuperável, com estados stored/quarantined/deleted, confirmação na UI e contrato HTTP detalhado.
-- Cloudflare Pages publicou o commit `d0e6c460fcb238f14c210075e65ebf8e9c84a12f` em produção; o Worker só teve build de preview e não foi actualizado em produção.
+- Cloudflare Pages publicou o commit `d0e6c460fcb238f14c210075e65ebf8e9c84a12f` em produção. O Worker também foi automaticamente publicado a partir do mesmo commit: versão 162, deployment `2b30558f-3576-4bb2-a0fe-d141ee256819`, concluído em 2026-12-15 21:16:44 UTC. A publicação não activou a biblioteca porque a migration 0025 e o binding R2 continuam ausentes.
 - Consulta read-only à D1 de produção confirmou que a tabela `media_assets` não existe e que a migration 0025 não está registada.
 - A API Cloudflare devolveu 403 ao listar buckets R2, com a indicação de que R2 precisa de ser activado no Dashboard. Não existe bucket nem binding MEDIA_BUCKET verificado.
 - Não existe evidência de upload real em produção.
