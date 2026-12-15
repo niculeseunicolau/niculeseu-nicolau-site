@@ -59,6 +59,20 @@ const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "media.prepare_video": ["CREATOR", "PRODUCER"]
 });
 
+const UNIMPLEMENTED_TOOLS = new Set(["image.generate", "audio.transcribe"]);
+
+// Role-level capability map. Runtime configuration, DB grants and provider readiness
+// are still enforced separately by filterChannelTools and executeAgentTool.
+export const AGENT_TOOL_CAPABILITY_MATRIX = Object.freeze(
+  Object.fromEntries(Object.keys(AGENT_CAPABILITY_MATRIX).map(agentCode => [
+    agentCode,
+    Object.freeze(Object.entries(TOOL_AGENT_ALLOWLIST)
+      .filter(([toolKey, allowedAgents]) => allowedAgents.includes(agentCode) && !UNIMPLEMENTED_TOOLS.has(toolKey))
+      .map(([toolKey]) => toolKey)
+      .sort())
+  ]))
+);
+
 const TOOL_CHANNEL_ALLOWLIST = Object.freeze({
   "knowledge.search": ["standard", "advanced"],
   "web.search": ["standard", "advanced"],
@@ -172,8 +186,6 @@ export function eligibleProviders(env, channel, registry, modelResolver) {
       && Boolean(config);
   });
 }
-
-const UNIMPLEMENTED_TOOLS = new Set(["image.generate", "audio.transcribe"]);
 
 export function filterChannelTools(tools, agentCode, channel, env) {
   const code = String(agentCode || "").trim().toUpperCase();

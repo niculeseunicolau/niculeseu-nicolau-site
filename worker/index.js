@@ -1,5 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
-import { AGENT_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
+import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -2019,7 +2019,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/mothership"&&request.method==="GET"){
-  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),agent_capabilities:AGENT_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env)});
+  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),agent_capabilities:AGENT_CAPABILITY_MATRIX,agent_tool_capabilities:AGENT_TOOL_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env)});
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
   const tests=await env.DB.prepare("SELECT event_type,payload_json,created_at FROM operational_events WHERE event_type IN ('integration.test_succeeded','integration.test_failed') ORDER BY created_at DESC LIMIT 100").all().catch(()=>({results:[]}));

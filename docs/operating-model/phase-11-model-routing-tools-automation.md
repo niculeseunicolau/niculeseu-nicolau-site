@@ -1,6 +1,6 @@
 # Phase 11 — Model routing, tool integrations and production automation
 
-Status: IN PROGRESS — 11A implementation submitted for CI validation; not yet production-certified.
+Status: IN PROGRESS — 11A is merged and CI-validated; provider execution remains blocked by unconfirmed free quotas. 11D capability-matrix work is under review in draft PR #43.
 Owner: Founder approval required for external effects, paid services and credentials.
 Budget constraint: USD 0. Paid usage, trials that auto-convert, credits, subscriptions and billable fallback are prohibited.
 
@@ -127,6 +127,16 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 - Store any API key only as a Cloudflare Worker secret after the Founder explicitly approves and supplies it through the secure dashboard/secret workflow.
 - First integration test must use a non-sensitive synthetic prompt and remain within confirmed free quota.
 - Do not treat community-hosted Hugging Face demos as production APIs or guaranteed availability.
+
+## Verified progress — 15 December 2026
+
+- **11A — complete as code delivery:** PR #31 is merged into `main`; GitHub Actions passed. This does not activate any provider: the free-quota and billing-policy flags remain closed until verified in the provider accounts.
+- **11C — partial:** durable document creation/retrieval and the `media.prepare_video` preparation handler exist. Repository/code execution adapters are not implemented. Image generation and audio transcription remain deliberately hidden because their handlers and storage paths are not implemented.
+- **11D — in progress:** draft PR #43 exposes the existing 12-agent tool allowlist in the Mothership API and interface. The matrix is role-level eligibility only; D1 grants, provider readiness and actual execution are checked separately. PR #43 is not merged or deployed.
+- **11B — blocked:** QwenCloud requires account-level confirmation of the exact model, region, free quota, expiry and overage controls, followed by secure credential setup. No key is requested or stored in this phase.
+- **11E — manual evaluation only:** Teamily AI has no verified supported API/connector contract for this Worker; it is not a live integration.
+- **11F — partially implemented:** free-only gates and status visibility exist, but provider-reported quota, token usage and cost telemetry are not uniformly available. Unknown quota remains blocked; no paid fallback is permitted.
+- **11G — pending final validation:** isolated CI tests are required for each sub-phase. Authenticated production smoke tests require separate approval and must not be inferred from CI or deployment status.
 
 ## Delivery sequence
 
