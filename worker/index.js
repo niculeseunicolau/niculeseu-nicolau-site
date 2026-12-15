@@ -1135,7 +1135,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   catch{return json({error:"Role permissions unavailable"},503)}
  }
  if(url.pathname==="/api/admin/security/agent-permissions"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT a.id,a.code,a.name,COUNT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN 1 END) AS active_grants,GROUP_CONCAT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN p.tool_key END) AS tools FROM agents a LEFT JOIN agent_tool_permissions p ON p.agent_id=a.id GROUP BY a.id,a.code,a.name ORDER BY a.code").all();return json({agents:r.results||[],default_policy:"deny",tool_execution_available:false})}
+  try{const r=await env.DB.prepare("SELECT a.id,a.code,a.name,COUNT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN 1 END) AS active_grants,GROUP_CONCAT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN p.tool_key END) AS tools FROM agents a LEFT JOIN agent_tool_permissions p ON p.agent_id=a.id GROUP BY a.id,a.code,a.name ORDER BY a.code").all();return json({agents:r.results||[],default_policy:"deny",tool_execution_available:true})}
   catch{return json({error:"Agent permissions unavailable"},503)}
  }
  const rolePermissionMatch=url.pathname.match(/^\/api\/admin\/security\/roles\/(operator|auditor)\/permissions$/i);
@@ -1514,7 +1514,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     const rawDeps=Array.isArray(item.depends_on)?item.depends_on:[];
     const deps=[...new Set(rawDeps.map(Number).filter(n=>Number.isInteger(n)&&n>=0&&n<index))].filter(n=>createdByIndex[n]);
     const parentTaskId=deps.length?createdByIndex[deps[0]]:null;
-    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?,?,?)").bind(id,title,description,agent.id,priority,parentTaskId,objectiveId,JSON.stringify(criteria),objectiveId+":"+index,executionChannel).run();
+    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?,?)").bind(id,title,description,agent.id,priority,parentTaskId,objectiveId,JSON.stringify(criteria),objectiveId+":"+index,executionChannel).run();
     for(const depIndex of deps)await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,'ia_mother')").bind(uuid(),id,createdByIndex[depIndex]).run();
     createdByIndex[index]=id;
     await logEvent(env,{department:agent.department,type:"task.delegated",actor_type:"mother",actor_id:"agent-mother",entity_type:"task",entity_id:id,message:"IA Mãe atribuiu a tarefa a "+agent.name+": "+title,payload:{objective_id:objectiveId,execution_channel:executionChannel,depends_on:deps.map(n=>createdByIndex[n])}});
@@ -1539,14 +1539,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }catch{return json({error:"Unable to update agent"},503)}
  }
 
- if(url.pathname==="/api/admin/agents"&&request.method==="POST"){
-  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const code=String(body.code||"").trim().toUpperCase().replace(/[^A-Z0-9_-]/g,"").slice(0,32),name=String(body.name||"").trim().slice(0,100),department=String(body.department||"").trim().slice(0,100),purpose=String(body.purpose||"").trim().slice(0,500),brain=String(body.brain||"fourth"),provider=String(body.model_provider||"gemini"),model=String(body.model_id||"gemini-3.8-flash"),skills=Array.isArray(body.skills)?body.skills.slice(0,30):[],instructions=String(body.instructions||"").slice(0,4000);
-  if(!code||name.length<2||!department||purpose.length<10)return json({error:"Identidade, departamento e finalidade são obrigatórios"},422);
-  if(!["mother","third","fourth"].includes(brain)||!["gemini","groq","workers_ai"].includes(provider))return json({error:"Brain ou provider inválido"},422);
-  try{const id=uuid();await env.DB.prepare("INSERT INTO agents(id,code,name,department,purpose,brain,model_provider,model_id,skills_json,instructions) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id,code,name,department,purpose,brain,provider,model,JSON.stringify(skills),instructions).run();await logEvent(env,{department,type:"agent.created",actor_type:"founder",entity_type:"agent",entity_id:id,message:"Novo agente criado: "+name});return json({ok:true,id},201)}catch(e){return json({error:"Não foi possível criar o agente. Verifique se o código já existe.",detail:String(e.message).slice(0,250)},409)}
- }
- if(url.pathname==="/api/admin/approvals"&&request.method==="GET"){
+ if(url.pathname==="/api/admin/agents"&&request.method==="POST")return json({error:"ROSTER_LOCKED",message:"A Pechoty mantém exactamente os 12 agentes oficiais. A criação de novos agentes está desactivada."},403);
+  if(url.pathname==="/api/admin/approvals"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT h.id,h.action_type,h.title,h.payload_json,h.status,h.requested_by,h.decided_by,h.decision_note,h.created_at,h.decided_at,i.expires_at,CASE WHEN i.payload_hash IS NULL THEN 'legacy_unbound' WHEN i.expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN 'expired' ELSE 'bound' END AS integrity_status FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id ORDER BY CASE h.status WHEN 'pending' THEN 0 ELSE 1 END,h.created_at DESC LIMIT 100").all();return json({approvals:r.results||[]})}catch{return json({error:"Approvals migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/approvals"&&request.method==="POST"){
