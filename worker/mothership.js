@@ -1,3 +1,4 @@
+import { mediaCapabilityStatus } from "./media.js";
 /**
  * Pechoty Mothership Core
  * Central policy plane for the two execution channels.
@@ -254,6 +255,10 @@ export function describeMothershipStatus(env, registry, modelResolver) {
       }))
     })),
     media_storage: env.MEDIA_BUCKET ? "configured" : "not_configured",
+    media_capabilities: {
+      image_generation: mediaCapabilityStatus(env, "image"),
+      audio_transcription: mediaCapabilityStatus(env, "transcription")
+    },
     paid_fallback: false
   };
 }

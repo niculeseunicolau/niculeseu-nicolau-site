@@ -186,3 +186,16 @@ O motor de pipelines **não executa** chamadas a fornecedores, geração de imag
 - Provider-reported quotas and costs are not uniformly available through current integrations.
 - Existing image/video/audio generation tools are not yet part of the Worker tool catalogue.
 - This document does not claim that any new model, adapter, quota source or production pipeline is already enabled.
+
+
+## 11C — media safety foundation (isolated code; adapters remain disabled)
+
+The media safety boundary is implemented in `worker/media.js` and surfaced in the Mothership status response. It is deliberately not an image-generation or transcription adapter.
+
+- Model candidates are recorded as `@cf/black-forest-labs/flux-1-schnell` and `@cf/openai/whisper`; no live model call is made.
+- Readiness requires the Workers AI binding, an R2-compatible `MEDIA_BUCKET` binding, confirmed Free plan, free quota, explicit disabled paid overage, a dedicated media quota confirmation and a model-specific quota confirmation.
+- Even when all configuration flags are true, the runtime returns `MEDIA_ADAPTER_NOT_IMPLEMENTED`. No provider call or media tool is activated by this foundation.
+- The module validates prompt length, MIME allowlists, byte limits and file signatures before any storage write. Storage writes require an actual bucket binding and use private/no-store metadata.
+- The existing role matrix continues to hide `image.generate` and `audio.transcribe`; no D1 migration or production binding change is included.
+- CI tests cover fail-closed billing/quota gates, adapter-not-implemented state, prompt validation, file signatures, size/MIME rejection and storage failure handling.
+- Input upload route, authenticated asset ownership, audio duration inspection, provider response normalization and actual image/audio adapters remain future implementation work. No claim of operational media generation or transcription is made.
