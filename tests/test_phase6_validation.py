@@ -88,7 +88,8 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("`0018_document_artifact_store.sql`", readme)
         self.assertIn("`0019_operational_archive_editorial_and_retry_recovery.sql`", readme)
         self.assertIn("`0020_social_hub_dispatch.sql`", readme)
-        self.assertIn("Migration `0013` adds one company-profile record as `draft`", readme)
+        self.assertIn("Founder-reviewable Pechoty company profile", readme)
+        self.assertIn("company profile seeded as a draft", readme)
         self.assertIn("five-minute Cron Trigger", readme)
 
     def test_training_assessment_json_parser_and_schema(self) -> None:
