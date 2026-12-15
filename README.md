@@ -166,3 +166,25 @@ Cloudflare Worker: `niculeseu-company-api`.
 D1 database: `niculeseu-company-crm`.
 
 No paid dependency is required by the static frontend. External AI and messaging providers may have their own quotas, eligibility rules or charges; confirm provider terms before enabling them.
+
+## Current delivery status — 15 December 2026
+
+The current implementation status is maintained in [Padrão próprio de entrega de produto e engenharia](docs/operating-model/product-delivery-standard.md). That standard is the acceptance contract for all future work and distinguishes code integration, preview validation and production validation.
+
+### Phase 11C — private media library
+
+- PR #52 and #53: media safety boundary and explicit default-closed Workers AI quota flags.
+- PR #54 and #55: founder-authenticated upload, owner-scoped metadata and private content retrieval with audit.
+- PR #56: Biblioteca multimédia in the existing admin panel; CI and Cloudflare preview builds passed.
+- The media UI supports image previews and file downloads. A follow-up is adding audio playback and stable idempotency across retries.
+- Migration 0025 is in the repository but is **not confirmed as applied to production D1**.
+- R2 binding MEDIA_BUCKET is **not configured/verified in production**. No production media upload has been demonstrated.
+- Image generation and audio transcription remain disabled. A private file library is not a media-generation integration.
+
+### Release boundary
+
+A merged PR or green preview is not a production release. Do not apply migration 0025, create/configure R2 resources, deploy production Worker/Pages or activate provider calls until the D1 backup/restore evidence, account resource, zero-cost/overage controls and Founder authorization have been verified. The current source tree intentionally fails closed while these prerequisites are absent.
+
+### Completion discipline
+
+Every task must close the complete path across UI, API, permissions, validation, persistence, audit, failure recovery and tests. A blocked external dependency must remain visibly blocked and must never be represented as a completed feature. The root cause, evidence and next action must be recorded; no hidden follow-up tasks.

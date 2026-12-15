@@ -60,7 +60,9 @@ async function findExisting(env, ownerId, idempotencyKey) {
 export async function handleMediaAssetRequest({ env, request, url, session, json, logSecurity }) {
   const collectionPath = "/api/admin/media-assets";
   if (url.pathname !== collectionPath && !/^\/api\/admin\/media-assets\/[0-9a-f-]{36}(?:\/content)?$/i.test(url.pathname)) return null;
-  if (session.role !== "founder") return response(json, { error: "Forbidden" }, 403);
+  if (!session || session.role !== "founder") return response(json, { error: "Forbidden" }, 403);
+  const ownerId = String(session.actor_id || "").trim();
+  if (!ownerId) return response(json, { error: "MEDIA_OWNER_ID_REQUIRED" }, 403);
 
   if (request.method === "POST" && url.pathname === collectionPath) {
     try {
@@ -76,7 +78,6 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
     const bytes = await readBoundedBody(request, MAX_BYTES[kind]);
     const validated = validateMediaAsset({ bytes, contentType, kind });
     const digest = await sha256(validated.bytes);
-    const ownerId = String(session.actor_id || "founder");
     const existing = await findExisting(env, ownerId, idempotencyKey);
     if (existing) {
       if (existing.sha256 !== digest) return response(json, { error: "MEDIA_IDEMPOTENCY_CONFLICT" }, 409);
@@ -131,7 +132,7 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
   if (request.method === "GET" && url.pathname === collectionPath) {
     const rows = await env.DB.prepare(
       "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 100"
-    ).bind(String(session.actor_id || "founder")).all();
+    ).bind(ownerId).all();
     return response(json, { assets: rows.results || [] });
   }
 
@@ -142,7 +143,7 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
     }
     const asset = await env.DB.prepare(
       "SELECT id,owner_id,object_key,content_type,size_bytes,sha256,status FROM media_assets WHERE id=? AND owner_id=?"
-    ).bind(contentMatch[1], String(session.actor_id || "founder")).first();
+    ).bind(contentMatch[1], ownerId).first();
     if (!asset || asset.status !== "stored") return response(json, { error: "Media asset not found" }, 404);
     const object = await env.MEDIA_BUCKET.get(asset.object_key);
     if (!object) return response(json, { error: "Media object not found" }, 404);
@@ -173,7 +174,7 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
   if (request.method === "GET" && match) {
     const asset = await env.DB.prepare(
       "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE id=? AND owner_id=?"
-    ).bind(match[1], String(session.actor_id || "founder")).first();
+    ).bind(match[1], ownerId).first();
     return asset ? response(json, { asset }) : response(json, { error: "Media asset not found" }, 404);
   }
   return response(json, { error: "Method not allowed" }, 405);

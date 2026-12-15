@@ -259,7 +259,7 @@ td,th{padding:13px 11px}
 </section>
 </main></section></div>
 <script>
-const API="";let conversationId="",agents=[],showArchivedTasks=false,editorialPackages=[];
+const API="";let conversationId="",agents=[],showArchivedTasks=false,editorialPackages=[],mediaUploadRequestId="";
 const $=id=>document.getElementById(id);const labels={new:"Novo",contacted:"Contactado",qualified:"Qualificado",proposal_sent:"Proposta enviada",won:"Ganho",lost:"Perdido"};const taskLabels={pending:"Pendente",in_progress:"Em execução",completed:"Concluído",failed:"Falhado",cancelled:"Cancelado"};const verificationLabels={pending:"Aguardando verificação",passed:"Verificado",failed:"Falhado",needs_human_review:"Aguardando aprovação"};const verifierLabels={deterministic:"Verificação automática",independent_agent:"Verificador independente",human:"Revisão humana"};
 function statusLabel(value,labels,fallback="Estado não confirmado"){return labels[value]||fallback}
 function agentStatusBadge(status){return status==="active"?'<span class="pill green">Activo</span>':'<span class="pill amber">Estado não confirmado</span>'}
@@ -633,11 +633,12 @@ async function loadMediaAssets(){
  const rows=$("mediaAssetRows");rows.innerHTML='<div class="empty">A carregar...</div>';
  try{
   const d=await req("/api/admin/media-assets"),assets=d.assets||[];
-  rows.innerHTML=assets.map(x=>'<div class="list-row"><div><strong>'+esc(x.kind==="image"?"Imagem":"Áudio")+' · '+esc(x.content_type)+'</strong><div class="muted">'+esc(x.size_bytes)+' bytes · '+esc(x.status)+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:10px;border-radius:8px">':'')+'</div><a class="btn ghost" href="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" download>Transferir</a></div>').join("")||'<div class="empty">Ainda não existem ficheiros multimédia.</div>';
+  rows.innerHTML=assets.map(x=>'<div class="list-row"><div><strong>'+esc(x.kind==="image"?"Imagem":"Áudio")+' · '+esc(x.content_type)+'</strong><div class="muted">'+esc(x.size_bytes)+' bytes · '+esc(x.status)+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:10px;border-radius:8px">':'<audio controls preload="none" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:100%;margin-top:10px">O navegador não suporta a reprodução deste áudio.</audio>')+'</div><a class="btn ghost" href="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" download>Transferir</a></div>').join("")||'<div class="empty">Ainda não existem ficheiros multimédia.</div>';
  }catch(e){rows.innerHTML='<div class="error">'+esc(e.message)+'<br><small>Verifique se a migração 0025 foi aplicada e se o armazenamento R2 está configurado. Não tente contornar os bloqueios.</small></div>'}
 }
 $("refreshMediaAssets").addEventListener("click",loadMediaAssets);
-$("mediaKind").addEventListener("change",()=>{$("mediaFile").value="";$("mediaFile").accept=$("mediaKind").value==="image"?"image/png,image/jpeg,image/webp":"audio/wav,audio/mpeg,audio/mp4,audio/ogg,audio/webm"});
+$("mediaKind").addEventListener("change",()=>{$("mediaFile").value="";mediaUploadRequestId="";$("mediaFile").accept=$("mediaKind").value==="image"?"image/png,image/jpeg,image/webp":"audio/wav,audio/mpeg,audio/mp4,audio/ogg,audio/webm"});
+$("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=$("mediaFile").files?.[0]?crypto.randomUUID():""});
 $("mediaUploadForm").addEventListener("submit",async e=>{
  e.preventDefault();
  const file=$("mediaFile").files?.[0],kind=$("mediaKind").value,button=$("mediaUploadButton"),notice=$("mediaUploadNotice");
@@ -646,12 +647,13 @@ $("mediaUploadForm").addEventListener("submit",async e=>{
  const max=kind==="image"?10*1024*1024:25*1024*1024;
  if(!allowed.includes(file.type)||file.size<1||file.size>max){notice.textContent="Formato ou tamanho não permitido.";return}
  button.disabled=true;notice.textContent="A validar e enviar ficheiro...";
+ if(!mediaUploadRequestId)mediaUploadRequestId=crypto.randomUUID();
  try{
-  const response=await fetch(API+"/api/admin/media-assets",{method:"POST",credentials:"same-origin",headers:{"X-Media-Kind":kind,"X-Request-Id":crypto.randomUUID()},body:file});
+  const response=await fetch(API+"/api/admin/media-assets",{method:"POST",credentials:"same-origin",headers:{"X-Media-Kind":kind,"X-Request-Id":mediaUploadRequestId},body:file});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error([data.error||"Falha no envio","HTTP "+response.status].join(" — "));
   notice.textContent=data.reused?"Ficheiro já existente; registo reutilizado.":"Ficheiro guardado com sucesso.";
-  $("mediaFile").value="";await loadMediaAssets();
+  $("mediaFile").value="";mediaUploadRequestId="";await loadMediaAssets();
  }catch(error){notice.textContent=error.message+" · A configuração de produção pode ainda estar bloqueada."}
  finally{button.disabled=false}
 });
