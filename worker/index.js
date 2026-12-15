@@ -2,7 +2,7 @@ import { verifyTaskResult } from "./verification.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
-import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
+import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -575,7 +575,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
   if(toolKey==="web.search"){
    const query=String(args.query||"").trim().slice(0,400);
    if(query.length<4)throw new Error("WEB_SEARCH_QUERY_REQUIRED");
-   if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
+   if(!tavilyFreeOnlyAllowed(env))throw new Error("TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED");\n   if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
    const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})});
    const data=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error("TAVILY_HTTP_"+response.status+": "+String(data.detail||data.message||"search request failed").slice(0,220));
@@ -2074,7 +2074,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    groq:{...status("groq",Boolean(env.GROQ_API_KEY)),model:getProviderModel(env,"groq")},
    workers_ai:{...status("workers_ai",Boolean(env.AI)),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},
-   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},
+   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
    notion:{...status("notion",false),mode:"A integrar"}
   }});
