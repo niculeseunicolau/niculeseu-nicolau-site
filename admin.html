@@ -633,10 +633,19 @@ async function loadMediaAssets(){
  const rows=$("mediaAssetRows");rows.innerHTML='<div class="empty">A carregar...</div>';
  try{
   const d=await req("/api/admin/media-assets"),assets=d.assets||[];
-  rows.innerHTML=assets.map(x=>'<div class="list-row"><div><strong>'+esc(x.kind==="image"?"Imagem":"Áudio")+' · '+esc(x.content_type)+'</strong><div class="muted">'+esc(x.size_bytes)+' bytes · '+esc(x.status)+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:10px;border-radius:8px">':'<audio controls preload="none" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:100%;margin-top:10px">O navegador não suporta a reprodução deste áudio.</audio>')+'</div><a class="btn ghost" href="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" download>Transferir</a></div>').join("")||'<div class="empty">Ainda não existem ficheiros multimédia.</div>';
+  rows.innerHTML=assets.map(x=>'<div class="list-row"><div><strong>'+esc(x.kind==="image"?"Imagem":"Áudio")+' · '+esc(x.content_type)+'</strong><div class="muted">'+esc(x.size_bytes)+' bytes · '+esc(x.status==="stored"?"Disponível":x.status==="quarantined"?"A remover":"Removido")+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+(x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:10px;border-radius:8px">':'<audio controls preload="none" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:100%;margin-top:10px">O navegador não suporta a reprodução deste áudio.</audio>'):'')+'</div>'+(x.status==="stored"||x.status==="quarantined"?'<div><a class="btn ghost" href="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" download>Transferir</a> <button class="btn danger" type="button" data-media-delete="'+esc(x.id)+'">'+(x.status==="quarantined"?"Repetir remoção":"Remover")+'</button></div>':'<span class="muted">Sem ficheiro activo</span>')+'</div>').join("")||'<div class="empty">Ainda não existem ficheiros multimédia.</div>';
  }catch(e){rows.innerHTML='<div class="error">'+esc(e.message)+'<br><small>Verifique se a migração 0025 foi aplicada e se o armazenamento R2 está configurado. Não tente contornar os bloqueios.</small></div>'}
 }
 $("refreshMediaAssets").addEventListener("click",loadMediaAssets);
+$("mediaAssetRows").addEventListener("click",async e=>{
+ const button=e.target.closest("[data-media-delete]");if(!button)return;
+ const id=button.dataset.mediaDelete;
+ if(!confirm("Remover este ficheiro privado? Esta acção não pode ser desfeita."))return;
+ button.disabled=true;
+ try{await req("/api/admin/media-assets/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Request-Id":crypto.randomUUID()}});$("mediaUploadNotice").textContent="Ficheiro removido e operação registada.";await loadMediaAssets()}
+ catch(error){$("mediaUploadNotice").textContent=error.message+" · Se a remoção ficou em recuperação, use Repetir remoção."}
+ finally{button.disabled=false}
+});
 $("mediaKind").addEventListener("change",()=>{$("mediaFile").value="";mediaUploadRequestId="";$("mediaFile").accept=$("mediaKind").value==="image"?"image/png,image/jpeg,image/webp":"audio/wav,audio/mpeg,audio/mp4,audio/ogg,audio/webm"});
 $("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=$("mediaFile").files?.[0]?crypto.randomUUID():""});
 $("mediaUploadForm").addEventListener("submit",async e=>{
