@@ -13,14 +13,16 @@ class Phase13EditorialWorkflowTests(unittest.TestCase):
     def test_editorial_schema_requires_complete_production_fields(self):
         self.assertEqual(
             SCHEMA["required"],
-            ["hook", "script", "seo_caption", "image_prompt", "video_prompt"],
+            ["hook", "script", "seo_caption", "image_prompt", "video_prompt", "visual_search_keywords"],
         )
         self.assertFalse(SCHEMA["additionalProperties"])
         self.assertIn("ab_variants", SCHEMA["properties"])
         self.assertIn("hashtags", SCHEMA["properties"])
+        self.assertEqual(SCHEMA["properties"]["visual_search_keywords"]["minItems"], 3)
+        self.assertEqual(SCHEMA["properties"]["visual_search_keywords"]["maxItems"], 3)
 
     def test_worker_validates_channel_and_paid_traffic_variants(self):
-        self.assertIn('new Set(["youtube","instagram","tiktok","facebook","paid_traffic"])', WORKER)
+        self.assertIn('new Set(["youtube","instagram","tiktok","facebook","pinterest","paid_traffic"])', WORKER)
         self.assertIn('channel==="paid_traffic"&&(!content.ad_copy||!content.ad_angle||!content.audience||content.ab_variants.length<2)', WORKER)
         self.assertIn("sourceReferences=sourceInput.map", WORKER)
         self.assertIn("expected_updated_at", WORKER)
