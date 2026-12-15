@@ -83,10 +83,14 @@ class Phase6Validation(unittest.TestCase):
         self.assertNotIn("4.º cérebro", admin)
 
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("Applied and verified in production on 13 Dec 2026", readme)
-        self.assertIn("Migrations `0004`–`0016` are applied in production.", readme)
-        self.assertIn("Migration `0013` adds one company-profile record as `draft`", readme)
-        self.assertIn("Autonomous scheduling", readme)
+        self.assertIn("`0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified", readme)
+        self.assertIn("`0017_mothership_dual_channels.sql`", readme)
+        self.assertIn("`0018_document_artifact_store.sql`", readme)
+        self.assertIn("`0019_operational_archive_editorial_and_retry_recovery.sql`", readme)
+        self.assertIn("`0020_social_hub_dispatch.sql`", readme)
+        self.assertIn("Pechoty company profile seeded as a draft for Founder review", readme)
+        self.assertIn("company profile seeded as a draft", readme)
+        self.assertIn("five-minute Cron Trigger", readme)
 
     def test_training_assessment_json_parser_and_schema(self) -> None:
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")

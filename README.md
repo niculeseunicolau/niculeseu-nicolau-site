@@ -25,30 +25,27 @@ The founder retains approval authority for public publishing, payments, contract
 
 ## Database migrations
 
-The production D1 database contains a legacy history with two different files prefixed `0003`. Their historical execution order is not inferred. **Never re-run either legacy 0003 file.**
+The production D1 database contains two distinct migration histories with different files prefixed `0017`. The restore-test database and production database are not interchangeable. Never infer migration order from filenames alone and never re-run an applied migration.
 
 | Migration | Purpose | Production state |
 |---|---|---|
-| `0001_initial.sql` | Original leads table | Existing baseline |
-| `0002_ai_office.sql` | Agents, tasks, conversations and messages | Existing baseline |
-| `0003_admin_sessions.sql` | Founder sessions | Existing baseline |
-| `0003_operational_intelligence.sql` | Task runs, events, department messages, knowledge and approvals | Existing baseline |
+| `0001_initial.sql`–`0003_*.sql` | Legacy baseline | Existing baseline; do not re-run |
 | `0004_safe_baseline_agent_reconciliation.sql` | Verified baseline ledger and mapping of the 12 legacy agents | Applied and verified |
-| `0005_security_access_control.sql` | Role permissions, revocable sessions, login/contact throttling, approval integrity and security audit | Applied and verified in production on 12 Dec 2026 |
-| `0006_identity_training_customer_operations.sql` | Individual identity/MFA schema, training, tool catalogue and customer operations | Applied in production on 12 Dec 2026 |
-| `0007_agent_curricula_and_tool_catalog.sql` | Curricula for the 12 existing agents and disabled tool catalogue | Applied in production on 12 Dec 2026 |
-| `0008_sales_complete_playbook.sql` | SALES operating playbook | Applied in production on 12 Dec 2026 |
-| `0009_webchat_runtime_guardrails.sql` | Webchat traffic guardrails | Applied in production on 12 Dec 2026 |
-| `0010_customer_operations_permission.sql` | Founder-only customer operations permission | Applied in production on 12 Dec 2026 |
-| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified in production on 13 Dec 2026 |
-| `0012_agent_execution_tools.sql` | Auditable, idempotent execution records and permission-gated knowledge, web-search and CRM tools | Applied and verified in production on 13 Dec 2026 |
-| `0013_founder_reviewable_company_knowledge.sql` | Source-backed Pechoty company profile seeded as a draft for Founder review | Applied and verified in production on 13 Dec 2026 |
-| `0014_durable_task_dispatch.sql` | Task dependencies, acceptance criteria, retries, leases, correlation IDs and scheduled dispatch | Applied and verified in production on 13 Dec 2026 |
-| `0015_independent_task_verification.sql` | Explicit verification state and task verification evidence history | Applied and verified in production on 14 Dec 2026 |
-| `0016_human_verification_idempotency.sql` | Prevents duplicate founder certification for the same task execution | Applied and verified in production on 14 Dec 2026 |
-| `0017_operational_archive_and_editorial_packages.sql` | Auditable task archival and Founder-governed editorial package storage | Applied and tested in isolated preview D1 only; not applied to production |
+| `0005_security_access_control.sql`–`0010_customer_operations_permission.sql` | Security, roles, training, customer operations and webchat guardrails | Applied and verified |
+| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified |
+| `0012_agent_execution_tools.sql` | Auditable execution records and permission-gated tools | Applied and verified |
+| `0013_founder_reviewable_company_knowledge.sql` | Pechoty company profile seeded as a draft for Founder review, later approved | Applied and verified |
+| `0014_durable_task_dispatch.sql` | Dependencies, acceptance criteria, retries, leases and scheduled dispatch | Applied and verified |
+| `0015_independent_task_verification.sql`–`0016_human_verification_idempotency.sql` | Independent verification evidence and founder-only certification | Applied and verified |
+| `0017_mothership_dual_channels.sql` | Shared STANDARD/ADVANCED execution-channel policy | Applied in production |
+| `0018_document_artifact_store.sql` | Document artifact storage | Applied in production |
+| `0017_operational_archive_and_editorial_packages.sql` | Task archive and editorial package schema | Applied only in the restore-test D1; not production |
+| `0019_operational_archive_editorial_and_retry_recovery.sql` | Production catch-up for archive/editorial schema, dependency-only attempt repair and permanent-error quarantine | Feature branch only; not production |
+| `0020_social_hub_dispatch.sql` | Idempotent Social Hub outbox and per-channel delivery ledger | Feature branch only; not production |
 
-Migrations `0004`–`0016` are applied in production. Migration `0017` is a new additive migration on the feature branch and has been applied only to the isolated preview D1; it has not been applied to production. Do not deploy the new Worker code to production until `0017` is separately approved and applied after the preview validation. Migrations `0015`–`0016` were applied on 14 Dec 2026 after a complete SQL export of production D1; the export completed and recovery bookmark `0000005e-00000000-00005140-6ec75694844ebff088e102d05334efe5` was recorded. The migration ledger, `tasks.verification_status`, `task_verifications`, all three verification indexes and founder permission `tasks.verify` were verified in production. Existing 15 tasks remain `needs_human_review`; none were automatically certified. Phase 8 implementation closed on 14 Dec 2026: deterministic verification, founder-only review, evidence history, dependency gates and the independent semantic verifier are deployed. GitHub Actions passed all 20 automated tests (including 8 Phase 8 tests). Production Worker deployment `003d1b5b-c34d-4403-8078-6297c5126b82` serves 100% of traffic; its current bundle contains strict criteria coverage, score validation and daily quota reservation. Existing bindings and secrets were preserved. Semantic AI verification remains disabled by default until free quota is confirmed and explicitly approved; no AI credits were consumed. Public HTTP end-to-end smoke testing was not completed and is not claimed. Migration `0013` adds one company-profile record as `draft`; it does not auto-approve knowledge. A read-only production check on 14 Dec 2026 confirmed that the Pechoty company profile was later approved and is now `approved`; approved company knowledge is available through the permission-gated `knowledge.search` tool. Before applying `0014`, a complete production D1 SQL export was generated and its recovery bookmark recorded. The migration was first validated against the isolated preview D1, then applied to production and verified through the migration ledger and schema.
+A read-only production inspection confirmed that the ledger contains `0017_mothership_dual_channels` and `0018_document_artifact_store`, but not `0019` or `0020`; the production table inventory also does not contain `editorial_packages` or the three task archive columns. The current task/editorial API paths that query those missing fields can therefore return migration/schema errors until the catch-up is applied. The feature branch adds migration `0019` as a forward-only catch-up instead of re-running either historical `0017`. Migration `0020` depends on `0019`.
+
+Before production rollout, create and verify a fresh D1 export/recovery point, apply `0019` then `0020`, deploy the matching Worker, and run health and controlled smoke tests. None of these production actions has been performed by this feature branch. Do not deploy the new Worker before its required migrations are applied.
 
 ## Worker secrets and variables
 
@@ -71,38 +68,43 @@ WhatsApp Cloud API is not active until these are configured and end-to-end tests
 
 ## Admin workspace
 
-Open `/admin.html` and authenticate with `ADMIN_TOKEN`.
+Open `/admin.html` and authenticate with the founder session.
 
 Modules:
 - Overview and CRM pipeline
 - Gemini conversation with the IA Mãe
-- Agent directory
-- Task registration, assigned-agent execution, dependency states, human review queue and auditable archival
-- Editorial packages by channel/date with Founder approval
-- Real operational event feed
-- Shared knowledge storage with department access
-- Leads CRM
-- Integration readiness
-- Security and permissions: role matrix, session controls, agent tool grants (deny by default) and security audit
+- Mothership: shared STANDARD and ADVANCED execution channels
+- Agent directory, departments and approved knowledge
+- Task queue, dependency state, human review, archival and audited recovery of permanent blocks
+- Editorial packages and Social Hub
+- Per-network manual handoff status, publication evidence and metrics ledger
+- Integration readiness, training, customer operations, security and permissions
 
-Tasks are recorded in D1. Autonomous scheduling uses a five-minute Cron Trigger restricted to 07:00–23:00 `Africa/Luanda`; the Worker checks the same local operating window and each agent’s configured work window. There is no global midday blackout; per-agent windows still govern eligibility. The dispatcher claims at most one eligible task per cycle, respects dependency order, passes completed predecessor deliverables into downstream agent context, records acceptance criteria and correlation IDs, and applies bounded retries and lease recovery. Migration `0014`, Worker code and the Cron Trigger are deployed. The first successful scheduled end-to-end task run, Tavily search and recovery-path tests are still pending; `task_tool_executions` remains at zero at the last verification. Tool calls are recorded with idempotency keys. The implemented tools are `knowledge.search`, Tavily-backed `web.search`, and `crm.lead.create`; CRM creation requires exact lead data in the task. Phase 8 implementation was closed on 14 Dec 2026. GitHub Actions passed 20 automated tests (8 specific to Phase 8); production D1 migrations `0015`–`0016` were applied and verified after a complete SQL export. The 15 legacy tasks remain in `needs_human_review`, not auto-certified. The independent second-agent verifier is deployed behind `INDEPENDENT_VERIFIER_ENABLED` and `INDEPENDENT_VERIFIER_DAILY_LIMIT`, disabled by default until free quota and explicit approval; no model credits were consumed. Worker deployment `003d1b5b-c34d-4403-8078-6297c5126b82` serves 100% of traffic and preserves the production bindings and secrets. Public HTTP end-to-end smoke tests were not completed and are not claimed. Phase 8 implementation is closed; semantic AI activation and external runtime smoke tests remain subsequent controlled operations. This is not yet a certified independent-verification engine or full multi-agent autonomous workflow. WhatsApp and Notion remain pending integrations until their complete flows are implemented and tested. Payments, outbound messaging, booking confirmation and other sensitive external actions remain disabled; approval alone does not execute an external action.
+The five-minute Cron Trigger is configured for 07:00–23:00 `Africa/Luanda`; the Worker also checks each agent's work window. The dispatcher is bounded to one eligible task per cycle and respects dependencies, leases and retry limits. The first successful scheduled end-to-end production run, a successful Tavily search and actual agent `knowledge.search` tool execution have not yet been demonstrated. At the last production evidence check, `task_tool_executions` contained no `knowledge.search` records. A configured secret or enabled permission is not proof of successful execution.
 
-## Editorial packages and Antigravity agents
+Phase 2 reliability changes in the feature branch preserve real `task_runs`, stop retrying permanent provider/configuration failures automatically, and avoid consuming attempts for dependency-only blocks. Founder-only recovery resets the retry counter only after an explicit reason; execution history remains intact. These changes require migration `0019` and a Worker deployment before production use.
 
-The private office includes a governed editorial workspace. Each package is scoped to one channel (YouTube, Instagram, TikTok, Facebook or paid-traffic creative), planned date/time in Africa/Luanda, campaign, audience, three-second hook, script, SEO caption, hashtags, image/video prompts, CTA, A/B variants and source references. Editing uses an optimistic timestamp check; only the Founder can approve or reject packages awaiting review. Internal approval does not publish, schedule externally, launch ads, set budgets or enable billing.
+The Mothership keeps one Worker, one D1 database and one IA Mãe. STANDARD/ADVANCED are logical execution channels, not separate offices or databases. Gemini, Groq and Workers AI remain ineligible for autonomous model execution until their free quota is confirmed for the actual account and configuration. No paid fallback is enabled.
 
-The official handoff remains manual through [Meta Business Suite](https://business.facebook.com/) and [TikTok Studio](https://www.tiktok.com/tiktokstudio). No automatic social publishing or ad-spend integration is enabled.
+## Editorial packages and Social Hub
+
+Editorial packages support YouTube, Instagram, TikTok, Facebook and Pinterest in one package, with a separate paid-traffic creative type. Each package includes the hook, script, SEO caption, hashtags, image/video prompts, CTA, A/B variants and exactly three visual-search keywords. Source references retain URL, publisher, observation date, rights status, licence and attribution. Unknown or incomplete rights block external dispatch.
+
+Internal editorial approval and external execution authorization are separate Founder decisions. The Social Hub creates an idempotent dispatch and a per-network status/evidence ledger. Authorizing a job only releases it for manual handoff; it does not publish, schedule, launch ads or spend money. A published result requires a per-channel external post reference and public URL.
+
+Metricool is available through the ChatGPT connector, but the Pechoty Worker has no direct Metricool API connection. Metricool's own API requires Advanced or Custom; MCP access is available on Free. The ChatGPT connector is not callable directly from the Pechoty Worker. Buffer Free is limited to three connected channels, so it does not cover all five target networks alone. No paid aggregator has been selected. The current Social Hub is therefore manual handoff only; no automatic social publication or ad-spend integration is enabled.
 
 Antigravity workspace profiles live in `.agents/agents/`:
 - `pechoty-marketing` maps to the existing `MARKETING` role.
 - `pechoty-producer` maps to the existing `PRODUCER` role for roteiro/redacção.
 - `pechoty-creator` maps to the existing `CREATOR` role for design/direcção visual.
-- Founder-supplied company truth is maintained in `.agents/knowledge/pechoty-operational-truth.md`; shared constraints are in `.agents/AGENTS.md`; viral content workflow is in `.agents/skills/viral-content-production/`.
-These are workspace profiles, not additional Pechoty OS agents. The company-truth file is a repository reference awaiting registration and Founder approval in Central Knowledge Base; it is not yet asserted as approved production knowledge. They do not receive Worker secrets. Tavily and Pinterest are used only when a real authorized connection is available; otherwise the agents use structured public research and report the limitation.
+- Founder-supplied company truth is maintained in `.agents/knowledge/pechoty-operational-truth.md`; shared constraints are in `.agents/AGENTS.md`; the content workflow is in `.agents/skills/viral-content-production/`.
+These are workspace profiles, not additional Pechoty OS agents. They do not receive Worker secrets. Tavily and other research providers are used only after a real authorized integration test; otherwise the agents use structured public research and report the limitation.
 
-The task review queue exposes all unarchived tasks in `needs_human_review`. Founder-only archival preserves the original task and verification status, stores a reason and audit event, and does not certify the task. Archived pending tasks are excluded from manual execution and Cron dispatch. Dependency failures are shown as blocked without consuming retry attempts; permanent provider-configuration errors fail fast. The independent verifier's daily quota uses the Africa/Luanda calendar day.
+## Feature-branch verification
 
-GitHub Actions passed 56 automated tests on commit 09c48c0148589c8c96cb5ad12ba16670d46f31f4 (run 49416536343). Later commits only updated documentation of the production knowledge draft; no application code or test logic changed after that passing run. The feature branch has not been merged or deployed to production. Public HTTP end-to-end smoke testing and a successful scheduled agent execution remain unverified.
+The combined feature branch is tracked in [PR #40](https://github.com/niculeseunicolau/niculeseu-nicolau-site/pull/40). GitHub Actions passed 71 automated tests on commit `d102bc544c44675ffd6a76bf49ab2257476c262b` (run `49470142404`). The PR remains a draft and has not been merged or deployed. No production D1 migration, Worker deployment, external provider call, social publication or paid campaign was performed. Public HTTP end-to-end smoke testing and a successful scheduled production agent execution remain unverified.
+
 ## Security principles
 
 - `ADMIN_TOKEN` is held only as a Cloudflare Worker Secret and is exchanged for a server-side session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).

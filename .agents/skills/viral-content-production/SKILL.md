@@ -1,7 +1,7 @@
 # Viral content and performance workflow — Pechoty
 
 ## Objective
-Produce useful, original, source-backed content and campaign concepts for YouTube, Instagram, TikTok, Facebook and paid traffic. Optimise for clarity, retention and testability; never promise virality or guaranteed results.
+Produce useful, original, source-backed content and campaign concepts for YouTube, Instagram, TikTok, Facebook, Pinterest and paid traffic. Optimise for clarity, retention and testability; never promise virality or guaranteed results.
 
 ## Required operating sequence
 1. Read .agents/knowledge/pechoty-operational-truth.md for company identity, approved service catalogue and commercial limits.
@@ -30,3 +30,9 @@ Produce useful, original, source-backed content and campaign concepts for YouTub
 - If a company fact is absent from the official knowledge source and not confirmed by an authorized tool, reply: “Informação não confirmada na base oficial; encaminhando para validação.”
 - Never claim Tavily, Pinterest, Meta or TikTok integration is active without a successful integration test.
 - Public reference assets are not automatically reusable. Record rights/licence status; mark unknown rights as unverified.
+
+
+## Social distribution safety
+- Support YouTube, Instagram, TikTok, Facebook and Pinterest in the same editorial package when the content fits each platform.
+- Record rights metadata for all source references. Unknown rights block dispatch.
+- Separate internal approval from explicit Founder authorization of channels and schedule. The current Metricool handoff is manual; do not claim automatic publication.
