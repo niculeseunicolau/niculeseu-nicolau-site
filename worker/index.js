@@ -608,6 +608,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    if(!/^[0-9a-f-]{36}$/i.test(conversationId))throw new Error("CUSTOMER_CONVERSATION_ID_INVALID");
    const conversation=await env.DB.prepare("SELECT c.id,c.workspace_id,c.channel,c.status,c.consent_status,c.last_message_at,c.created_at,w.name AS business_name,w.business_type FROM customer_conversations c JOIN client_workspaces w ON w.id=c.workspace_id WHERE c.id=?").bind(conversationId).first();
    if(!conversation)throw new Error("CUSTOMER_CONVERSATION_NOT_FOUND");
+   if(conversation.consent_status!=="granted")throw new Error("CUSTOMER_CONVERSATION_CONSENT_NOT_GRANTED");
    const messages=await env.DB.prepare("SELECT direction,content,sender_type,created_at FROM customer_messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 40").bind(conversationId).all();
    result={conversation,messages:messages.results||[],read_only:true};
    return await finish(result);
