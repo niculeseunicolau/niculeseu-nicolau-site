@@ -109,6 +109,7 @@ td,th{padding:13px 11px}
 <button type="button" data-page="knowledge"><span class="ico">▧</span> Memória empresarial</button>
 <button type="button" data-page="tasks"><span class="ico">☷</span> Tarefas e execução</button>
 <button type="button" data-page="documents"><span class="ico">▤</span> Documentos gerados</button>
+<button type="button" data-page="media" data-founder-only><span class="ico">▧</span> Biblioteca multimédia</button>
 </nav></div><div><div class="nav-label">Operação comercial</div><nav class="nav" aria-label="Operações e gestão">
 <button type="button" data-page="leads"><span class="ico">♧</span> CRM e leads</button>
 <button type="button" data-page="editorial"><span class="ico">✦</span> Conteúdo e campanhas</button>
@@ -238,6 +239,9 @@ td,th{padding:13px 11px}
 <div class="card" style="margin-bottom:16px"><h2 class="section-title">Currículos profissionais</h2><div class="table-wrap"><table><thead><tr><th>Agente</th><th>Área</th><th>Estado do currículo</th><th>Nota mínima</th><th>Última avaliação</th><th>Acção</th></tr></thead><tbody id="trainingRows"><tr><td colspan="6">A carregar...</td></tr></tbody></table></div></div>
 <div class="card"><h2 class="section-title">Resultado do treino</h2><div id="trainingResult" class="muted" style="font-size:13px;line-height:1.7">Seleccione um agente e inicie uma simulação.</div></div></section>
 <section id="page-documents" class="page hidden"><div class="page-head"><div><h1>Documentos gerados</h1><p>Entregáveis Markdown guardados na base D1 pelos agentes.</p></div><button class="btn secondary" id="refreshDocuments">Actualizar</button></div><div class="card"><div id="documentRows" class="list"><div class="empty">A carregar documentos...</div></div></div><div id="documentPreview" class="card hidden" style="margin-top:16px"><div class="page-head"><h2 id="documentPreviewTitle">Documento</h2><button class="btn ghost" id="closeDocumentPreview">Fechar</button></div><pre id="documentPreviewContent" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto"></pre></div></section>
+<section id="page-media" class="page hidden"><div class="page-head"><div><h1>Biblioteca multimédia</h1><p>Ficheiros privados da Pechoty, com acesso autenticado e propriedade do fundador.</p></div><button class="btn secondary" id="refreshMediaAssets">Actualizar</button></div>
+<div class="card" style="margin-bottom:16px"><h2 class="section-title">Adicionar ficheiro</h2><p class="muted">Imagens PNG, JPEG ou WebP até 10 MB; áudio WAV, MP3, MP4, OGG ou WebM até 25 MB. Os ficheiros não são publicados nem partilhados publicamente.</p><form id="mediaUploadForm" class="form-grid"><div><label class="muted" for="mediaKind">Tipo de ficheiro</label><select id="mediaKind" class="field"><option value="image">Imagem</option><option value="audio">Áudio</option></select></div><div><label class="muted" for="mediaFile">Ficheiro</label><input id="mediaFile" class="field" type="file" required accept="image/png,image/jpeg,image/webp,audio/wav,audio/mpeg,audio/mp4,audio/ogg,audio/webm"></div><div><button id="mediaUploadButton" class="btn" type="submit">Enviar ficheiro</button></div></form><div id="mediaUploadNotice" class="muted" role="status" aria-live="polite" style="font-size:12px;margin-top:10px">O envio depende da migração 0025 e da configuração do armazenamento privado R2.</div></div>
+<div class="card"><h2 class="section-title">Ficheiros guardados</h2><div id="mediaAssetRows" class="list"><div class="empty">A carregar biblioteca...</div></div></div></section>
 <section id="page-customers" class="page hidden"><div class="page-head"><div><h1>Atendimento e marcações</h1><p>Configuração de negócios, serviços e pedidos de marcação. As marcações são criadas como pedidos, não como confirmações automáticas.</p></div><button id="refreshCustomers" class="btn secondary">Actualizar</button></div>
 <div class="grid two" style="margin-bottom:16px"><div class="card"><h2 class="section-title">Registar negócio cliente</h2><form id="workspaceForm"><label class="muted">Nome do negócio</label><input id="workspaceName" class="field" required maxlength="120"><label class="muted">Identificador (slug)</label><input id="workspaceSlug" class="field" required maxlength="80" placeholder="clinica-exemplo"><label class="muted">Tipo de negócio</label><input id="workspaceType" class="field" required maxlength="80" placeholder="Clínica, loja, salão..."><button class="btn">Criar espaço do cliente</button></form><div id="workspaceNotice" class="muted" style="font-size:12px;margin-top:10px"></div></div>
 <div class="card"><h2 class="section-title">Negócios configurados</h2><div id="workspaceRows" class="list"><div class="empty">A carregar...</div></div></div></div>
@@ -272,7 +276,7 @@ function applySessionRole(role){
  if($("sessionRoleDescription"))$("sessionRoleDescription").textContent=item[1];
  document.querySelectorAll("[data-founder-only]").forEach(el=>el.classList.toggle("hidden",currentSessionRole!=="founder"));
 }
-function showPage(page){document.querySelectorAll(".page").forEach(x=>x.classList.add("hidden"));$("page-"+page).classList.remove("hidden");document.querySelectorAll("[data-page]").forEach(x=>{const active=x.dataset.page===page;x.classList.toggle("active",active);if(active)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});$("topTitle").textContent=({overview:"Visão geral",chat:"Conversa com IA Mãe",mothership:"Nave-mãe Pechoty",agents:"Equipa de agentes",tasks:"Tarefas e execução",documents:"Documentos gerados",leads:"CRM e leads",integrations:"Integrações",departments:"Salas virtuais",knowledge:"Memória empresarial",security:"Segurança e permissões",training:"Formação dos agentes",customers:"Atendimento e marcações",editorial:"Conteúdo e campanhas",socialhub:"Hub Social"})[page];setSidebarOpen(false);if(page==="overview")loadOverview();if(page==="mothership")loadMothership();if(page==="agents")loadAgents();if(page==="departments")loadVirtualWorkroom();if(page==="knowledge")loadKnowledge();if(page==="tasks"){loadAgents();loadTasks();loadPipelines()}if(page==="documents")loadDocuments();if(page==="leads")loadLeads();if(page==="editorial")loadEditorialPackages();if(page==="socialhub")loadSocialHub();if(page==="integrations")loadIntegrations();if(page==="security")loadSecurity();if(page==="training")loadTraining();if(page==="customers")loadCustomerOps();if(page==="chat")loadIntegrations()}
+function showPage(page){document.querySelectorAll(".page").forEach(x=>x.classList.add("hidden"));$("page-"+page).classList.remove("hidden");document.querySelectorAll("[data-page]").forEach(x=>{const active=x.dataset.page===page;x.classList.toggle("active",active);if(active)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});$("topTitle").textContent=({overview:"Visão geral",chat:"Conversa com IA Mãe",mothership:"Nave-mãe Pechoty",agents:"Equipa de agentes",tasks:"Tarefas e execução",documents:"Documentos gerados",media:"Biblioteca multimédia",leads:"CRM e leads",integrations:"Integrações",departments:"Salas virtuais",knowledge:"Memória empresarial",security:"Segurança e permissões",training:"Formação dos agentes",customers:"Atendimento e marcações",editorial:"Conteúdo e campanhas",socialhub:"Hub Social"})[page];setSidebarOpen(false);if(page==="overview")loadOverview();if(page==="mothership")loadMothership();if(page==="agents")loadAgents();if(page==="departments")loadVirtualWorkroom();if(page==="knowledge")loadKnowledge();if(page==="tasks"){loadAgents();loadTasks();loadPipelines()}if(page==="documents")loadDocuments();if(page==="media")loadMediaAssets();if(page==="leads")loadLeads();if(page==="editorial")loadEditorialPackages();if(page==="socialhub")loadSocialHub();if(page==="integrations")loadIntegrations();if(page==="security")loadSecurity();if(page==="training")loadTraining();if(page==="customers")loadCustomerOps();if(page==="chat")loadIntegrations()}
 async function login(){const password=$("password").value,email=$("loginEmail").value.trim(),code=$("loginCode").value.trim();try{await req("/api/auth/login",{method:"POST",body:JSON.stringify({password,...(email?{email,code}:{})})});const session=await req("/api/auth/session");applySessionRole(session.role);$("password").value="";$("loginError").textContent="";$("loginView").classList.add("hidden");$("appView").classList.remove("hidden");showPage("overview")}catch(e){$("loginError").textContent=e.message}}
 async function logout(){try{await req("/api/auth/logout",{method:"POST",body:"{}"})}catch{}applySessionRole("auditor");$("appView").classList.add("hidden");$("loginView").classList.remove("hidden");conversationId="";$("password").value="";$("loginError").textContent=""}
 
@@ -623,6 +627,33 @@ $("documentRows").addEventListener("click",async e=>{
  const b=e.target.closest("[data-document-open]");if(!b)return;b.disabled=true;
  try{const d=await req("/api/admin/documents/"+b.dataset.documentOpen);$("documentPreviewTitle").textContent=d.document.title;$("documentPreviewContent").textContent=d.document.content;$("documentPreview").classList.remove("hidden")}
  catch(err){alert(err.message)}finally{b.disabled=false}
+});
+
+async function loadMediaAssets(){
+ const rows=$("mediaAssetRows");rows.innerHTML='<div class="empty">A carregar...</div>';
+ try{
+  const d=await req("/api/admin/media-assets"),assets=d.assets||[];
+  rows.innerHTML=assets.map(x=>'<div class="list-row"><div><strong>'+esc(x.kind==="image"?"Imagem":"Áudio")+' · '+esc(x.content_type)+'</strong><div class="muted">'+esc(x.size_bytes)+' bytes · '+esc(x.status)+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:10px;border-radius:8px">':'')+'</div><a class="btn ghost" href="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" download>Transferir</a></div>').join("")||'<div class="empty">Ainda não existem ficheiros multimédia.</div>';
+ }catch(e){rows.innerHTML='<div class="error">'+esc(e.message)+'<br><small>Verifique se a migração 0025 foi aplicada e se o armazenamento R2 está configurado. Não tente contornar os bloqueios.</small></div>'}
+}
+$("refreshMediaAssets").addEventListener("click",loadMediaAssets);
+$("mediaKind").addEventListener("change",()=>{$("mediaFile").value="";$("mediaFile").accept=$("mediaKind").value==="image"?"image/png,image/jpeg,image/webp":"audio/wav,audio/mpeg,audio/mp4,audio/ogg,audio/webm"});
+$("mediaUploadForm").addEventListener("submit",async e=>{
+ e.preventDefault();
+ const file=$("mediaFile").files?.[0],kind=$("mediaKind").value,button=$("mediaUploadButton"),notice=$("mediaUploadNotice");
+ if(!file){notice.textContent="Seleccione um ficheiro.";return}
+ const allowed=kind==="image"?["image/png","image/jpeg","image/webp"]:["audio/wav","audio/mpeg","audio/mp4","audio/ogg","audio/webm"];
+ const max=kind==="image"?10*1024*1024:25*1024*1024;
+ if(!allowed.includes(file.type)||file.size<1||file.size>max){notice.textContent="Formato ou tamanho não permitido.";return}
+ button.disabled=true;notice.textContent="A validar e enviar ficheiro...";
+ try{
+  const response=await fetch(API+"/api/admin/media-assets",{method:"POST",credentials:"same-origin",headers:{"X-Media-Kind":kind,"X-Request-Id":crypto.randomUUID()},body:file});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error([data.error||"Falha no envio","HTTP "+response.status].join(" — "));
+  notice.textContent=data.reused?"Ficheiro já existente; registo reutilizado.":"Ficheiro guardado com sucesso.";
+  $("mediaFile").value="";await loadMediaAssets();
+ }catch(error){notice.textContent=error.message+" · A configuração de produção pode ainda estar bloqueada."}
+ finally{button.disabled=false}
 });
 async function loadTraining(){
  try{
