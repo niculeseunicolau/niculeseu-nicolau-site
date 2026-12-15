@@ -575,7 +575,8 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
   if(toolKey==="web.search"){
    const query=String(args.query||"").trim().slice(0,400);
    if(query.length<4)throw new Error("WEB_SEARCH_QUERY_REQUIRED");
-   if(!tavilyFreeOnlyAllowed(env))throw new Error("TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED");\n   if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
+   if(!tavilyFreeOnlyAllowed(env))throw new Error("TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED");
+   if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
    const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})});
    const data=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error("TAVILY_HTTP_"+response.status+": "+String(data.detail||data.message||"search request failed").slice(0,220));
