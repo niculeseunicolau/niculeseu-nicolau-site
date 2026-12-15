@@ -218,9 +218,11 @@ The founder-only `media.manage` routes provide:
 - A página Biblioteca multimédia está integrada no painel administrativo e é visível apenas para a sessão Founder.
 - A interface chama os endpoints autenticados de listagem e upload; imagens são pré-visualizadas pelo endpoint privado de conteúdo e os ficheiros podem ser transferidos.
 - A interface não cria URLs públicas e não publica nem envia ficheiros para serviços externos.
-- CI do repositório e builds de preview do Worker/Pages passaram no commit de PR #56.
-- O merge e o preview não aplicaram a migration 0025 nem criaram/configuraram um bucket R2.
-- A migration 0025 e o binding MEDIA_BUCKET continuam dependências de produção não verificadas. O módulo não está certificado para uploads reais em produção.
+- A UI inclui reprodução de áudio e mantém a mesma chave de idempotência quando o utilizador repete o envio do mesmo ficheiro após uma falha; a chave muda quando o ficheiro/tipo muda ou quando o envio é concluído.
+- PR #57 acrescentou identidade explícita do proprietário, idempotência estável em retries e reprodução de áudio; CI e Worker preview passaram.
+- O commit de integração `d0e6c460fcb238f14c210075e65ebf8e9c84a12f` foi publicado em Cloudflare Pages produção com estado success. O Worker teve build de preview, não deploy de produção.
+- Consulta read-only à D1 de produção confirmou que a tabela `media_assets` não existe e a migration 0025 não está registada. A API Cloudflare devolveu 403 ao listar buckets R2 e informou que R2 precisa de ser activado no Dashboard. Não existe binding MEDIA_BUCKET configurado/verificado. O módulo não está certificado para uploads reais em produção.
+- R2 tem franquia gratuita de armazenamento/operações, mas cobra o uso acima dos limites. A documentação de limites de despesa lista Workers e Durable Objects, não R2; por isso, a regra 0 USD impede activar o produto sem controlo de custo suficiente e aprovação do Fundador.
 - A biblioteca armazena ficheiros existentes; não gera imagens, não transcreve áudio e não substitui os adaptadores de media ainda não implementados.
 - A validação com utilizadores reais ainda não está documentada. Não declarar o módulo pronto para clientes antes de concluir testes de interface, upload/recuperação em ambiente controlado, isolamento de proprietário, recuperação de falhas e validação de utilizadores.
 
