@@ -134,6 +134,7 @@ td,th{padding:13px 11px}
 <div id="mothershipChannels" class="channel-grid"><div class="card empty">A consultar a política de canais...</div></div>
 <div class="card" style="margin-top:16px"><h2 class="section-title">Matriz de canais por agente</h2><p class="muted" style="font-size:11px">Permissões declaradas pela política central; não representam prova de execução.</p><div id="mothershipAgentMatrix" class="list"><div class="empty">A carregar matriz...</div></div></div>
 <div class="card" style="margin-top:16px"><h2 class="section-title">Matriz de ferramentas por agente</h2><p class="muted" style="font-size:11px">Elegibilidade declarada pela política central. Não representa concessão D1, fornecedor ligado ou execução bem-sucedida.</p><div id="mothershipToolMatrix" class="list"><div class="empty">A carregar matriz de ferramentas...</div></div></div>
+<div class="card" style="margin-top:16px"><h2 class="section-title">Utilização observada dos modelos · 30 dias</h2><p class="muted" style="font-size:11px">Contagem local de pedidos e tokens reportados pelos fornecedores. Não representa saldo de quota nem custo estimado. Datas em UTC.</p><div id="mothershipUsageSummary" class="list"><div class="empty">A carregar telemetria...</div></div></div>
 <div class="card" style="margin-top:16px"><h2 class="section-title">Regras de encaminhamento</h2><div class="list">
 <div class="list-row"><span>STANDARD</span><span>Pesquisa, texto, síntese, classificação, CRM e tarefas correntes.</span></div>
 <div class="list-row"><span>ADVANCED</span><span>Planeamento complexo, código, análise avançada e preparação multimédia.</span></div>
@@ -513,6 +514,10 @@ async function loadMothership(){
   $("mothershipAgentMatrix").innerHTML=matrix.length?matrix.map(([agent,allowed])=>'<div class="list-row"><strong>'+esc(agent)+'</strong><span style="display:flex;gap:6px;flex-wrap:wrap">'+(allowed||[]).map(channel=>'<span class="pill blue">'+esc(String(channel).toUpperCase())+'</span>').join("")+'</span></div>').join(""):'<div class="empty">A API não devolveu a matriz de permissões.</div>';
   const toolMatrix=Object.entries(d.agent_tool_capabilities||{});
   $("mothershipToolMatrix").innerHTML=toolMatrix.length?toolMatrix.map(([agent,tools])=>'<div class="list-row"><strong>'+esc(agent)+'</strong><span style="display:flex;gap:6px;flex-wrap:wrap">'+(tools||[]).map(tool=>'<span class="pill">'+esc(tool)+'</span>').join("")+'</span></div>').join(""):'<div class="empty">A API não devolveu a matriz de ferramentas.</div>';
+  const usage=d.provider_usage||{},usageRows=usage.rows||[];
+  $("mothershipUsageSummary").innerHTML=usage.status!=="available"?
+   '<div class="empty">Telemetria pendente: aplicar e verificar a migração 0023. Quota e custo não são presumidos.</div>':
+   (usageRows.length?usageRows.map(row=>'<div class="list-row"><div><strong>'+esc(row.provider)+' / '+esc(row.model)+'</strong><div class="muted">'+esc(String(row.channel||"").toUpperCase())+' · '+Number(row.requests_total||0).toLocaleString("pt-PT")+' pedidos · '+Number(row.requests_succeeded||0).toLocaleString("pt-PT")+' sucesso · '+Number(row.requests_failed||0).toLocaleString("pt-PT")+' falha</div></div><div class="muted" style="text-align:right;font-size:11px">Tokens: '+(Number(row.usage_reports||0)>0?Number(row.total_tokens_reported||0).toLocaleString("pt-PT")+' reportados em '+Number(row.usage_reports).toLocaleString("pt-PT")+' respostas':'não reportados pelo fornecedor')+'</div></div>').join(""):'<div class="empty">Ainda não existem pedidos de fornecedor registados neste período.</div>');
   const rows=m.channels||[];
   channels.innerHTML=rows.map(channel=>{
    const providers=channel.models||[],eligible=providers.filter(p=>p.eligible).length;
