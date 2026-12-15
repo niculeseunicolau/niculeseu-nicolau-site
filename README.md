@@ -177,6 +177,7 @@ The current implementation status is maintained in [Padrão próprio de entrega 
 - PR #54 and #55: founder-authenticated upload, owner-scoped metadata and private content retrieval with audit.
 - PR #56: Biblioteca multimédia in the existing admin panel.
 - PR #57: explicit owner identity, stable idempotency across retries, audio playback, method handling and Pechoty's delivery standard. CI and Worker preview build passed.
+- PR #58 (em validação): remoção auditada e recuperável de ficheiros, contrato HTTP completo e controlos de recuperação para estados quarantined/deleted.
 - Cloudflare Pages production deployment for commit `d0e6c460fcb238f14c210075e65ebf8e9c84a12f` completed successfully. The Worker was built in preview only; no Worker production deployment was made.
 - A read-only production D1 query confirmed that `media_assets` does not exist and migration 0025 is not recorded.
 - The Cloudflare R2 API returned 403 with `Please enable R2 through the Cloudflare Dashboard`; no R2 bucket or binding exists. No production media upload has been demonstrated.
