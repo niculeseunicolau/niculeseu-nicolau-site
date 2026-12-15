@@ -11,7 +11,7 @@ const headers = (extra = {}) => ({
   ...extra
 });
 
-function fixture({ auditFails = false, bucketEnabled = true } = {})
+function fixture({ auditFails = false, bucketEnabled = true } = {}) {
   const rows = new Map();
   const objects = new Map();
   const events = [];
