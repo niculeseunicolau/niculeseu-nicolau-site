@@ -22,7 +22,7 @@ const fetchImpl = async (url, options) => {
 };
 const result = await readPublicRepositoryFile({path:"worker/index.js",fetchImpl});
 assert(result.content === "Pechoty — código", "UTF-8 file content must be decoded");
-assert(result.ref === "main" && result.read_only !== false, "reader must pin to main and remain read-only");
+assert(result.ref === "main" && result.read_only === true, "reader must pin to main and remain read-only");
 assert(captured.url === "https://api.github.com/repos/niculeseunicolau/niculeseu-nicolau-site/contents/worker/index.js?ref=main", "reader must use only the allowlisted repository");
 assert(!Object.keys(captured.options.headers).some(k => k.toLowerCase() === "authorization"), "reader must not use credentials");
 for (const path of ["../README.md","worker/../../README.md","/README.md",".env","secrets/api-token.json","keys/private.pem"]) {
@@ -33,6 +33,7 @@ for (const path of ["../README.md","worker/../../README.md","/README.md",".env",
 await assert.rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:16001,content:""}),{status:200})}), /REPOSITORY_FILE_SIZE_LIMIT/);
 await assert.rejects(() => readPublicRepositoryFile({path:"missing.md",fetchImpl:async()=>new Response("{}",{status:404})}), /REPOSITORY_FILE_NOT_FOUND/);
 await assert.rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response("{}",{status:403})}), /GITHUB_API_RATE_LIMIT_OR_FORBIDDEN/);
+await assert.rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:42,content:b64("ghp_123456789012345678901234567890123456")}),{status:200})}), /REPOSITORY_CONTENT_SECRET_PATTERN_BLOCKED/);
 """
         result = subprocess.run(
             ["node", "--input-type=module", "-"],
