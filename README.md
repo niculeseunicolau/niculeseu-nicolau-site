@@ -43,7 +43,7 @@ The production D1 database contains two distinct migration histories with differ
 | `0019_operational_archive_editorial_and_retry_recovery.sql` | Production catch-up for archive/editorial schema, dependency-only attempt repair and permanent-error quarantine | Feature branch only; not production |
 | `0020_social_hub_dispatch.sql` | Idempotent Social Hub outbox and per-channel delivery ledger | Feature branch only; not production |
 
-A read-only production inspection confirmed that production already has the Mothership and document-store migrations, but does not yet have the archive columns or `editorial_packages` table from the separate restore-test `0017`. The feature branch therefore adds migration `0019` as a forward-only catch-up instead of re-running either historical `0017`. Migration `0020` depends on `0019`.
+A read-only production inspection confirmed that the ledger contains `0017_mothership_dual_channels` and `0018_document_artifact_store`, but not `0019` or `0020`; the production table inventory also does not contain `editorial_packages` or the three task archive columns. The current task/editorial API paths that query those missing fields can therefore return migration/schema errors until the catch-up is applied. The feature branch adds migration `0019` as a forward-only catch-up instead of re-running either historical `0017`. Migration `0020` depends on `0019`.
 
 Before production rollout, create and verify a fresh D1 export/recovery point, apply `0019` then `0020`, deploy the matching Worker, and run health and controlled smoke tests. None of these production actions has been performed by this feature branch. Do not deploy the new Worker before its required migrations are applied.
 
