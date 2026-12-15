@@ -35,6 +35,9 @@ class Phase11MothershipInterfaceTests(unittest.TestCase):
     def test_status_view_does_not_claim_execution_or_enable_paid_fallback(self):
         self.assertIn("Elegibilidade confirmada pela política", self.script)
         self.assertIn("m.paid_fallback!==false", self.script)
+        self.assertIn('id="mothershipPaidFallback"', self.html)
+        self.assertIn('id="mothershipAgentMatrix"', self.html)
+        self.assertIn("Object.entries(d.agent_capabilities||{})", self.script)
         self.assertIn("Nenhum fornecedor foi testado ou activado", self.script)
 
 
