@@ -259,7 +259,7 @@ td,th{padding:13px 11px}
 </section>
 </main></section></div>
 <script>
-const API="";let conversationId="",agents=[],showArchivedTasks=false,editorialPackages=[],mediaUploadRequestId="";
+const API="";let conversationId="",agents=[],showArchivedTasks=false,editorialPackages=[],mediaUploadRequestId="",mediaStorageReady=false;
 const $=id=>document.getElementById(id);const labels={new:"Novo",contacted:"Contactado",qualified:"Qualificado",proposal_sent:"Proposta enviada",won:"Ganho",lost:"Perdido"};const taskLabels={pending:"Pendente",in_progress:"Em execução",completed:"Concluído",failed:"Falhado",cancelled:"Cancelado"};const verificationLabels={pending:"Aguardando verificação",passed:"Verificado",failed:"Falhado",needs_human_review:"Aguardando aprovação"};const verifierLabels={deterministic:"Verificação automática",independent_agent:"Verificador independente",human:"Revisão humana"};
 function statusLabel(value,labels,fallback="Estado não confirmado"){return labels[value]||fallback}
 function agentStatusBadge(status){return status==="active"?'<span class="pill green">Activo</span>':'<span class="pill amber">Estado não confirmado</span>'}
@@ -630,11 +630,15 @@ $("documentRows").addEventListener("click",async e=>{
 });
 
 async function loadMediaAssets(){
- const rows=$("mediaAssetRows");rows.innerHTML='<div class="empty">A carregar...</div>';
+ const rows=$("mediaAssetRows"),uploadButton=$("mediaUploadButton"),notice=$("mediaUploadNotice");
+ mediaStorageReady=false;uploadButton.disabled=true;rows.innerHTML='<div class="empty">A carregar...</div>';
  try{
   const d=await req("/api/admin/media-assets"),assets=d.assets||[];
-  rows.innerHTML=assets.map(x=>'<div class="list-row"><div><strong>'+esc(x.kind==="image"?"Imagem":"Áudio")+' · '+esc(x.content_type)+'</strong><div class="muted">'+esc(x.size_bytes)+' bytes · '+esc(x.status==="stored"?"Disponível":x.status==="quarantined"?"A remover":"Removido")+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+(x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:10px;border-radius:8px">':'<audio controls preload="none" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:100%;margin-top:10px">O navegador não suporta a reprodução deste áudio.</audio>'):'')+'</div>'+(x.status==="stored"||x.status==="quarantined"?'<div>'+(x.status==="stored"?'<a class="btn ghost" href="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" download>Transferir</a> ':'')+'<button class="btn danger" type="button" data-media-delete="'+esc(x.id)+'">'+(x.status==="quarantined"?"Repetir remoção":"Remover")+'</button></div>':'<span class="muted">Sem ficheiro activo</span>')+'</div>').join("")||'<div class="empty">Ainda não existem ficheiros multimédia.</div>';
- }catch(e){rows.innerHTML='<div class="error">'+esc(e.message)+'<br><small>Verifique se a migração 0025 foi aplicada e se o armazenamento R2 está configurado. Não tente contornar os bloqueios.</small></div>'}
+  mediaStorageReady=d.storage_ready===true;
+  uploadButton.disabled=!mediaStorageReady;
+  notice.textContent=mediaStorageReady?"Armazenamento privado activo. Upload, reprodução e remoção disponíveis.":"BIBLIOTECA BLOQUEADA: o armazenamento R2 privado não está configurado. Upload e remoção estão desactivados.";
+  rows.innerHTML=assets.map(x=>'<div class="list-row"><div><strong>'+esc(x.kind==="image"?"Imagem":"Áudio")+' · '+esc(x.content_type)+'</strong><div class="muted">'+esc(x.size_bytes)+' bytes · '+esc(x.status==="stored"?"Disponível":x.status==="quarantined"?"A remover":"Removido")+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+(mediaStorageReady&&x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:10px;border-radius:8px">':'<audio controls preload="none" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:100%;margin-top:10px">O navegador não suporta a reprodução deste áudio.</audio>'):'')+'</div>'+(mediaStorageReady&&(x.status==="stored"||x.status==="quarantined")?'<div>'+(x.status==="stored"?'<a class="btn ghost" href="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" download>Transferir</a> ':'')+'<button class="btn danger" type="button" data-media-delete="'+esc(x.id)+'">'+(x.status==="quarantined"?"Repetir remoção":"Remover")+'</button></div>':'<span class="muted">'+(mediaStorageReady?"Sem ficheiro activo":"Armazenamento indisponível")+'</span>')+'</div>').join("")||'<div class="empty">Ainda não existem ficheiros multimédia.</div>';
+ }catch(e){mediaStorageReady=false;uploadButton.disabled=true;notice.textContent="BIBLIOTECA BLOQUEADA: confirme a migração 0025, a permissão media.manage e o binding R2 privado.";rows.innerHTML='<div class="error">'+esc(e.message)+'</div>'}
 }
 $("refreshMediaAssets").addEventListener("click",loadMediaAssets);
 $("mediaAssetRows").addEventListener("click",async e=>{
@@ -651,6 +655,7 @@ $("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=$("mediaFile"
 $("mediaUploadForm").addEventListener("submit",async e=>{
  e.preventDefault();
  const file=$("mediaFile").files?.[0],kind=$("mediaKind").value,button=$("mediaUploadButton"),notice=$("mediaUploadNotice");
+ if(!mediaStorageReady){notice.textContent="Biblioteca bloqueada: o armazenamento privado não está disponível.";return}
  if(!file){notice.textContent="Seleccione um ficheiro.";return}
  const allowed=kind==="image"?["image/png","image/jpeg","image/webp"]:["audio/wav","audio/mpeg","audio/mp4","audio/ogg","audio/webm"];
  const max=kind==="image"?10*1024*1024:25*1024*1024;
@@ -664,7 +669,7 @@ $("mediaUploadForm").addEventListener("submit",async e=>{
   notice.textContent=data.reused?"Ficheiro já existente; registo reutilizado.":"Ficheiro guardado com sucesso.";
   $("mediaFile").value="";mediaUploadRequestId="";await loadMediaAssets();
  }catch(error){notice.textContent=error.message+" · A configuração de produção pode ainda estar bloqueada."}
- finally{button.disabled=false}
+ finally{button.disabled=!mediaStorageReady}
 });
 async function loadTraining(){
  try{
