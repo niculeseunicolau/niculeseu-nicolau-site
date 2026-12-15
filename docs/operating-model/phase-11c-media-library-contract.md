@@ -74,7 +74,7 @@ Headers de resposta:
 - X-Content-Type-Options: nosniff.
 - Cross-Origin-Resource-Policy: same-origin.
 
-A leitura é auditada antes de devolver bytes. Falha de auditoria bloqueia o conteúdo.
+A leitura é auditada antes de devolver bytes. O evento de upload bem-sucedido também tem de existir; um activo sem esse evento não pode ser transmitido. Falha de lookup ou auditoria bloqueia o conteúdo.
 
 ### DELETE /api/admin/media-assets/:id
 
