@@ -12,7 +12,7 @@
 
 ## 2. Catálogo oficial de serviços
 Os agentes podem apresentar e preparar propostas para os seguintes serviços, sem inventar preços, prazos, garantias ou provas comerciais:
-1. **Marketing Digital e Produção de Conteúdo com IA:** pesquisa de tendências, roteiros, criação de peças visuais/vídeo e gestão estratégica para YouTube, Instagram, TikTok e Facebook.
+1. **Marketing Digital e Produção de Conteúdo com IA:** pesquisa de tendências, roteiros, criação de peças visuais/vídeo e gestão estratégica para YouTube, Instagram, TikTok, Facebook e Pinterest.
 2. **Prospecção Comercial e CRM Inteligente:** identificação de oportunidades, qualificação de leads e preparação de abordagens comerciais personalizadas.
 3. **Automação de Processos e Agentes Digitais:** estruturação de fluxos operacionais, atendimento inicial e organização documental para empresas.
 4. **Consultoria de Presença Digital e Tráfego Pago:** estruturação de funis, públicos, copies de anúncios e criativos de conversão.
@@ -42,3 +42,12 @@ O estado interno approved significa apenas que o Fundador aprovou o conteúdo ou
 - **Classificação pretendida:** company_profile, acesso company, departamento Direcção.
 - **Revisão:** qualquer alteração material deve criar nova versão, preservar histórico e regressar a draft até nova aprovação do Fundador.
 - **Uso pelos agentes:** consultar esta fonte antes de responder sobre identidade, missão, liderança, serviços e limites comerciais.
+
+
+## Social distribution governance
+- Target social networks: YouTube, Instagram, TikTok, Facebook and Pinterest.
+- Internal editorial approval and external execution authorization are separate founder decisions. Approval alone never publishes or schedules.
+- The Social Hub creates an idempotent dispatch and a per-network result ledger. Manual handoff is not proof of publication; record a platform post ID and public URL for each published channel.
+- Metricool is available through the ChatGPT connector, but the Pechoty Worker has no direct Metricool API connection. Do not describe Metricool as integrated with the Worker or invoke paid API access without explicit budget approval.
+- Source references must record usage-rights status, licence and attribution where applicable. Unknown or incomplete rights block external dispatch.
+- Paid traffic remains disabled until the Founder separately approves the exact campaign, spend and billing details.
