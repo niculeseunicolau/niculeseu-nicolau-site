@@ -1393,7 +1393,57 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    return json({ok:true,id,status:"requested",reference,starts_at:start.toISOString(),ends_at:end},201);
   }catch{return json({error:"Unable to create appointment request"},503)}
  }
- if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
+ const conversationsMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/conversations(?:\/([0-9a-f-]{36})\/messages)?$/i);
+  if(conversationsMatch&&request.method==="GET"&&!conversationsMatch[2]){
+   try{
+    const rows=await env.DB.prepare("SELECT c.id,c.channel,c.status,c.consent_status,c.customer_name,c.last_message_at,c.created_at,(SELECT content FROM customer_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,(SELECT direction FROM customer_messages m WHERE m.conversation_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_direction FROM customer_conversations c WHERE c.workspace_id=? ORDER BY COALESCE(c.last_message_at,c.created_at) DESC LIMIT 100").bind(conversationsMatch[1]).all();
+    return json({conversations:rows.results||[]});
+   }catch{return json({error:"Unable to load customer conversations"},503)}
+  }
+  if(conversationsMatch&&conversationsMatch[2]&&request.method==="GET"){
+   try{
+    const conversation=await env.DB.prepare("SELECT id,status,consent_status FROM customer_conversations WHERE id=? AND workspace_id=?").bind(conversationsMatch[2],conversationsMatch[1]).first();
+    if(!conversation)return json({error:"Conversation not found"},404);
+    const rows=await env.DB.prepare("SELECT id,direction,content,sender_type,delivery_status,created_at FROM customer_messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 100").bind(conversation.id).all();
+    return json({conversation,messages:rows.results||[]});
+   }catch{return json({error:"Unable to load conversation messages"},503)}
+  }
+  if(conversationsMatch&&conversationsMatch[2]&&request.method==="POST"){
+   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+   const message=String(body.message||"").trim().slice(0,3000);
+   if(message.length<2)return json({error:"A resposta não pode estar vazia."},422);
+   try{
+    const conversation=await env.DB.prepare("SELECT id,status,consent_status FROM customer_conversations WHERE id=? AND workspace_id=?").bind(conversationsMatch[2],conversationsMatch[1]).first();
+    if(!conversation||conversation.status==="closed"||conversation.consent_status!=="granted")return json({error:"Conversation is unavailable or consent was withdrawn"},409);
+    const id=uuid();
+    await env.DB.batch([
+     env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'human','sent')").bind(id,conversation.id,message),
+     env.DB.prepare("UPDATE customer_conversations SET status='open',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id)
+    ]);
+    await logEvent(env,{department:"Atendimento",type:"customer.conversation_human_reply",actor_type:"user",actor_id:session.actor_id,entity_type:"conversation",entity_id:conversation.id,message:"Resposta humana registada no webchat"});
+    return json({ok:true,message_id:id,status:"sent"},201);
+   }catch{return json({error:"Unable to send reply to conversation"},503)}
+  }
+  const appointmentDecisionMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/appointments\/([0-9a-f-]{36})$/i);
+  if(appointmentDecisionMatch&&request.method==="PATCH"){
+   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+   const status=String(body.status||"");
+   if(!["confirmed","cancelled"].includes(status))return json({error:"Only confirm or cancel decisions are supported"},422);
+   try{
+    const appointment=await env.DB.prepare("SELECT id,starts_at,ends_at,status FROM customer_appointments WHERE id=? AND workspace_id=?").bind(appointmentDecisionMatch[2],appointmentDecisionMatch[1]).first();
+    if(!appointment)return json({error:"Appointment not found"},404);
+    if(appointment.status!=="requested")return json({error:"Only requested appointments can be decided"},409);
+    if(status==="confirmed"){
+     const conflict=await env.DB.prepare("SELECT id FROM customer_appointments WHERE workspace_id=? AND id<>? AND status='confirmed' AND starts_at<? AND ends_at>? LIMIT 1").bind(appointmentDecisionMatch[1],appointment.id,appointment.ends_at,appointment.starts_at).first();
+     if(conflict)return json({error:"Já existe uma marcação confirmada nesse horário."},409);
+    }
+    const updated=await env.DB.prepare("UPDATE customer_appointments SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),notes=CASE WHEN notes='' THEN ? ELSE notes||char(10)||? END WHERE id=? AND workspace_id=? AND status='requested'").bind(status,"Decisão humana: "+status,"Decisão humana: "+status,appointment.id,appointmentDecisionMatch[1]).run();
+    if(Number(updated.meta?.changes||0)!==1)return json({error:"Appointment decision conflict"},409);
+    await logEvent(env,{department:"Atendimento",type:"customer.appointment_"+status,actor_type:"user",actor_id:session.actor_id,entity_type:"appointment",entity_id:appointment.id,message:"Pedido de marcação "+status+" por decisão humana"});
+    return json({ok:true,id:appointment.id,status});
+   }catch{return json({error:"Unable to decide appointment"},503)}
+  }
+  if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
   try{
    const [leads,tasks,agents,conversations]=await Promise.all([
     env.DB.prepare("SELECT status,COUNT(*) AS total FROM leads GROUP BY status").all(),
