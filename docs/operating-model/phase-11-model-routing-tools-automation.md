@@ -151,6 +151,12 @@ The implementation reuses the existing `tasks`, `task_runs` and `task_dependenci
 - Idempotency keys prevent duplicate run creation; task keys and the existing task dependency uniqueness protect stage creation.
 - Migration `0024` is included in the branch only. It has not been applied to production D1, and no Worker/Pages deployment or provider call is part of this implementation.
 
+## Limites operacionais e fronteira de produção
+
+A migration `0024_reusable_production_pipelines` ainda **não foi aplicado** à base D1 de produção. A migration permanece apenas no código desta branch até existir backup verificado, validação completa e autorização específica do fundador.
+
+O motor de pipelines **não executa** chamadas a fornecedores, geração de imagem/áudio/vídeo, publicação externa, envio de mensagens, contratos, pagamentos, deploy do Worker ou alterações à base de dados de produção. A criação de um pipeline apenas regista etapas como tarefas pendentes na fila existente; cada execução real depende dos adaptadores, permissões, quotas gratuitas confirmadas e aprovações humanas exigidas.
+
 ## Delivery sequence
 
 11A. Central model registry and safe routing for Gemini, Groq and Workers AI. Keep free-quota confirmations disabled until the Founder verifies the provider's actual free allowance. Do not add Qwen in this sub-phase.
