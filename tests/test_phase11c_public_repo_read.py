@@ -39,7 +39,8 @@ for (const path of ["../README.md","worker/../../README.md","/README.md",".env",
 await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:16001,content:""}),{status:200})}), /REPOSITORY_FILE_SIZE_LIMIT/);
 await rejects(() => readPublicRepositoryFile({path:"missing.md",fetchImpl:async()=>new Response("{}",{status:404})}), /REPOSITORY_FILE_NOT_FOUND/);
 await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response("{}",{status:403})}), /GITHUB_API_RATE_LIMIT_OR_FORBIDDEN/);
-await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:42,content:b64("ghp_123456789012345678901234567890123456")}),{status:200})}), /REPOSITORY_CONTENT_SECRET_PATTERN_BLOCKED/);
+const leaked = "ghp_123456789012345678901234567890123456";
+await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:new TextEncoder().encode(leaked).length,content:b64(leaked)}),{status:200})}), /REPOSITORY_CONTENT_SECRET_PATTERN_BLOCKED/);
 """
         result = subprocess.run(
             ["node", "--input-type=module", "-"],
