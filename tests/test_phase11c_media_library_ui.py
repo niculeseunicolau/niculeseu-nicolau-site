@@ -24,7 +24,7 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
     def test_same_file_retry_reuses_idempotency_key(self):
         self.assertIn('mediaUploadRequestId=""', ADMIN)
         self.assertIn('$("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=', ADMIN)
-        upload_handler = ADMIN.split('$("mediaUploadForm").addEventListener("submit",async e=>{', 1)[1].split("\\nasync function loadTraining", 1)[0]
+        upload_handler = ADMIN.split('$("mediaUploadForm").addEventListener("submit",async e=>{', 1)[1].split("async function loadTraining", 1)[0]
         self.assertIn('X-Request-Id":mediaUploadRequestId', upload_handler)
         self.assertNotIn('X-Request-Id":crypto.randomUUID()', upload_handler)
 
