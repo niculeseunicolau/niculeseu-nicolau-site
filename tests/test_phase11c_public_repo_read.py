@@ -11,6 +11,12 @@ class Phase11CPublicRepositoryReadTests(unittest.TestCase):
         script = r"""
 import { readPublicRepositoryFile } from "./worker/repository.js";
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
+const rejects = async (operation, pattern) => {
+  let thrown = null;
+  try { await operation(); } catch (error) { thrown = error; }
+  if (!thrown) throw new Error("Expected operation to reject");
+  if (pattern && !pattern.test(String(thrown.message || thrown))) throw new Error("Unexpected rejection: " + String(thrown.message || thrown));
+};
 const b64 = value => btoa(unescape(encodeURIComponent(value)));
 let captured = null;
 const fetchImpl = async (url, options) => {
@@ -27,13 +33,13 @@ assert(captured.url === "https://api.github.com/repos/niculeseunicolau/niculeseu
 assert(!Object.keys(captured.options.headers).some(k => k.toLowerCase() === "authorization"), "reader must not use credentials");
 for (const path of ["../README.md","worker/../../README.md","/README.md",".env","secrets/api-token.json","keys/private.pem"]) {
   let called = false;
-  await assert.rejects(() => readPublicRepositoryFile({path,fetchImpl:async()=>{called=true;return new Response("{}")}}));
+  await rejects(() => readPublicRepositoryFile({path,fetchImpl:async()=>{called=true;return new Response("{}")}}));
   assert(!called, "blocked path must not call GitHub: " + path);
 }
-await assert.rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:16001,content:""}),{status:200})}), /REPOSITORY_FILE_SIZE_LIMIT/);
-await assert.rejects(() => readPublicRepositoryFile({path:"missing.md",fetchImpl:async()=>new Response("{}",{status:404})}), /REPOSITORY_FILE_NOT_FOUND/);
-await assert.rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response("{}",{status:403})}), /GITHUB_API_RATE_LIMIT_OR_FORBIDDEN/);
-await assert.rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:42,content:b64("ghp_123456789012345678901234567890123456")}),{status:200})}), /REPOSITORY_CONTENT_SECRET_PATTERN_BLOCKED/);
+await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:16001,content:""}),{status:200})}), /REPOSITORY_FILE_SIZE_LIMIT/);
+await rejects(() => readPublicRepositoryFile({path:"missing.md",fetchImpl:async()=>new Response("{}",{status:404})}), /REPOSITORY_FILE_NOT_FOUND/);
+await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response("{}",{status:403})}), /GITHUB_API_RATE_LIMIT_OR_FORBIDDEN/);
+await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:42,content:b64("ghp_123456789012345678901234567890123456")}),{status:200})}), /REPOSITORY_CONTENT_SECRET_PATTERN_BLOCKED/);
 """
         result = subprocess.run(
             ["node", "--input-type=module", "-"],
