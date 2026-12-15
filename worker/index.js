@@ -1058,6 +1058,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    if(Number(ipRecent.total||0)>=5||Number(emailRecent.total||0)>=3)return json({error:"Too many requests. Please try again later."},429);
    await env.DB.prepare("INSERT INTO contact_rate_limits(id,ip_hash,email_hash) VALUES(?,?,?)").bind(uuid(),ipHash,emailHash).run();
    const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,NULL,?,?,?,'new','website')").bind(id,name,email,service,message,locale).run();
+   await enqueueEventTask(env,"SALES",{eventKey:"lead:"+id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
    return json({ok:true,reference:id},201)
   }catch{return json({error:"Unable to save your request right now."},503)}
  }
@@ -1076,6 +1077,14 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
      env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(workspace.id).all()
     ]);
     return json({workspace:{name:workspace.name,business_type:workspace.business_type,timezone:workspace.timezone},services:services.results||[],business_hours:hours.results||[],privacy:JSON.parse(workspace.privacy_policy_json||"{}")});
+   }
+   if(action==="messages"&&request.method==="GET"){
+    const thread=String(url.searchParams.get("session_id")||"").trim();
+    if(thread.length<12)return json({error:"Sessão inválida."},422);
+    const conversation=await env.DB.prepare("SELECT id,consent_status,status FROM customer_conversations WHERE workspace_id=? AND channel='webchat' AND external_thread_id=?").bind(workspace.id,thread).first();
+    if(!conversation||conversation.consent_status!=="granted"||conversation.status==="closed")return json({messages:[]});
+    const rows=await env.DB.prepare("SELECT id,content,created_at FROM customer_messages WHERE conversation_id=? AND sender_type='human' AND direction='outbound' ORDER BY created_at ASC LIMIT 30").bind(conversation.id).all();
+    return json({messages:rows.results||[]});
    }
    if(action==="messages"&&request.method==="POST"){
     if(Number(request.headers.get("Content-Length")||0)>8000)return json({error:"Mensagem demasiado grande."},413);
@@ -1102,6 +1111,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     if(urgent&&/cl[ií]nica|hospital|sa[uú]de|consulta|m[eé]dico/i.test(workspace.business_type+" "+message)){
      answer="A sua mensagem foi sinalizada para atendimento humano prioritário. Se existir perigo imediato ou sintomas graves, contacte os serviços de emergência locais ou dirija-se à unidade de saúde mais próxima. Este assistente não presta diagnóstico nem aconselhamento médico.";
      await env.DB.prepare("UPDATE customer_conversations SET status='escalated',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+      await enqueueEventTask(env,"SUPPORT",{eventKey:"conversation_escalated:"+conversation.id,title:"Revisão humana prioritária de webchat",priority:"urgent",description:"Uma conversa de cliente foi escalada e exige revisão humana prioritária. Referência interna: "+conversation.id+". Não processe dados sensíveis por IA. A equipa deve abrir a caixa de entrada e avaliar o caso; não enviar resposta externa automática."}).catch(error=>logEvent(env,{type:"event.webchat_dispatch_failed",message:"Falha ao encaminhar conversa escalada",payload:{conversation_id:conversation.id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
     }else{
      const [services,hours]=await Promise.all([
       env.DB.prepare("SELECT name,description,duration_minutes,price_minor,currency FROM workspace_services WHERE workspace_id=? AND active=1 ORDER BY name LIMIT 30").bind(workspace.id).all(),
