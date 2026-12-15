@@ -1711,17 +1711,30 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/integrations/test"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const provider=String(body.provider||"gemini");
-  if(!["gemini","groq","workers_ai"].includes(provider))return json({error:"Invalid provider"},422);
+  if(!["gemini","groq","workers_ai","tavily"].includes(provider))return json({error:"Invalid provider"},422);
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
-  try{const result=await runModel(env,provider,getProviderModel(env,provider),"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
+  if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
+  try{
+   if(provider==="tavily"){
+    const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error("TAVILY_HTTP_"+response.status+": "+String(data.detail||data.message||"search request failed").slice(0,220));
+    const resultCount=Array.isArray(data.results)?data.results.length:0;
+    if(resultCount<1)throw new Error("TAVILY_NO_RESULTS");
+    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste Tavily concluído com resultado real",payload:{provider:"tavily",result_count:resultCount}});
+    return json({ok:true,provider:"tavily",model:"search-basic",response:"Pesquisa real concluída; "+resultCount+" resultado(s)."});
+   }
+   const result=await runModel(env,provider,getProviderModel(env,provider),"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
    return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
-  }catch(e){await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}});return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502)}
+  }catch(e){
+   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}}).catch(()=>{});
+   return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502);
+  }
  }
- 
-  const runMatch=url.pathname.match(new RegExp("^/api/admin/tasks/([0-9a-f-]{36})/run$","i"));
+   const runMatch=url.pathname.match(new RegExp("^/api/admin/tasks/([0-9a-f-]{36})/run$","i"));
   if(runMatch&&request.method==="POST")return await executeTask(env,runMatch[1],"manual");
 
 const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]{36})\/versions$/i);
@@ -2008,9 +2021,27 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),agent_capabilities:AGENT_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env)});
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
-  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{gemini:{configured:Boolean(env.GEMINI_API_KEY),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},groq:{configured:Boolean(env.GROQ_API_KEY),model:getProviderModel(env,"groq")},workers_ai:{configured:Boolean(env.AI),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},tavily:{configured:Boolean(env.TAVILY_API_KEY),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},whatsapp:{configured:Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN),mode:"Meta WhatsApp Cloud API"},notion:{configured:false,mode:"A integrar"}}});
+  const tests=await env.DB.prepare("SELECT event_type,payload_json,created_at FROM operational_events WHERE event_type IN ('integration.test_succeeded','integration.test_failed') ORDER BY created_at DESC LIMIT 100").all().catch(()=>({results:[]}));
+  const latest={};
+  for(const item of tests.results||[]){
+   let payload={};try{payload=JSON.parse(item.payload_json||"{}")}catch{}
+   const provider=String(payload.provider||"").toLowerCase();
+   if(provider&&!latest[provider])latest[provider]={status:item.event_type==="integration.test_succeeded"?"success":"failed",tested_at:item.created_at};
+  }
+  const status=(provider,configured)=>{
+   const last=latest[provider]||null;
+   return {configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO"};
+  };
+  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
+   gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
+   groq:{...status("groq",Boolean(env.GROQ_API_KEY)),model:getProviderModel(env,"groq")},
+   workers_ai:{...status("workers_ai",Boolean(env.AI)),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},
+   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true},
+   whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
+   notion:{...status("notion",false),mode:"A integrar"}
+  }});
  }
- if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
+  if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
   if(status&&!statuses.includes(status))return json({error:"Invalid status"},400);
   try{let sql="SELECT id,name,email,company,service,message,locale,status,source,created_at,updated_at FROM leads";const clauses=[],params=[];if(status){clauses.push("status=?");params.push(status)}if(q){clauses.push("(name LIKE ? OR email LIKE ? OR company LIKE ?)");params.push("%"+q+"%","%"+q+"%","%"+q+"%")}if(clauses.length)sql+=" WHERE "+clauses.join(" AND ");sql+=" ORDER BY created_at DESC LIMIT ?";params.push(limit);const rows=await env.DB.prepare(sql).bind(...params).all();return json({leads:rows.results||[],count:(rows.results||[]).length})}catch{return json({error:"Unable to load leads"},503)}
