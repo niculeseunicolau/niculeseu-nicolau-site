@@ -784,20 +784,20 @@ async function executeTask(env,taskId,triggerType="manual"){
   return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
  }
 }
-const AGENT_WORK_SCHEDULES = {
- SCOUT:[[420,540]],
- RESEARCH:[[420,720]],
- ANALYST:[[540,720],[1290,1350]],
- MOTHER:[[420,720],[870,1380]],
- OPERATIONS:[[540,720],[870,1050]],
- ADMIN:[[540,720],[1290,1380]],
- PRODUCER:[[870,1170]],
- CREATOR:[[870,1170]],
- MARKETING:[[1050,1290]],
- SALES:[[540,720],[1050,1290]],
- COMMUNITY:[[1050,1350]],
- SUPPORT:[[540,720],[1050,1350]]
-};
+const AGENT_WORK_SCHEDULES = Object.freeze({
+ SCOUT:[[420,1380]],
+ RESEARCH:[[420,1380]],
+ ANALYST:[[420,1380]],
+ MOTHER:[[420,1380]],
+ OPERATIONS:[[420,1380]],
+ ADMIN:[[420,1380]],
+ PRODUCER:[[420,1380]],
+ CREATOR:[[420,1380]],
+ MARKETING:[[420,1380]],
+ SALES:[[420,1380]],
+ COMMUNITY:[[420,1380]],
+ SUPPORT:[[420,1380]]
+});
 function luandaMinuteOfDay(value=new Date()){
  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Africa/Luanda",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(value);
  const hour=Number(parts.find(part=>part.type==="hour")?.value||0);
@@ -821,11 +821,15 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))"),
   env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
- const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
- const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
- if(!candidate)return {processed:0,reason:"no_ready_task_for_scheduled_agent",minute,checked:(candidates.results||[]).length,cron};
- await executeTask(env,candidate.id,"scheduler");
- return {processed:1,task_id:candidate.id,agent_code:candidate.code,minute,cron};
+ const processed=[];
+ for(let slot=0;slot<2;slot++){
+  const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
+  const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
+  if(!candidate)break;
+  await executeTask(env,candidate.id,"scheduler");
+  processed.push({task_id:candidate.id,agent_code:candidate.code});
+ }
+ return {processed:processed.length,tasks:processed,reason:processed.length?"scheduled_work_executed":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
