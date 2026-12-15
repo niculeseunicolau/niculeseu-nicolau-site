@@ -588,7 +588,7 @@ $("documentRows").addEventListener("click",async e=>{
 async function loadTraining(){
  try{
   const [d,integrations]=await Promise.all([req("/api/admin/training"),req("/api/admin/integrations").catch(()=>null)]);
-  const researchEnabled=Boolean(integrations?.integrations?.tavily?.configured);
+  const researchEnabled=integrations?.integrations?.tavily?.test_status==="success";
   const runs=d.runs||[],modules=d.modules||[];
   $("trainingRows").innerHTML=modules.map(m=>{
    const last=runs.find(r=>r.module_id===m.id),blocked=["SCOUT","RESEARCH"].includes(m.agent_code)&&!researchEnabled;
