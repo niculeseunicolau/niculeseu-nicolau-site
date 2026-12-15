@@ -34,7 +34,7 @@ The production D1 database contains two distinct migration histories with differ
 | `0005_security_access_control.sql`–`0010_customer_operations_permission.sql` | Security, roles, training, customer operations and webchat guardrails | Applied and verified |
 | `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified |
 | `0012_agent_execution_tools.sql` | Auditable execution records and permission-gated tools | Applied and verified |
-| `0013_founder_reviewable_company_knowledge.sql` | Founder-reviewable Pechoty company profile | Applied and verified |
+| `0013_founder_reviewable_company_knowledge.sql` | Pechoty company profile seeded as a draft for Founder review, later approved | Applied and verified |
 | `0014_durable_task_dispatch.sql` | Dependencies, acceptance criteria, retries, leases and scheduled dispatch | Applied and verified |
 | `0015_independent_task_verification.sql`–`0016_human_verification_idempotency.sql` | Independent verification evidence and founder-only certification | Applied and verified |
 | `0017_mothership_dual_channels.sql` | Shared STANDARD/ADVANCED execution-channel policy | Applied in production |
