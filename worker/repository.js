@@ -6,6 +6,12 @@ const SAFE_PATH = /^[A-Za-z0-9._/-]{1,240}$/;
 const BLOCKED_SEGMENT = /^(?:\.git|\.env(?:\..*)?|\.dev\.vars)$/i;
 const BLOCKED_NAME = /(?:^|[._-])(?:secret|credentials?|password|private|token)(?:[._-]|$)/i;
 const BLOCKED_EXTENSION = /\.(?:pem|key|p12|pfx|der)$/i;
+const ALLOWED_ROOT_FILES = new Set(["README.md"]);
+const ALLOWED_PREFIXES = ["worker/", "tests/", "docs/operating-model/"];
+
+function isAllowedRepositoryPath(path) {
+  return ALLOWED_ROOT_FILES.has(path) || ALLOWED_PREFIXES.some(prefix => path.startsWith(prefix));
+}
 
 export async function readPublicRepositoryFile({ path, fetchImpl = fetch } = {}) {
   const normalizedPath = String(path || "").trim();
@@ -14,6 +20,7 @@ export async function readPublicRepositoryFile({ path, fetchImpl = fetch } = {})
       || normalizedPath.split("/").some(segment => !segment || segment === "." || segment === "..")) {
     throw new Error("REPOSITORY_PATH_INVALID");
   }
+  if (!isAllowedRepositoryPath(normalizedPath)) throw new Error("REPOSITORY_PATH_NOT_ALLOWLISTED");
   const segments = normalizedPath.split("/");
   const basename = segments[segments.length - 1];
   if (segments.some(segment => BLOCKED_SEGMENT.test(segment) || BLOCKED_NAME.test(segment))

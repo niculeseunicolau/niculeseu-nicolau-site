@@ -31,13 +31,13 @@ assert(result.content === "Pechoty — código", "UTF-8 file content must be dec
 assert(result.ref === "main" && result.read_only === true, "reader must pin to main and remain read-only");
 assert(captured.url === "https://api.github.com/repos/niculeseunicolau/niculeseu-nicolau-site/contents/worker/index.js?ref=main", "reader must use only the allowlisted repository");
 assert(!Object.keys(captured.options.headers).some(k => k.toLowerCase() === "authorization"), "reader must not use credentials");
-for (const path of ["../README.md","worker/../../README.md","/README.md",".env","secrets/api-token.json","keys/private.pem"]) {
+for (const path of ["../README.md","worker/../../README.md","/README.md",".env","secrets/api-token.json","keys/private.pem","admin.html",".github/workflows/ci.yml","docs/private-notes.md"]) {
   let called = false;
   await rejects(() => readPublicRepositoryFile({path,fetchImpl:async()=>{called=true;return new Response("{}")}}));
   assert(!called, "blocked path must not call GitHub: " + path);
 }
 await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:16001,content:""}),{status:200})}), /REPOSITORY_FILE_SIZE_LIMIT/);
-await rejects(() => readPublicRepositoryFile({path:"missing.md",fetchImpl:async()=>new Response("{}",{status:404})}), /REPOSITORY_FILE_NOT_FOUND/);
+await rejects(() => readPublicRepositoryFile({path:"worker/missing.md",fetchImpl:async()=>new Response("{}",{status:404})}), /REPOSITORY_FILE_NOT_FOUND/);
 await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response("{}",{status:403})}), /GITHUB_API_RATE_LIMIT_OR_FORBIDDEN/);
 const leaked = "ghp_123456789012345678901234567890123456";
 await rejects(() => readPublicRepositoryFile({path:"README.md",fetchImpl:async()=>new Response(JSON.stringify({type:"file",encoding:"base64",size:new TextEncoder().encode(leaked).length,content:b64(leaked)}),{status:200})}), /REPOSITORY_CONTENT_SECRET_PATTERN_BLOCKED/);
@@ -105,6 +105,26 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+
+    def test_tavily_search_fails_closed_without_both_free_only_confirmations(self):
+        script = r"""
+import { tavilyFreeOnlyAllowed } from "./worker/mothership.js";
+const assert = (condition, message) => { if (!condition) throw new Error(message); };
+assert(tavilyFreeOnlyAllowed({}) === false, "missing flags must block Tavily");
+assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"true"}) === false, "free quota alone is insufficient");
+assert(tavilyFreeOnlyAllowed({TAVILY_PAID_OVERAGE_DISABLED:"true"}) === false, "overage control alone is insufficient");
+assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}) === true, "both explicit confirmations are required");
+assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"TRUE",TAVILY_PAID_OVERAGE_DISABLED:"TRUE"}) === true, "confirmation values are case-insensitive");
+"""
+        result = subprocess.run(
+            ["node", "--input-type=module", "-"],
+            input=script,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 if __name__ == "__main__":
     unittest.main()
