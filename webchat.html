@@ -30,7 +30,7 @@
 </div><div class="foot">Atendimento assistido por IA. Não partilhe dados bancários, palavras-passe ou informação sensível.</div>
 </main>
 <script>
-const API="https://niculeseu-company-api.niculeseunicolau.workers.dev";
+const API="";
 const slug=new URLSearchParams(location.search).get("workspace");
 const sessionId=(()=>{let id=sessionStorage.getItem("pechoty_chat_session");if(!id){id=crypto.randomUUID();sessionStorage.setItem("pechoty_chat_session",id)}return id})();
 const $=id=>document.getElementById(id);
