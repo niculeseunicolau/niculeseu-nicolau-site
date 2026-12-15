@@ -50,6 +50,10 @@ function fixture({ auditFails = false, bucketEnabled = true } = {}) {
   };
   const MEDIA_BUCKET = {
     async put(key, bytes, options) { objects.set(key, { bytes, options }); },
+    async get(key) {
+      const item = objects.get(key);
+      return item ? { body: new Blob([item.bytes]).stream() } : null;
+    },
     async delete(key) { objects.delete(key); }
   };
   return { env: { DB, ...(bucketEnabled ? { MEDIA_BUCKET } : {}) }, rows, objects, events, logSecurity: async e => { if (auditFails) throw new Error("audit unavailable"); events.push(e); } };
@@ -135,4 +139,19 @@ test("audit failure removes stored object and metadata instead of reporting succ
   assert.equal(response.status, 503);
   assert.deepEqual([...f.rows.keys()], []);
   assert.equal(f.objects.size, 0);
+});
+
+test("private content retrieval streams only to the owning founder and audits access", async () => {
+  const f = fixture();
+  const upload = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: png }), "owner-a");
+  assert.equal(upload.status, 201);
+  const id = (await upload.json()).asset.id;
+  const denied = await call(f, new Request("https://unit.test/api/admin/media-assets/" + id + "/content"), "owner-b");
+  assert.equal(denied.status, 404);
+  const allowed = await call(f, new Request("https://unit.test/api/admin/media-assets/" + id + "/content"), "owner-a");
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(allowed.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.deepEqual(new Uint8Array(await allowed.arrayBuffer()), png);
+  assert.equal(f.events.filter(event => event.type === "media.asset_accessed").length, 1);
 });
