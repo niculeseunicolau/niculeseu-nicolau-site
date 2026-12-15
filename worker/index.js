@@ -1,4 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
+import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
@@ -113,6 +114,7 @@ function permissionFor(method,path){
  if(m==="POST"&&/^\/api\/admin\/pipelines\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path))return "pipelines.review";
  if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
+ if((m==="GET"&&path==="/api/admin/media-assets")||(m==="POST"&&path==="/api/admin/media-assets")||(m==="GET"&&/^\\/api\\/admin\\/media-assets\\/[0-9a-f-]{36}$/i.test(path)))return "media.manage";
  if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
  if(m==="PATCH"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
@@ -1194,6 +1196,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   await logSecurity(env,{type:"auth.permission_denied",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:requiredPermission||"route_not_registered",resource_type:"route",resource_id:request.method+" "+url.pathname,request_id:request.headers.get("CF-Ray")||null}).catch(()=>{});
   return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);
  }
+ const mediaResponse=await handleMediaAssetRequest({env,request,url,session,json,logSecurity:logSecurity.bind(null,env)});
+ if(mediaResponse)return mediaResponse;
  const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
  if(pipelineResponse)return pipelineResponse;
  const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
