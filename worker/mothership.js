@@ -122,8 +122,7 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
   const modelFlags = {
     gemini: {
       "gemini-3.5-flash-lite": "GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED",
-      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED",
-      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"
+      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED"
     },
     groq: {
       "openai/gpt-oss-20b": "GROQ_MODEL_OPENAI_GPT_OSS_20B_FREE_CONFIRMED"
