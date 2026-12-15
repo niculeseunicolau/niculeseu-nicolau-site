@@ -58,7 +58,12 @@ export async function readPublicRepositoryFile({ path, fetchImpl = fetch } = {})
     throw new Error("REPOSITORY_FILE_NOT_UTF8");
   }
 
+  if (/-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|sk-[A-Za-z0-9]{20,}/.test(binary)) {
+    throw new Error("REPOSITORY_CONTENT_SECRET_PATTERN_BLOCKED");
+  }
+
   return {
+    read_only: true,
     path: normalizedPath,
     ref: DEFAULT_REF,
     sha: String(item.sha || ""),
