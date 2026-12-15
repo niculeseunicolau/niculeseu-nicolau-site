@@ -137,26 +137,25 @@ Phase 6 code and migration `0011`, Phase 7A migration `0012`, and Phase 7B migra
 
 ## Audit remediation status — completed 15 December 2026
 
-The audit corrections were merged into `main` in commit `1fb977767c011ec6de8226e0c4b0cdd3270ff77b` (PR #41).
+The audit corrections were merged into `main` in PR #41 (merge commit `1fb977767c011ec6de8226e0c4b0cdd3270ff77b`). The production validation record was updated in commit `9c8b01621f3ce8d1f0eb015a53cc77dcfb8d9e82`.
 
 ### Verified production state
 
-- **CI:** GitHub Actions `phase6-validation` passed on the merged `main` commit. The suite ran 78 tests with result `OK`.
-- **Cloudflare Pages:** production deployment `3f86af6b-bcb2-4cf3-8769-1489a0b34ce3` completed successfully from `main`. The public site and private admin login page were fetched successfully.
-- **Worker:** `niculeseu-company-api` version 142 is deployed with 100% traffic via deployment `7ff28c50-a08a-48cf-833c-c69b2d06c7ba`. Version 141 remains available in deployment history for rollback.
-- **Health:** `GET /health` returned `status: ok`; D1 and phases 5, 6, 7, 7B, 14 and 15 report `ready`.
-- **D1:** an export/bookmark was created before migration 0021. Production migrations 0019 and 0020 were already present and were not replayed. Migration `0021_event_driven_read_tools` was applied once and verified: 12 active agents, two enabled read-only tools, three CRM-read grants and two consented-conversation-read grants.
-- **Roster:** exactly 12 official agents are preserved. Agent creation outside that roster is disabled.
-- **Webchat:** the public webchat is same-origin through the Pages proxy; human responses require granted consent and are displayed to the corresponding session. The admin inbox and manual appointment decisions are deployed.
-- **Documents and operations:** generated-document listing, persisted integration test states, event-driven task routing and evidence-based autonomy/recovery metrics are deployed.
+- **CI:** GitHub Actions `phase6-validation` passed; the suite ran 78 tests with result `OK`.
+- **Cloudflare Pages:** the public Pechoty site and admin login page were fetched successfully from the production domain. The production branch is `main`; the latest deployment completed with status `success`.
+- **Worker:** `niculeseu-company-api` version 144 is active at 100% traffic. The public `GET /health` endpoint returned `status: ok`; D1 returned `ok`, and phases 5, 6, 7, 7B, 14 and 15 report `ready`.
+- **D1:** a pre-change export/bookmark was created. Migrations 0019 and 0020 were already present and were not replayed. Migration `0021_event_driven_read_tools` was applied once and verified: 12 active agents, two enabled read-only tools, three CRM-read grants and two consented-conversation-read grants.
+- **Roster:** exactly 12 official agents are preserved. Arbitrary agent creation is disabled.
+- **Webchat:** the webchat uses the same-origin Pages proxy. Human responses are exposed only for the matching session and a conversation with granted consent. The administrative inbox and manual appointment decisions are deployed.
+- **Operations:** document listing, persistent integration-test states, event-driven internal task routing, failure diagnosis routing and evidence-based autonomy/recovery metrics are deployed.
+- **Access control:** unauthenticated access to the administrative integration endpoint returned HTTP 401, as expected; no authentication bypass was used during the public smoke tests.
 
 ### Deliberate operational gates and remaining limits
 
-- Gemini, Groq and Workers AI credentials are present, but free-quota and applicable data-policy confirmations remain false. The health endpoint reports `configured_ai_providers: 0` and the independent evaluator as `not_configured`. AI execution is intentionally blocked until the zero-cost eligibility and data policy are verified; a secret alone is not proof of free usage.
+- Gemini, Groq and Workers AI secrets are present, but free-quota and applicable data-policy confirmations remain false. The health endpoint reports `configured_ai_providers: 0` and the independent evaluator as `not_configured`. Therefore, live LLM task execution and independent AI evaluation remain blocked until zero-cost eligibility and data policy are verified; a secret alone is not proof of free usage.
 - Image generation and audio transcription are not exposed as agent tools until real handlers and storage paths exist.
 - WhatsApp and Notion are not live integrations. Social publishing remains a governed manual handoff; public posting, payments and contracts require human approval.
 - `worker/index.js` and `admin.html` remain large monolithic files. Splitting them into domain modules is documented maintenance debt and should be done separately with parity tests.
-- The external Version URL fetch returned HTTP 403 from the external fetch service; this was not treated as a successful HTTP smoke test. Cloudflare's deployment API confirms Worker version 142 at 100%, and the public `/health` endpoint returned `ok`.
 
 
 ## Deployment
