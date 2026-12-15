@@ -1,0 +1,138 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleMediaAssetRequest } from "../worker/media-assets.js";
+
+const png = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,0]);
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
+const headers = (extra = {}) => ({
+  "Content-Type": "image/png",
+  "X-Media-Kind": "image",
+  "X-Request-Id": "upload-request-0001",
+  ...extra
+});
+
+function fixture({ auditFails = false, bucketEnabled = true } = {}) {
+  const rows = new Map();
+  const objects = new Map();
+  const events = [];
+  const DB = {
+    prepare(sql) {
+      let params = [];
+      return {
+        bind(...values) { params = values; return this; },
+        async first() {
+          if (sql.includes("SELECT id,kind,content_type,size_bytes,sha256,created_at FROM media_assets")) {
+            const row = [...rows.values()].find(x => x.owner_id === params[0] && x.idempotency_key === params[1]);
+            return row ? { id: row.id, kind: row.kind, content_type: row.content_type, size_bytes: row.size_bytes, sha256: row.sha256, created_at: row.created_at } : null;
+          }
+          if (sql.includes("WHERE id=? AND owner_id=?")) {
+            const row = rows.get(params[0]);
+            return row && row.owner_id === params[1] ? row : null;
+          }
+          return null;
+        },
+        async all() {
+          return { results: [...rows.values()].filter(x => x.owner_id === params[0]).slice(0, 100) };
+        },
+        async run() {
+          if (sql.startsWith("DELETE FROM media_assets")) {
+            const row = rows.get(params[0]);
+            if (row?.owner_id === params[1]) rows.delete(params[0]);
+            return { meta: { changes: 1 } };
+          }
+          const [id, owner_id, kind, object_key, content_type, size_bytes, sha256, idempotency_key] = params;
+          if ([...rows.values()].some(x => x.owner_id === owner_id && x.idempotency_key === idempotency_key)) return { meta: { changes: 0 } };
+          rows.set(id, { id, owner_id, kind, object_key, content_type, size_bytes, sha256, idempotency_key, status: "stored", created_at: "2026-12-15T00:00:00Z" });
+          return { meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+  const MEDIA_BUCKET = {
+    async put(key, bytes, options) { objects.set(key, { bytes, options }); },
+    async delete(key) { objects.delete(key); }
+  };
+  return { env: { DB, ...(bucketEnabled ? { MEDIA_BUCKET } : {}) }, rows, objects, events, logSecurity: async e => { if (auditFails) throw new Error("audit unavailable"); events.push(e); } };
+}
+
+async function call(f, request, actor = "founder", role = "founder") {
+  return handleMediaAssetRequest({
+    env: f.env, request, url: new URL(request.url),
+    session: { actor_id: actor, role }, json,
+    logSecurity: async (_env, event) => f.logSecurity(event)
+  });
+}
+
+test("media upload stores a private object and owner-scoped metadata", async () => {
+  const f = fixture();
+  const response = await call(f, new Request("https://unit.test/api/admin/media-assets", {
+    method: "POST", headers: headers(), body: png
+  }));
+  assert.equal(response.status, 201);
+  const body = await response.json();
+  assert.equal(body.asset.status, "stored");
+  assert.equal(f.rows.size, 1);
+  assert.equal(f.objects.size, 1);
+  assert.equal([...f.objects.values()][0].options.httpMetadata.cacheControl, "private, no-store");
+  assert.equal(f.events[0].type, "media.asset_uploaded");
+});
+
+test("media endpoints reject non-founder sessions", async () => {
+  const f = fixture();
+  const response = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "GET" }), "operator-1", "operator");
+  assert.equal(response.status, 403);
+});
+
+test("upload fails closed when R2 is not configured", async () => {
+  const f = fixture();
+  delete f.env.MEDIA_BUCKET;
+  const response = await call(f, new Request("https://unit.test/api/admin/media-assets", {
+    method: "POST", headers: headers(), body: png
+  }));
+  assert.equal(response.status, 503);
+});
+
+test("idempotent retry reuses same owner asset and conflicting payload is rejected", async () => {
+  const f = fixture();
+  const first = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: png }));
+  assert.equal(first.status, 201);
+  const retry = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: png }));
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).reused, true);
+  const changed = new Uint8Array([...png, 1]);
+  const conflict = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: changed }));
+  assert.equal(conflict.status, 409);
+  assert.equal(f.rows.size, 1);
+});
+
+test("metadata reads are isolated by owner", async () => {
+  const f = fixture();
+  await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: png }), "owner-a");
+  const list = await call(f, new Request("https://unit.test/api/admin/media-assets"), "owner-b");
+  assert.deepEqual((await list.json()).assets, []);
+  const id = [...f.rows.keys()][0];
+  const detail = await call(f, new Request("https://unit.test/api/admin/media-assets/" + id), "owner-b");
+  assert.equal(detail.status, 404);
+});
+
+test("oversized and signature-mismatched uploads are rejected before storage", async () => {
+  const f = fixture();
+  const tooLarge = new Uint8Array(10 * 1024 * 1024 + 1);
+  const oversized = await call(f, new Request("https://unit.test/api/admin/media-assets", {
+    method: "POST", headers: headers(), body: tooLarge
+  }));
+  assert.equal(oversized.status, 413);
+  const invalid = await call(f, new Request("https://unit.test/api/admin/media-assets", {
+    method: "POST", headers: headers(), body: new Uint8Array([1,2,3,4])
+  }));
+  assert.equal(invalid.status, 415);
+  assert.equal(f.objects.size, 0);
+});
+
+test("audit failure removes stored object and metadata instead of reporting success", async () => {
+  const f = fixture({ auditFails: true });
+  const response = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: png }));
+  assert.equal(response.status, 503);
+  assert.deepEqual([...f.rows.keys()], []);
+  assert.equal(f.objects.size, 0);
+});

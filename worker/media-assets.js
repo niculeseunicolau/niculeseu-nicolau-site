@@ -1,0 +1,146 @@
+import { validateMediaAsset } from "./media.js";
+
+const MAX_BYTES = Object.freeze({ image: 10 * 1024 * 1024, audio: 25 * 1024 * 1024 });
+const TYPES = Object.freeze({
+  image: new Set(["image/png", "image/jpeg", "image/webp"]),
+  audio: new Set(["audio/wav", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm"])
+});
+
+function response(json, data, status = 200) {
+  return json(data, status);
+}
+
+async function readBoundedBody(request, maxBytes) {
+  const declared = Number(request.headers.get("Content-Length") || 0);
+  if (declared > maxBytes) throw new Error("MEDIA_SIZE_LIMIT_EXCEEDED");
+  if (!request.body) throw new Error("MEDIA_BINARY_INPUT_REQUIRED");
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("size limit exceeded").catch(() => {});
+        throw new Error("MEDIA_SIZE_LIMIT_EXCEEDED");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+function normalizeIdempotencyKey(value) {
+  const key = String(value || "").trim();
+  if (!/^[A-Za-z0-9._:-]{8,120}$/.test(key)) throw new Error("MEDIA_IDEMPOTENCY_KEY_REQUIRED");
+  return key;
+}
+
+async function sha256(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function findExisting(env, ownerId, idempotencyKey) {
+  return env.DB.prepare(
+    "SELECT id,kind,content_type,size_bytes,sha256,created_at FROM media_assets WHERE owner_id=? AND idempotency_key=?"
+  ).bind(ownerId, idempotencyKey).first();
+}
+
+export async function handleMediaAssetRequest({ env, request, url, session, json, logSecurity }) {
+  const collectionPath = "/api/admin/media-assets";
+  if (url.pathname !== collectionPath && !/^\/api\/admin\/media-assets\/[0-9a-f-]{36}$/i.test(url.pathname)) return null;
+  if (session.role !== "founder") return response(json, { error: "Forbidden" }, 403);
+
+  if (request.method === "POST" && url.pathname === collectionPath) {
+    try {
+    if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.put !== "function") {
+      return response(json, { error: "MEDIA_STORAGE_NOT_CONFIGURED" }, 503);
+    }
+    const kind = String(request.headers.get("X-Media-Kind") || "").toLowerCase();
+    const contentType = String(request.headers.get("Content-Type") || "").toLowerCase().split(";")[0].trim();
+    const idempotencyKey = normalizeIdempotencyKey(request.headers.get("X-Request-Id"));
+    if (!TYPES[kind] || !TYPES[kind].has(contentType)) {
+      return response(json, { error: "MEDIA_CONTENT_TYPE_NOT_ALLOWED" }, 415);
+    }
+    const bytes = await readBoundedBody(request, MAX_BYTES[kind]);
+    const validated = validateMediaAsset({ bytes, contentType, kind });
+    const digest = await sha256(validated.bytes);
+    const ownerId = String(session.actor_id || "founder");
+    const existing = await findExisting(env, ownerId, idempotencyKey);
+    if (existing) {
+      if (existing.sha256 !== digest) return response(json, { error: "MEDIA_IDEMPOTENCY_CONFLICT" }, 409);
+      return response(json, { asset: existing, reused: true }, 200);
+    }
+
+    const id = crypto.randomUUID();
+    const key = "media/" + kind + "/" + id;
+    await env.MEDIA_BUCKET.put(key, validated.bytes, {
+      httpMetadata: { contentType: validated.content_type, cacheControl: "private, no-store" },
+      customMetadata: { owner_id: ownerId, asset_id: id, kind, sha256: digest }
+    });
+    try {
+      const inserted = await env.DB.prepare(
+        "INSERT OR IGNORE INTO media_assets(id,owner_id,kind,object_key,content_type,size_bytes,sha256,idempotency_key,status) VALUES(?,?,?,?,?,?,?,?, 'stored')"
+      ).bind(id, ownerId, kind, key, validated.content_type, validated.size_bytes, digest, idempotencyKey).run();
+      if (Number(inserted.meta?.changes || 0) !== 1) {
+        await env.MEDIA_BUCKET.delete(key).catch(() => {});
+        const raced = await findExisting(env, ownerId, idempotencyKey);
+        if (raced && raced.sha256 === digest) return response(json, { asset: raced, reused: true }, 200);
+        return response(json, { error: "MEDIA_IDEMPOTENCY_CONFLICT" }, 409);
+      }
+    } catch (error) {
+      await env.MEDIA_BUCKET.delete(key).catch(() => {});
+      throw error;
+    }
+    try {
+      await logSecurity(env, {
+        type: "media.asset_uploaded", actor_type: "founder", actor_id: ownerId, role: session.role,
+        outcome: "success", resource_type: "media_asset", resource_id: id,
+        request_id: idempotencyKey, metadata: { kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest }
+      });
+    } catch {
+      await env.DB.prepare("DELETE FROM media_assets WHERE id=? AND owner_id=?").bind(id, ownerId).run().catch(() => {});
+      await env.MEDIA_BUCKET.delete(key).catch(() => {});
+      throw new Error("MEDIA_AUDIT_PERSISTENCE_FAILED");
+    }
+    return response(json, {
+      asset: { id, kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest, status: "stored" },
+      reused: false
+    }, 201);
+    } catch (error) {
+      const code = String(error?.message || error);
+      const status = code === "MEDIA_SIZE_LIMIT_EXCEEDED" ? 413
+        : code === "MEDIA_CONTENT_TYPE_NOT_ALLOWED" || code === "MEDIA_FILE_SIGNATURE_MISMATCH" ? 415
+        : code === "MEDIA_AUDIT_PERSISTENCE_FAILED" ? 503
+        : code.startsWith("MEDIA_") ? 422 : 503;
+      return response(json, { error: code.startsWith("MEDIA_") ? code : "MEDIA_UPLOAD_FAILED" }, status);
+    }
+  }
+
+  if (request.method === "GET" && url.pathname === collectionPath) {
+    const rows = await env.DB.prepare(
+      "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 100"
+    ).bind(String(session.actor_id || "founder")).all();
+    return response(json, { assets: rows.results || [] });
+  }
+
+  const match = url.pathname.match(/^\/api\/admin\/media-assets\/([0-9a-f-]{36})$/i);
+  if (request.method === "GET" && match) {
+    const asset = await env.DB.prepare(
+      "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE id=? AND owner_id=?"
+    ).bind(match[1], String(session.actor_id || "founder")).first();
+    return asset ? response(json, { asset }) : response(json, { error: "Media asset not found" }, 404);
+  }
+  return response(json, { error: "Method not allowed" }, 405);
+}
