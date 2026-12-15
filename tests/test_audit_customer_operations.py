@@ -23,6 +23,10 @@ class AuditCustomerOperationsTests(unittest.TestCase):
         self.assertIn("pollHumanReplies", WEBCHAT)
         self.assertIn('const API=""', WEBCHAT)
 
+    def test_research_training_requires_successful_tavily_test(self):
+        admin = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn('integrations?.integrations?.tavily?.test_status==="success"', admin)
+
     def test_new_read_tools_are_scoped_and_disabled_side_effects_are_not_added(self):
         self.assertIn("'crm.lead.read'", MIGRATION)
         self.assertIn("'customer.conversation.read'", MIGRATION)
