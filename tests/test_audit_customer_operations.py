@@ -18,7 +18,7 @@ class AuditCustomerOperationsTests(unittest.TestCase):
         self.assertIn("customer.conversation_human_reply", WORKER)
 
     def test_public_webchat_only_returns_consented_human_replies(self):
-        self.assertIn("conversation.consent_status!==\'granted\'", WORKER)
+        self.assertIn('conversation.consent_status!=="granted"', WORKER)
         self.assertIn("sender_type=\'human\' AND direction=\'outbound\'", WORKER)
         self.assertIn("pollHumanReplies", WEBCHAT)
         self.assertIn('const API=""', WEBCHAT)
