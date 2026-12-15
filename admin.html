@@ -111,6 +111,7 @@ td,th{padding:13px 11px}
 </nav></div><div><div class="nav-label">Operação comercial</div><nav class="nav" aria-label="Operações e gestão">
 <button type="button" data-page="leads"><span class="ico">♧</span> CRM e leads</button>
 <button type="button" data-page="editorial"><span class="ico">✦</span> Conteúdo e campanhas</button>
+<button type="button" data-page="socialhub"><span class="ico">◉</span> Hub Social</button>
 <button type="button" data-page="integrations"><span class="ico">⌘</span> Integrações</button>
 <button type="button" data-page="training"><span class="ico">✦</span> Formação dos agentes</button>
 <button type="button" data-page="customers"><span class="ico">◷</span> Atendimento e marcações</button>
@@ -204,6 +205,29 @@ td,th{padding:13px 11px}
  <div class="card"><h2 class="section-title">Tráfego pago — limite de segurança</h2><p class="muted">Os pacotes podem conter público, ângulo, copy, variantes A/B e prompts criativos. Não existe neste módulo qualquer campo de orçamento, cobrança, activação ou lançamento. A aprovação do Fundador não autoriza despesa nem activa campanhas.</p></div>
 </div>
 </section>
+<section id="page-socialhub" class="page hidden">
+<div class="page-head"><div><h1>Hub Social Pechoty</h1><p>Fila central, autorização do Fundador e registo individual de cada rede.</p></div><button id="refreshSocialHub" class="btn secondary">Actualizar</button></div>
+<div class="notice">O Hub prepara e controla despachos. Nesta versão, a ligação ao Metricool é assistida/manual: o Worker não tem credenciais nem chama a API Metricool. Autorizar aqui não publica nem agenda; apenas liberta o pacote para execução manual no Metricool. Registe cada resultado por rede após confirmar a operação externa.</div>
+<div class="grid two" style="margin-top:16px">
+ <div class="card">
+  <h2 class="section-title">Preparar despacho</h2>
+  <form id="socialDispatchForm" class="form-grid">
+   <label class="full">Pacote editorial aprovado<select id="socialPackage" class="field" required><option value="">A carregar pacotes aprovados...</option></select></label>
+   <label class="full">Redes incluídas<select id="socialChannels" class="field" multiple size="5" required></select><small class="muted">Só pode seleccionar redes já incluídas no pacote aprovado.</small></label>
+   <div class="full"><button class="btn" type="submit" id="socialPrepareButton">Preparar despacho</button><span id="socialNotice" class="muted" style="font-size:12px;margin-left:8px"></span></div>
+  </form>
+ </div>
+ <div class="card">
+  <h2 class="section-title">Provedores e ligações</h2>
+  <div id="socialProviders" class="list"><div class="empty">A verificar provedores...</div></div>
+  <p class="muted" style="font-size:11px;margin-top:10px">As credenciais de provedores API, quando aprovadas, serão guardadas exclusivamente como Worker Secrets. Esta tabela não guarda tokens.</p>
+ </div>
+</div>
+<div class="card" style="margin-top:16px">
+ <div class="toolbar"><h2 class="section-title" style="margin:auto auto auto 0">Fila de distribuição</h2><span class="pill">Controlo por rede</span></div>
+ <div id="socialJobs" class="list"><div class="empty">A carregar despachos...</div></div>
+</div>
+</section>
 <section id="page-integrations" class="page hidden"><div class="page-head"><div><h1>Integrações</h1><p>Estado das ligações externas. Uma integração só é considerada activa depois de configurada e testada.</p></div><button id="refreshIntegrations" class="btn secondary">Verificar</button></div><div class="grid integration-grid" id="integrationGrid"><div class="empty">A verificar...</div></div><div class="notice" style="margin-top:18px">As chaves de API devem ser guardadas como Secrets no Cloudflare Worker. Nunca as coloque no HTML, JavaScript público ou GitHub.</div></section>
 
 <section id="page-training" class="page hidden"><div class="page-head"><div><h1>Formação e avaliação dos agentes</h1><p>Estudar, treinar, praticar, avaliar e corrigir. A certificação exige aprovação independente.</p></div><button id="refreshTraining" class="btn secondary">Actualizar</button></div>
@@ -234,7 +258,7 @@ function agentStatusBadge(status){return status==="active"?'<span class="pill gr
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 async function req(path,opts={}){const r=await fetch(API+path,{...opts,credentials:"same-origin",headers:{"Content-Type":"application/json",...opts.headers}});const d=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&!path.startsWith("/api/auth/")){$("appView").classList.add("hidden");$("loginView").classList.remove("hidden");$("loginError").textContent="A sessão expirou. Entre novamente."}const parts=[d.error||"Falha no pedido",`HTTP ${r.status}`,d.detail].filter(Boolean);throw new Error(parts.join(" — "))}return d}
 function setSidebarOpen(open){const sidebar=$("sidebar"),button=$("mobileMenu");sidebar.classList.toggle("open",open);button.setAttribute("aria-expanded",String(open));button.setAttribute("aria-label",open?"Fechar menu de navegação":"Abrir menu de navegação")}
-function showPage(page){document.querySelectorAll(".page").forEach(x=>x.classList.add("hidden"));$("page-"+page).classList.remove("hidden");document.querySelectorAll("[data-page]").forEach(x=>{const active=x.dataset.page===page;x.classList.toggle("active",active);if(active)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});$("topTitle").textContent=({overview:"Visão geral",chat:"Conversa com Gemini",mothership:"Nave-mãe Pechoty",agents:"Equipa de agentes",tasks:"Tarefas e execução",leads:"CRM e leads",integrations:"Integrações",departments:"Salas virtuais",knowledge:"Memória empresarial",security:"Segurança e permissões",training:"Formação dos agentes",customers:"Atendimento e marcações",editorial:"Conteúdo e campanhas"})[page];setSidebarOpen(false);if(page==="overview")loadOverview();if(page==="mothership")loadMothership();if(page==="agents")loadAgents();if(page==="departments")loadVirtualWorkroom();if(page==="knowledge")loadKnowledge();if(page==="tasks"){loadAgents();loadTasks()}if(page==="leads")loadLeads();if(page==="editorial")loadEditorialPackages();if(page==="integrations")loadIntegrations();if(page==="security")loadSecurity();if(page==="training")loadTraining();if(page==="customers")loadCustomerOps();if(page==="chat")loadIntegrations()}
+function showPage(page){document.querySelectorAll(".page").forEach(x=>x.classList.add("hidden"));$("page-"+page).classList.remove("hidden");document.querySelectorAll("[data-page]").forEach(x=>{const active=x.dataset.page===page;x.classList.toggle("active",active);if(active)x.setAttribute("aria-current","page");else x.removeAttribute("aria-current")});$("topTitle").textContent=({overview:"Visão geral",chat:"Conversa com Gemini",mothership:"Nave-mãe Pechoty",agents:"Equipa de agentes",tasks:"Tarefas e execução",leads:"CRM e leads",integrations:"Integrações",departments:"Salas virtuais",knowledge:"Memória empresarial",security:"Segurança e permissões",training:"Formação dos agentes",customers:"Atendimento e marcações",editorial:"Conteúdo e campanhas",socialhub:"Hub Social"})[page];setSidebarOpen(false);if(page==="overview")loadOverview();if(page==="mothership")loadMothership();if(page==="agents")loadAgents();if(page==="departments")loadVirtualWorkroom();if(page==="knowledge")loadKnowledge();if(page==="tasks"){loadAgents();loadTasks()}if(page==="leads")loadLeads();if(page==="editorial")loadEditorialPackages();if(page==="socialhub")loadSocialHub();if(page==="integrations")loadIntegrations();if(page==="security")loadSecurity();if(page==="training")loadTraining();if(page==="customers")loadCustomerOps();if(page==="chat")loadIntegrations()}
 async function login(){const password=$("password").value,email=$("loginEmail").value.trim(),code=$("loginCode").value.trim();try{await req("/api/auth/login",{method:"POST",body:JSON.stringify({password,...(email?{email,code}:{})})});$("password").value="";$("loginError").textContent="";$("loginView").classList.add("hidden");$("appView").classList.remove("hidden");showPage("overview")}catch(e){$("loginError").textContent=e.message}}
 async function logout(){try{await req("/api/auth/logout",{method:"POST",body:"{}"})}catch{}$("appView").classList.add("hidden");$("loginView").classList.remove("hidden");conversationId="";$("password").value="";$("loginError").textContent=""}
 
@@ -325,6 +349,69 @@ $("taskRows").addEventListener("click",async e=>{
  finally{b.disabled=false;b.textContent="Executar"}
 });
 $("taskRows").addEventListener("change",async e=>{const el=e.target;if(!el.dataset.task)return;el.disabled=true;try{await req("/api/admin/tasks/"+el.dataset.task,{method:"PATCH",body:JSON.stringify({status:el.value})})}catch(err){alert(err.message);await loadTasks()}finally{el.disabled=false}});$("toggleArchivedTasks").addEventListener("click",()=>{showArchivedTasks=!showArchivedTasks;loadTasks()});$("refreshTasks").addEventListener("click",loadTasks);$("agentCreateForm").addEventListener("submit",async e=>{e.preventDefault();$("agentCreateNotice").textContent="A criar agente...";try{await req("/api/admin/agents",{method:"POST",body:JSON.stringify({code:$("newAgentCode").value,name:$("newAgentName").value,department:$("newAgentDepartment").value,purpose:$("newAgentPurpose").value,brain:$("newAgentBrain").value,model_provider:$("newAgentProvider").value,model_id:$("newAgentModel").value,skills:$("newAgentSkills").value.split(",").map(x=>x.trim()).filter(Boolean),instructions:$("newAgentInstructions").value})});$("agentCreateForm").reset();$("newAgentModel").value="gemini-3.8-flash";$("agentCreateNotice").textContent="Agente criado.";await loadAgents();await loadOverview()}catch(err){$("agentCreateNotice").textContent=err.message}});$("refreshAgents").addEventListener("click",loadAgents);$("refreshOverview").addEventListener("click",loadOverview);
+let socialHubJobs=[],socialApprovedPackages=[];
+const socialChannelLabels={youtube:"YouTube",instagram:"Instagram",tiktok:"TikTok",facebook:"Facebook",pinterest:"Pinterest"};
+const socialJobLabels={awaiting_founder_authorization:"A aguardar autorização do Fundador",authorized_manual_handoff:"Autorizado para execução manual",partially_scheduled:"Parcialmente agendado",scheduled:"Agendado",partially_published:"Parcialmente publicado",published:"Publicado",failed:"Falhado",cancelled:"Cancelado"};
+const socialChannelStatusLabels={awaiting_manual_handoff:"A aguardar execução manual",scheduled:"Agendado",published:"Publicado",failed:"Falhado",cancelled:"Cancelado"};
+function populateSocialChannels(){
+ const item=socialApprovedPackages.find(x=>x.id===$("socialPackage").value);
+ let channels=[];try{channels=JSON.parse(item?.channels_json||"[]")}catch{}
+ $("socialChannels").innerHTML=channels.filter(channel=>socialChannelLabels[channel]).map(channel=>'<option value="'+esc(channel)+'">'+esc(socialChannelLabels[channel])+'</option>').join("");
+}
+async function loadSocialHub(){
+ try{
+  const [hub,packages]=await Promise.all([req("/api/admin/social-hub"),req("/api/admin/editorial-packages?status=approved")]);
+  socialHubJobs=hub.jobs||[];socialApprovedPackages=packages.packages||[];
+  $("socialPackage").innerHTML='<option value="">Seleccione um pacote aprovado</option>'+socialApprovedPackages.map(item=>'<option value="'+esc(item.id)+'">'+esc(item.title)+' · '+esc(new Date(item.scheduled_for).toLocaleString("pt-PT",{timeZone:"Africa/Luanda"}))+'</option>').join("");
+  populateSocialChannels();
+  $("socialPackage").disabled=!hub.can_create||!socialApprovedPackages.length;
+  $("socialChannels").disabled=!hub.can_create;
+  $("socialPrepareButton").disabled=!hub.can_create||!socialApprovedPackages.length;
+  $("socialProviders").innerHTML=(hub.providers||[]).map(provider=>'<div class="list-row"><div><strong>'+esc(provider.provider_key)+'</strong><div class="muted">'+esc(provider.description)+'</div></div><span class="pill '+(provider.status==="connected"?"green":"amber")+'">'+esc(provider.status==="manual_handoff_only"?"Encaminhamento manual":provider.status==="not_configured"?"Não configurado":provider.status)+'</span></div>').join("")||'<div class="empty">Nenhum provedor registado.</div>';
+  $("socialJobs").innerHTML=socialHubJobs.length?socialHubJobs.map(job=>{
+   const channelRows=(job.channels||[]).map(channel=>'<div class="list-row"><div><strong>'+esc(socialChannelLabels[channel.channel]||channel.channel)+'</strong><div class="muted">'+esc(socialChannelStatusLabels[channel.status]||channel.status)+(channel.external_post_id?' · Ref. '+esc(channel.external_post_id):"")+'</div>'+(channel.public_url?'<a href="'+esc(channel.public_url)+'" target="_blank" rel="noopener noreferrer">Abrir publicação</a>':"")+(channel.failure_reason?'<div class="error">'+esc(channel.failure_reason)+'</div>':"")+'</div>'+(hub.can_record&&["authorized_manual_handoff","partially_scheduled","scheduled","partially_published"].includes(job.status)&&channel.status!=="published"?'<button class="btn ghost" data-social-result="'+esc(job.id)+'" data-channel="'+esc(channel.channel)+'">Registar resultado</button>':"")+'</div>').join("");
+   const authorize=hub.can_authorize&&job.status==="awaiting_founder_authorization"?'<button class="btn primary" data-social-authorize="'+esc(job.id)+'">Autorizar execução manual</button>':"";
+   return '<div class="list-row" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong>'+esc(job.package_title)+'</strong><div class="muted">Provedor: Metricool · '+esc(new Date(job.scheduled_for).toLocaleString("pt-PT",{timeZone:"Africa/Luanda"}))+'</div><small class="muted">Criado: '+esc(new Date(job.created_at).toLocaleString("pt-PT",{timeZone:"Africa/Luanda"}))+' · Hash: '+esc(String(job.payload_hash||"").slice(0,16))+'…</small></div><span class="pill '+(job.status==="published"?"green":job.status==="awaiting_founder_authorization"?"amber":"blue")+'">'+esc(socialJobLabels[job.status]||job.status)+'</span></div><div class="list" style="margin-top:8px">'+channelRows+'</div><div style="margin-top:8px">'+authorize+'</div></div>';
+  }).join(""):'<div class="empty">Ainda não existem despachos sociais.</div>';
+ }catch(error){$("socialJobs").innerHTML='<div class="empty">'+esc(error.message)+'</div>';$("socialProviders").textContent="Estado dos provedores indisponível."}
+}
+$("socialPackage").addEventListener("change",populateSocialChannels);
+$("socialDispatchForm").addEventListener("submit",async event=>{
+ event.preventDefault();const packageId=$("socialPackage").value,channels=Array.from($("socialChannels").selectedOptions).map(option=>option.value);
+ if(!packageId||!channels.length){$("socialNotice").textContent="Seleccione um pacote e pelo menos uma rede.";return}
+ if(!confirm("Preparar despacho para "+channels.map(x=>socialChannelLabels[x]).join(", ")+"? Isto não autoriza nem executa publicação."))return;
+ $("socialPrepareButton").disabled=true;$("socialNotice").textContent="A preparar...";
+ try{const result=await req("/api/admin/social-hub/jobs",{method:"POST",body:JSON.stringify({editorial_package_id:packageId,channels})});$("socialNotice").textContent=result.idempotent_reuse?"Despacho já existente; não foi duplicado.":"Despacho preparado. Aguarda autorização do Fundador.";await loadSocialHub()}
+ catch(error){$("socialNotice").textContent=error.message}
+ finally{$("socialPrepareButton").disabled=false}
+});
+$("socialJobs").addEventListener("click",async event=>{
+ const authorize=event.target.closest("[data-social-authorize]");
+ if(authorize){
+  const note=prompt("Confirme que reviu o conteúdo, as redes e a data planeada (mínimo 10 caracteres):");
+  if(note===null)return;if(note.trim().length<10){alert("A fundamentação deve ter pelo menos 10 caracteres.");return}
+  if(!confirm("Autorizar apenas o encaminhamento manual para Metricool? Esta acção não publica nem agenda automaticamente."))return;
+  authorize.disabled=true;
+  try{await req("/api/admin/social-hub/jobs/"+authorize.dataset.socialAuthorize+"/authorize",{method:"POST",body:JSON.stringify({note,confirm_exact_payload:true})});await loadSocialHub();await loadEvents()}
+  catch(error){alert(error.message);await loadSocialHub()}
+  return;
+ }
+ const resultButton=event.target.closest("[data-social-result]");
+ if(resultButton){
+  const status=prompt("Resultado confirmado no Metricool: scheduled, published ou failed");
+  if(status===null)return;
+  const normalized=status.trim().toLowerCase();
+  if(!["scheduled","published","failed"].includes(normalized)){alert("Estado inválido.");return}
+  const external_post_id=prompt("ID ou referência da publicação no Metricool (obrigatório para agendado/publicado):")||"";
+  const public_url=prompt("URL pública da publicação ou URL do agendamento (obrigatória para publicado):")||"";
+  const failure_reason=normalized==="failed"?(prompt("Motivo da falha (mínimo 10 caracteres):")||""):"";
+  if(!confirm("Registar "+normalized+" para "+socialChannelLabels[resultButton.dataset.channel]+"?"))return;
+  resultButton.disabled=true;
+  try{await req("/api/admin/social-hub/jobs/"+resultButton.dataset.socialResult+"/channels/"+resultButton.dataset.channel+"/result",{method:"POST",body:JSON.stringify({status:normalized,external_post_id,public_url,failure_reason})});await loadSocialHub();await loadEvents()}
+  catch(error){alert(error.message);await loadSocialHub()}
+ }
+});
+$("refreshSocialHub").addEventListener("click",loadSocialHub);
 async function loadEditorialPackages(){
  try{
   const d=await req("/api/admin/editorial-packages"),rows=d.packages||[];
