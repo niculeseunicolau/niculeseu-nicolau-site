@@ -53,7 +53,16 @@ export async function handlePipelineRequest({env,request,url,session,json,logEve
    await env.DB.batch(statements);
    await logEvent(env,{department:"Direcção",type:"pipeline.created",actor_type:"founder",actor_id:session.actor_id,entity_type:"pipeline_run",entity_id:runId,message:"Fluxo de produção iniciado: "+title,payload:{template_key:templateKey,template_version:template.version,task_ids:taskIds,external_effects:false}});
    return json({ok:true,id:runId,status:"active",template_key:templateKey,task_ids:taskIds,idempotent_reuse:false},201);
-  }catch(error){return json({error:"Unable to start pipeline",detail:String(error.message||error).slice(0,220)},503)}
+  }catch(error){
+   const message=String(error.message||error);
+   if(message.includes("UNIQUE constraint failed")){
+    try{
+     const recovered=await env.DB.prepare("SELECT id,status FROM pipeline_runs WHERE idempotency_key=?").bind(idempotencyKey).first();
+     if(recovered)return json({ok:true,id:recovered.id,status:recovered.status,idempotent_reuse:true},200);
+    }catch{}
+   }
+   return json({error:"Unable to start pipeline",detail:message.slice(0,220)},503);
+  }
  }
  const review=path.match(/^\/api\/admin\/pipelines\/([0-9a-f-]{36})\/(approve|reject)$/i);
  if(review&&request.method==="POST"){
