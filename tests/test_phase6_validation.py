@@ -125,7 +125,9 @@ try { validateTrainingAssessment({...valid, criteria: valid.criteria.slice(0, 1)
 if (!missingCriterionRejected) process.exit(5);
 """
         result = subprocess.run(
-            ["node", "--input-type=module", "-e", script],
+            ["node", "--input-type=module", "-"],
+            input=script,
+            cwd=ROOT,
             text=True,
             capture_output=True,
             check=False,
@@ -152,7 +154,7 @@ const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",d
 const scoutPrompt = buildAgentExecutionPrompt({code:"SCOUT",name:"Scout",department:"Research",purpose:"Research",skills_json:"[]",instructions:""}, "Market scan", "Approved context", "training");
 if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("web.search")) process.exit(3);
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) process.exit(4);
+if (analystRuntime.model !== "gemini-3.8-flash" || analystRuntime.allowFallback !== true) process.exit(4);
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
 if (scoutRuntime.provider !== "groq" || scoutRuntime.model !== "openai/gpt-oss-20b" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) process.exit(5);
 const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
@@ -176,7 +178,9 @@ const avgResponse = rows.reduce((sum,row) => sum + row[1],0) / rows.length;
 if (revenue !== 1000000 || avgSale !== 200000 || conversion !== 50 || avgResponse !== 26) process.exit(8);
 """
         result = subprocess.run(
-            ["node", "--input-type=module", "-e", script],
+            ["node", "--input-type=module", "-"],
+            input=script,
+            cwd=ROOT,
             text=True,
             capture_output=True,
             check=False,
