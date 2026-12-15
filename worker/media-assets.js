@@ -63,6 +63,7 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
   if (session.role !== "founder") return response(json, { error: "Forbidden" }, 403);
 
   if (request.method === "POST" && url.pathname === collectionPath) {
+    try {
     if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.put !== "function") {
       return response(json, { error: "MEDIA_STORAGE_NOT_CONFIGURED" }, 503);
     }
@@ -111,6 +112,13 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       asset: { id, kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest, status: "stored" },
       reused: false
     }, 201);
+    } catch (error) {
+      const code = String(error?.message || error);
+      const status = code === "MEDIA_SIZE_LIMIT_EXCEEDED" ? 413
+        : code === "MEDIA_CONTENT_TYPE_NOT_ALLOWED" || code === "MEDIA_FILE_SIGNATURE_MISMATCH" ? 415
+        : code.startsWith("MEDIA_") ? 422 : 503;
+      return response(json, { error: code.startsWith("MEDIA_") ? code : "MEDIA_UPLOAD_FAILED" }, status);
+    }
   }
 
   if (request.method === "GET" && url.pathname === collectionPath) {
