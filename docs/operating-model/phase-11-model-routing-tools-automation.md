@@ -234,5 +234,6 @@ O critério de fecho de qualquer fase segue agora o documento `docs/operating-mo
 - A remoção usa estados stored → quarantined → deleted, registo de pedido, remoção do objecto R2, persistência final e auditoria.
 - Se R2 ou D1 falhar após a quarentena, a operação permanece recuperável por repetição do pedido; se a auditoria final falhar depois da remoção, o retry regista a reconciliação.
 - A interface pede confirmação, distingue disponível/a remover/removido, permite repetir uma remoção pendente e não oferece download para activos em quarentena.
+- O GET de listagem informa storage_ready com base nas operações R2 necessárias. A UI começa com upload desactivado e mantém upload/preview/remoção bloqueados quando o storage não está pronto ou quando a rota não pode ser autorizada.
 - O contrato detalhado está em docs/operating-model/phase-11c-media-library-contract.md.
 - Esta extensão está em validação CI/preview; não está integrada até o PR ser aprovado e merged.
