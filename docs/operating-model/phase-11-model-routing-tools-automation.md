@@ -13,7 +13,7 @@ This phase belongs to the Pechoty Entertainment repository and Cloudflare Worker
 ## Verified baseline
 
 - Worker currently supports Gemini, Groq and Cloudflare Workers AI.
-- Tavily-backed `web.search` is permission-gated for SCOUT and RESEARCH.
+- Tavily-backed `web.search` is permission-gated for SCOUT and RESEARCH and fails closed unless both `TAVILY_FREE_QUOTA_CONFIRMED` and `TAVILY_PAID_OVERAGE_DISABLED` are explicitly `true`; both default to `false` in normal and preview Wrangler configuration.
 - The current executable tool catalogue documents `knowledge.search`, `web.search` and `crm.lead.create`. The last tool is restricted to SALES and SUPPORT.
 - Tool execution is recorded with idempotency keys; permissions default to deny; tools requiring human approval are excluded from autonomous execution.
 - The dispatcher executes at most one eligible task per five-minute Cron cycle, respects predecessor dependencies, bounded retries, leases and Africa/Luanda work schedules.
@@ -131,7 +131,7 @@ Until those checks are complete, mark Teamily as `MANUAL_EVALUATION`, not connec
 ## Verified progress — 15 December 2026
 
 - **11A — complete as code delivery:** PR #31 is merged into `main`; GitHub Actions passed. This does not activate any provider: the free-quota and billing-policy flags remain closed until verified in the provider accounts.
-- **11C — integrated:** PR #44 is merged into `main`. It adds a bounded, read-only reader for files in the allowlisted public Pechoty repository. It has no repository write or code execution permission; migration `0022` is not applied to production. Image generation and audio transcription remain unimplemented.
+- **11C — integrated as code, runtime hardening in progress:** PR #44 adds a bounded, read-only reader for files in the public Pechoty repository. The reader now enforces a path allowlist (`README.md`, `worker/`, `tests/`, `docs/operating-model/`) and has no repository write or code execution permission. Tavily search is blocked unless free quota and disabled paid overage are both explicitly confirmed; defaults remain closed. Image generation and audio transcription remain unimplemented. Migration `0022` is not applied to production.
 - **11D — integrated as code:** PR #43 adds the agent-to-tool capability matrix and PR #46 adds the reusable production pipeline engine; both are merged into `main`. The matrix is role-level eligibility only; D1 grants, provider readiness and actual execution are checked separately. The pipeline engine reuses the existing durable task queue and dependency graph. Migration `0024` is present in `main` but has not been applied to production D1.
 - **11B — blocked:** QwenCloud requires account-level confirmation of the exact model, region, free quota, expiry and overage controls, followed by secure credential setup. No key is requested or stored in this phase.
 - **11E — manual evaluation only:** Teamily AI has no verified supported API/connector contract for this Worker; it is not a live integration.
