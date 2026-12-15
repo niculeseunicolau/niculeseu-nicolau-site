@@ -367,6 +367,22 @@ if (revenue !== 1000000 || avgSale !== 200000 || conversion !== 50 || avgRespons
         self.assertEqual(db.execute("SELECT enabled FROM agent_tool_catalog WHERE tool_key='booking.confirm'").fetchone()[0], 0)
         self.assertIsNotNone(db.execute("SELECT migration_id FROM d1_migrations WHERE migration_id='0012_agent_execution_tools'").fetchone())
         db.close()
+    def test_migration_prefixes_are_unique_except_documented_legacy_pairs(self) -> None:
+        migrations = sorted((ROOT / "migrations").glob("*.sql"))
+        prefixes: dict[str, list[str]] = {}
+        for migration in migrations:
+            prefix = migration.name.split("_", 1)[0]
+            prefixes.setdefault(prefix, []).append(migration.name)
+        duplicates = {key for key, values in prefixes.items() if len(values) > 1}
+        self.assertEqual(duplicates, {"0003", "0017"})
+        self.assertTrue((ROOT / "migrations" / "0019_operational_archive_editorial_and_retry_recovery.sql").exists())
+        self.assertTrue((ROOT / "migrations" / "0020_social_hub_dispatch.sql").exists())
+        self.assertTrue((ROOT / "migrations" / "0021_event_driven_read_tools.sql").exists())
+        migration_0021 = (ROOT / "migrations" / "0021_event_driven_read_tools.sql").read_text(encoding="utf-8")
+        self.assertIn("'crm.lead.read'", migration_0021)
+        self.assertIn("'customer.conversation.read'", migration_0021)
+        self.assertIn("'medium'", migration_0021)
+
 
 if __name__ == "__main__":
     unittest.main()
