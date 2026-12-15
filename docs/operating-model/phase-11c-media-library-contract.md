@@ -57,7 +57,7 @@ Respostas:
 
 ### GET /api/admin/media-assets
 
-**Objectivo:** listar até 100 metadados do proprietário autenticado. Não devolve object keys, URLs públicas ou dados de outros proprietários.
+**Objectivo:** listar até 100 metadados do proprietário autenticado e devolver storage_ready, calculado pela presença dos métodos R2 put/get/delete. Não devolve object keys, URLs públicas ou dados de outros proprietários. A UI mantém upload, preview e remoção desactivados até storage_ready ser true; erro de autorização/configuração mantém o módulo bloqueado.
 
 ### GET /api/admin/media-assets/:id
 
