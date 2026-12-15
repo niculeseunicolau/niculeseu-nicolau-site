@@ -103,11 +103,17 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       await env.MEDIA_BUCKET.delete(key).catch(() => {});
       throw error;
     }
-    await logSecurity(env, {
-      type: "media.asset_uploaded", actor_type: "founder", actor_id: ownerId, role: session.role,
-      outcome: "success", resource_type: "media_asset", resource_id: id,
-      request_id: idempotencyKey, metadata: { kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest }
-    });
+    try {
+      await logSecurity(env, {
+        type: "media.asset_uploaded", actor_type: "founder", actor_id: ownerId, role: session.role,
+        outcome: "success", resource_type: "media_asset", resource_id: id,
+        request_id: idempotencyKey, metadata: { kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest }
+      });
+    } catch {
+      await env.DB.prepare("DELETE FROM media_assets WHERE id=? AND owner_id=?").bind(id, ownerId).run().catch(() => {});
+      await env.MEDIA_BUCKET.delete(key).catch(() => {});
+      throw new Error("MEDIA_AUDIT_PERSISTENCE_FAILED");
+    }
     return response(json, {
       asset: { id, kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest, status: "stored" },
       reused: false
