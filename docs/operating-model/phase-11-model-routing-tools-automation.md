@@ -198,16 +198,17 @@ The media safety boundary is implemented in `worker/media.js` and surfaced in th
 - The module validates prompt length, MIME allowlists, byte limits and file signatures before any storage write. Storage writes require an actual bucket binding and use private/no-store metadata.
 - The existing role matrix continues to hide `image.generate` and `audio.transcribe`; no D1 migration or production binding change is included.
 - CI tests cover fail-closed billing/quota gates, adapter-not-implemented state, prompt validation, file signatures, size/MIME rejection and storage failure handling.
-- Input upload route, authenticated asset ownership, audio duration inspection, provider response normalization and actual image/audio adapters remain future implementation work. No claim of operational media generation or transcription is made.
+- Authenticated upload and owner-checked private content retrieval are implemented in PR #54 and PR #55. Audio duration inspection, provider response normalization and actual image/audio adapters remain future work. No claim of operational media generation or transcription is made.
 
 
-## Owned media asset boundary — PR pending
+## Owned media asset boundary — PR #54 merged
 
-The authenticated media asset routes are introduced in the implementation branch, behind the founder-only `media.manage` permission:
-- `POST /api/admin/media-assets`: accepts raw binary with `X-Media-Kind` and an idempotent `X-Request-Id`.
-- `GET /api/admin/media-assets` and `GET /api/admin/media-assets/:id`: return metadata scoped to the authenticated founder identity; no public object URL is returned.
-- Image and audio MIME allowlists, binary signature validation, bounded streaming reads, SHA-256 integrity, owner-scoped idempotency, private/no-store R2 metadata and security audit are enforced.
-- A failed audit write triggers cleanup and does not return success.
+The founder-only `media.manage` routes provide:
+- `POST /api/admin/media-assets`: bounded raw binary upload with `X-Media-Kind` and idempotent `X-Request-Id`.
+- `GET /api/admin/media-assets` and `GET /api/admin/media-assets/:id`: metadata scoped to the authenticated founder identity.
+- `GET /api/admin/media-assets/:id/content`: private R2 object streaming after owner verification; no public object URL.
+- Image/audio MIME allowlists, binary signature validation, bounded streaming reads, SHA-256 integrity, owner-scoped idempotency, private/no-store response metadata and security audit.
+- A failed upload audit write triggers cleanup and does not return success. Content reads are also audited.
 - Migration `0025_owned_media_assets.sql` creates a separate metadata registry; it does not reuse the task-linked `documents` table.
 
-**Not active in production:** migration 0025 is not applied, no `MEDIA_BUCKET` R2 binding is declared or verified, no deployment was performed, and no real upload or provider call was made. Upload requests return `MEDIA_STORAGE_NOT_CONFIGURED` until the R2 binding exists. Image generation and transcription remain disabled; this upload path does not enable Workers AI adapters.
+**Not active in production:** migration 0025 is not applied, no `MEDIA_BUCKET` R2 binding is declared or verified, no production deployment was performed, and no real upload or provider call was made. Requests fail closed until the R2 binding and D1 migration are separately approved and configured. Image generation and transcription remain disabled; asset storage does not enable Workers AI adapters.
