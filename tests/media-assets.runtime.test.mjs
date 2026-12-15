@@ -11,7 +11,7 @@ const headers = (extra = {}) => ({
   ...extra
 });
 
-function fixture() {
+function fixture({ auditFails = false, bucketEnabled = true } = {})
   const rows = new Map();
   const objects = new Map();
   const events = [];
@@ -47,7 +47,7 @@ function fixture() {
     async put(key, bytes, options) { objects.set(key, { bytes, options }); },
     async delete(key) { objects.delete(key); }
   };
-  return { env: { DB, MEDIA_BUCKET }, rows, objects, events, logSecurity: async e => events.push(e) };
+  return { env: { DB, ...(bucketEnabled ? { MEDIA_BUCKET } : {}) }, rows, objects, events, logSecurity: async e => { if (auditFails) throw new Error("audit unavailable"); events.push(e); } };
 }
 
 async function call(f, request, actor = "founder", role = "founder") {
@@ -120,6 +120,14 @@ test("oversized and signature-mismatched uploads are rejected before storage", a
   const invalid = await call(f, new Request("https://unit.test/api/admin/media-assets", {
     method: "POST", headers: headers(), body: new Uint8Array([1,2,3,4])
   }));
-  assert.equal(invalid.status, 422);
+  assert.equal(invalid.status, 415);
+  assert.equal(f.objects.size, 0);
+});
+
+test("audit failure removes stored object and metadata instead of reporting success", async () => {
+  const f = fixture({ auditFails: true });
+  const response = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: png }));
+  assert.equal(response.status, 503);
+  assert.deepEqual([...f.rows.keys()], []);
   assert.equal(f.objects.size, 0);
 });
