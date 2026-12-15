@@ -85,6 +85,11 @@ class ReusablePipelineTests(unittest.TestCase):
         ]:
             self.assertIn(marker, ADMIN)
 
+    def test_concurrent_pipeline_creation_recovers_idempotently(self):
+        self.assertIn("UNIQUE constraint failed", MODULE)
+        self.assertIn("SELECT id,status FROM pipeline_runs WHERE idempotency_key=?", MODULE)
+        self.assertIn("idempotent_reuse:true", MODULE)
+
     def test_operating_model_records_migration_and_production_boundary(self):
         self.assertIn("0024_reusable_production_pipelines", DOCS)
         self.assertIn("não foi aplicado", DOCS.lower())
