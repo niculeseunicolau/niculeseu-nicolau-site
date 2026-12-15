@@ -152,6 +152,15 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       "SELECT id,owner_id,object_key,content_type,size_bytes,sha256,status FROM media_assets WHERE id=? AND owner_id=?"
     ).bind(contentMatch[1], ownerId).first();
     if (!asset || asset.status !== "stored") return response(json, { error: "Media asset not found" }, 404);
+    let uploadAudit;
+    try {
+      uploadAudit = await env.DB.prepare(
+        "SELECT id FROM security_audit_log WHERE event_type='media.asset_uploaded' AND resource_id=? AND outcome='success' LIMIT 1"
+      ).bind(asset.id).first();
+    } catch {
+      return response(json, { error: "MEDIA_AUDIT_LOOKUP_FAILED" }, 503);
+    }
+    if (!uploadAudit) return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
     const object = await env.MEDIA_BUCKET.get(asset.object_key);
     if (!object) return response(json, { error: "Media object not found" }, 404);
     try {
