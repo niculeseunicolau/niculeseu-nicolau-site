@@ -45,6 +45,10 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
         self.assertIn('x.status==="quarantined"?"Repetir remoção":"Remover"', ADMIN)
         self.assertIn('x.status==="stored"||x.status==="quarantined"', ADMIN)
 
+    def test_upload_failure_refreshes_quarantine_and_delete_resets_upload_key(self):
+        self.assertIn('notice.textContent=error.message+" · A configuração de produção pode ainda estar bloqueada.";await loadMediaAssets()', ADMIN)
+        self.assertIn('$("mediaFile").value="";mediaUploadRequestId="";await loadMediaAssets()', ADMIN)
+
     def test_deleted_or_quarantined_assets_are_not_offered_for_download(self):
         self.assertIn('x.status==="stored"?\'<a class="btn ghost"', ADMIN)
         self.assertIn('mediaStorageReady?"Sem ficheiro activo":"Armazenamento indisponível"', ADMIN)
