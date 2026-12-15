@@ -90,6 +90,10 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/training")return "agents.read";
  if(m==="POST"&&/^\/api\/admin\/training\/[A-Z0-9_-]+\/practice$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/customer-workspaces")return "leads.read";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/conversations$/i.test(path))return "leads.read";
+ if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/conversations\/[0-9a-f-]{36}\/messages$/i.test(path))return "leads.read";
+ if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/conversations\/[0-9a-f-]{36}\/messages$/i.test(path))return "leads.update";
+ if(m==="PATCH"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/appointments\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
  if(m==="POST"&&path==="/api/admin/customer-workspaces")return "leads.update";
  if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.read";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/services$/i.test(path))return "leads.update";
@@ -101,6 +105,7 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
+ if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
  if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
@@ -589,6 +594,23 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
     env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(result),existing.id)
    ]);
    return {tool:toolKey,status:"completed",result,reused:false};
+  }
+  if(toolKey==="crm.lead.read"){
+   const leadId=String(args.lead_id||"").trim();
+   if(!/^[0-9a-f-]{36}$/i.test(leadId))throw new Error("CRM_LEAD_ID_INVALID");
+   const lead=await env.DB.prepare("SELECT id,service,message,source,status,locale,created_at,updated_at FROM leads WHERE id=?").bind(leadId).first();
+   if(!lead)throw new Error("CRM_LEAD_NOT_FOUND");
+   result={lead,contact_fields_excluded:true,read_only:true};
+   return await finish(result);
+  }
+  if(toolKey==="customer.conversation.read"){
+   const conversationId=String(args.conversation_id||"").trim();
+   if(!/^[0-9a-f-]{36}$/i.test(conversationId))throw new Error("CUSTOMER_CONVERSATION_ID_INVALID");
+   const conversation=await env.DB.prepare("SELECT c.id,c.workspace_id,c.channel,c.status,c.consent_status,c.last_message_at,c.created_at,w.name AS business_name,w.business_type FROM customer_conversations c JOIN client_workspaces w ON w.id=c.workspace_id WHERE c.id=?").bind(conversationId).first();
+   if(!conversation)throw new Error("CUSTOMER_CONVERSATION_NOT_FOUND");
+   const messages=await env.DB.prepare("SELECT direction,content,sender_type,created_at FROM customer_messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 40").bind(conversationId).all();
+   result={conversation,messages:messages.results||[],read_only:true};
+   return await finish(result);
   }
   if(toolKey==="document.create"){
    const title=String(args.title||"").trim().slice(0,180);
