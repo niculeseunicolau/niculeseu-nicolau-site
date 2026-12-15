@@ -70,7 +70,7 @@ class Phase13EditorialWorkflowTests(unittest.TestCase):
         for source in [rules, marketing, creator, producer, skill]:
             self.assertIn("needs_human_review", source)
         self.assertIn("Fundador (PCA)", truth)
-        self.assertIn("YouTube, Instagram, TikTok e Facebook", truth)
+        self.assertIn("YouTube, Instagram, TikTok, Facebook e Pinterest", truth)
         self.assertIn("0–3s", rules)
         self.assertIn("0–3 seconds", producer)
         self.assertIn("three visual-search keywords", producer)
