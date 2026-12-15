@@ -59,7 +59,7 @@ async function call(f, request, actor = "founder", role = "founder") {
   return handleMediaAssetRequest({
     env: f.env, request, url: new URL(request.url),
     session: { actor_id: actor, role }, json,
-    logSecurity: f.logSecurity
+    logSecurity: async (_env, event) => f.logSecurity(event)
   });
 }
 
