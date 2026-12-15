@@ -135,17 +135,29 @@ The combined feature branch is tracked in [PR #40](https://github.com/niculeseun
 
 Phase 6 code and migration `0011`, Phase 7A migration `0012`, and Phase 7B migrations `0013`–`0014` are integrated. Phase 7A is not yet certified: no successful production tool execution or Tavily-backed end-to-end research run has been recorded. Phase 7B dispatcher infrastructure is deployed, but its first scheduled production run and retry/lease recovery behaviour still require live verification. Dependent agents now receive the completed outputs of predecessor tasks. Phase 8 code is integrated, but independent semantic verification, production D1 migrations and integrated runtime smoke tests remain open; do not certify the phase as operational. The production Pages deployment is built from `main`.
 
-## Audit remediation status — 15 December 2026
+## Audit remediation status — completed 15 December 2026
 
-A dedicated correction branch is being validated: `fix/audit-p0-p4-2026-12-15`. The production D1 database was checked read-only before edits: migration ledger `0019` and `0020` are present, and the fixed agent roster contains 12 agents. A Cloudflare D1 export was created before the new migration was proposed.
+The audit corrections were merged into `main` in commit `1fb977767c011ec6de8226e0c4b0cdd3270ff77b` (PR #41).
 
-- `0021_event_driven_read_tools.sql` was applied once to the production D1 database on 15 December 2026 after a pre-change export. Post-migration verification confirmed 12 agents, two enabled read-only tool catalog entries, three CRM-read grants and two conversation-read grants. The migration ledger contains `0021_event_driven_read_tools`. Never replay `0019`, `0020` or `0021` against this production database.
-- `automation_events` is a legacy table. `operational_events` is the active event log. Keep the legacy table intact; do not delete it as part of this remediation.
-- `worker/index.js` and `admin.html` remain large monolithic files. Their extraction into domain modules is documented maintenance debt and should be done separately with parity tests; it is not safe to combine a broad refactor with this reliability correction.
-- AI free-quota and data-policy confirmations remain disabled in configuration. A configured API secret is not proof of a free quota or acceptable data policy; model execution stays blocked until those confirmations are legitimately established.
-- Public publishing, external messages, contracts, payments and appointment confirmations remain behind human approval. A queued internal task, generated document or successful integration test does not prove an external action occurred.
+### Verified production state
 
-The correction branch is not production until its automated checks pass, its changes are merged and deployed, and post-deployment smoke tests confirm the Worker and Pages proxy. The D1 migration is already present and verified.
+- **CI:** GitHub Actions `phase6-validation` passed on the merged `main` commit. The suite ran 78 tests with result `OK`.
+- **Cloudflare Pages:** production deployment `3f86af6b-bcb2-4cf3-8769-1489a0b34ce3` completed successfully from `main`. The public site and private admin login page were fetched successfully.
+- **Worker:** `niculeseu-company-api` version 142 is deployed with 100% traffic via deployment `7ff28c50-a08a-48cf-833c-c69b2d06c7ba`. Version 141 remains available in deployment history for rollback.
+- **Health:** `GET /health` returned `status: ok`; D1 and phases 5, 6, 7, 7B, 14 and 15 report `ready`.
+- **D1:** an export/bookmark was created before migration 0021. Production migrations 0019 and 0020 were already present and were not replayed. Migration `0021_event_driven_read_tools` was applied once and verified: 12 active agents, two enabled read-only tools, three CRM-read grants and two consented-conversation-read grants.
+- **Roster:** exactly 12 official agents are preserved. Agent creation outside that roster is disabled.
+- **Webchat:** the public webchat is same-origin through the Pages proxy; human responses require granted consent and are displayed to the corresponding session. The admin inbox and manual appointment decisions are deployed.
+- **Documents and operations:** generated-document listing, persisted integration test states, event-driven task routing and evidence-based autonomy/recovery metrics are deployed.
+
+### Deliberate operational gates and remaining limits
+
+- Gemini, Groq and Workers AI credentials are present, but free-quota and applicable data-policy confirmations remain false. The health endpoint reports `configured_ai_providers: 0` and the independent evaluator as `not_configured`. AI execution is intentionally blocked until the zero-cost eligibility and data policy are verified; a secret alone is not proof of free usage.
+- Image generation and audio transcription are not exposed as agent tools until real handlers and storage paths exist.
+- WhatsApp and Notion are not live integrations. Social publishing remains a governed manual handoff; public posting, payments and contracts require human approval.
+- `worker/index.js` and `admin.html` remain large monolithic files. Splitting them into domain modules is documented maintenance debt and should be done separately with parity tests.
+- The external Version URL fetch returned HTTP 403 from the external fetch service; this was not treated as a successful HTTP smoke test. Cloudflare's deployment API confirms Worker version 142 at 100%, and the public `/health` endpoint returned `ok`.
+
 
 ## Deployment
 
