@@ -52,6 +52,13 @@ class Phase1ExecutiveUiTests(unittest.TestCase):
         self.assertIn('data-page="security"', html)
         self.assertIn('id="loginForm"', html)
 
+    def test_twelve_agents_have_distinct_role_specific_vector_avatars(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        for code in ["MOTHER", "ADMIN", "ANALYST", "COMMUNITY", "CREATOR", "MARKETING", "OPERATIONS", "PRODUCER", "RESEARCH", "SALES", "SCOUT", "SUPPORT"]:
+            self.assertIn(code + ":{", html)
+        self.assertIn("design.glyph", html)
+        self.assertNotIn("const palettes=", html)
+
     def test_public_site_javascript_parses(self):
         result = subprocess.run(
             ["node", "--check", str(ROOT / "app.js")],
