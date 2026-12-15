@@ -1,6 +1,7 @@
 import { verifyTaskResult } from "./verification.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError } from "./usage.js";
+import { handlePipelineRequest } from "./pipelines.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
@@ -107,6 +108,9 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
+ if(m==="GET"&&path==="/api/admin/pipelines")return "pipelines.read";
+ if(m==="POST"&&path==="/api/admin/pipelines")return "pipelines.create";
+ if(m==="POST"&&/^\/api\/admin\/pipelines\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path))return "pipelines.review";
  if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
  if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
@@ -1189,6 +1193,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   await logSecurity(env,{type:"auth.permission_denied",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:requiredPermission||"route_not_registered",resource_type:"route",resource_id:request.method+" "+url.pathname,request_id:request.headers.get("CF-Ray")||null}).catch(()=>{});
   return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);
  }
+ const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
+ if(pipelineResponse)return pipelineResponse;
  const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
  if(enableWebchatMatch&&request.method==="POST"){
   const workspace=await env.DB.prepare("SELECT id,slug FROM client_workspaces WHERE id=?").bind(enableWebchatMatch[1]).first();
