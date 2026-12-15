@@ -829,6 +829,10 @@ async function executeTask(env,taskId,triggerType="manual"){
   if(failedTask&&failedTask.code&&failedTask.code!=="MOTHER"){
    await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":"+Number(failedTask.attempt_count||0),title:"Diagnosticar falha numa tarefa",priority:"high",description:"A tarefa "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") falhou na tentativa "+Number(failedTask.attempt_count||0)+". Erro técnico: "+message.slice(0,500)+". Analisa a causa, classifica como recuperável ou permanente e propõe uma correcção. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
   }
+  const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
+  if(failedTask&&failedTask.code&&failedTask.code!=="MOTHER"){
+   await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":"+Number(failedTask.attempt_count||0),title:"Diagnosticar falha numa tarefa",priority:"high",description:"A tarefa "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") falhou na tentativa "+Number(failedTask.attempt_count||0)+". Erro técnico: "+message.slice(0,500)+". Analisa a causa, classifica como recuperável ou permanente e propõe uma correcção. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
+  }
   return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
  }
 }
