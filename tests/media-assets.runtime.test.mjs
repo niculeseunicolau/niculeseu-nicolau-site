@@ -177,6 +177,9 @@ test("audit failure quarantines the upload and prevents false idempotent success
   const retry = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "POST", headers: headers(), body: png }));
   assert.equal(retry.status, 503);
   assert.equal((await retry.json()).error, "MEDIA_ASSET_RECOVERY_REQUIRED");
+  const content = await call(f, new Request("https://unit.test/api/admin/media-assets/" + asset.id + "/content"), "founder");
+  assert.equal(content.status, 503);
+  assert.equal((await content.json()).error, "MEDIA_AUDIT_PERSISTENCE_FAILED");
 });
 
 test("media deletion is owner-scoped, audited, and retry-safe", async () => {
