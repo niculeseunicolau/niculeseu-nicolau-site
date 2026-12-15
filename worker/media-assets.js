@@ -122,6 +122,7 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       const code = String(error?.message || error);
       const status = code === "MEDIA_SIZE_LIMIT_EXCEEDED" ? 413
         : code === "MEDIA_CONTENT_TYPE_NOT_ALLOWED" || code === "MEDIA_FILE_SIGNATURE_MISMATCH" ? 415
+        : code === "MEDIA_AUDIT_PERSISTENCE_FAILED" ? 503
         : code.startsWith("MEDIA_") ? 422 : 503;
       return response(json, { error: code.startsWith("MEDIA_") ? code : "MEDIA_UPLOAD_FAILED" }, status);
     }
