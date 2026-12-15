@@ -38,7 +38,7 @@ function fixture({ auditFails = false, bucketEnabled = true } = {}) {
           if (sql.startsWith("UPDATE media_assets SET status=")) {
             const row = rows.get(params[0]);
             if (!row || row.owner_id !== params[1]) return { meta: { changes: 0 } };
-            const nextStatus = sql.includes("status='quarantined'") ? "quarantined" : "deleted";
+            const nextStatus = sql.startsWith("UPDATE media_assets SET status='quarantined'") ? "quarantined" : "deleted";
             const expected = nextStatus === "quarantined" ? "stored" : "quarantined";
             if (row.status !== expected) return { meta: { changes: 0 } };
             row.status = nextStatus;
