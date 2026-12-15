@@ -21,6 +21,12 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, ADMIN)
 
+    def test_upload_is_disabled_until_private_storage_is_confirmed(self):
+        self.assertIn('id="mediaUploadButton" class="btn" type="submit" disabled', ADMIN)
+        self.assertIn('mediaStorageReady=d.storage_ready===true', ADMIN)
+        self.assertIn('uploadButton.disabled=!mediaStorageReady', ADMIN)
+        self.assertIn('catch(e){mediaStorageReady=false;uploadButton.disabled=true', ADMIN)
+
     def test_same_file_retry_reuses_idempotency_key(self):
         self.assertIn('mediaUploadRequestId=""', ADMIN)
         self.assertIn('$("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=', ADMIN)
