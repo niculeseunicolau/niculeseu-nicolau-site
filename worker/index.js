@@ -1672,7 +1672,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    ]);
    const channels=await env.DB.prepare("SELECT id,job_id,channel,status,external_post_id,public_url,scheduled_for,published_at,metrics_json,metrics_collected_at,failure_reason,updated_at FROM social_dispatch_channels ORDER BY updated_at DESC LIMIT 500").all();
    const grouped=new Map();for(const item of channels.results||[]){if(!grouped.has(item.job_id))grouped.set(item.job_id,[]);grouped.get(item.job_id).push(item)}
-   return json({providers:providers.results||[],jobs:(jobs.results||[]).map(job=>({...job,channels:grouped.get(job.id)||[]})),can_authorize:session.role==="founder",can_record:session.role==="founder"});
+   return json({providers:providers.results||[],jobs:(jobs.results||[]).map(job=>({...job,channels:grouped.get(job.id)||[]})),can_create:session.role==="founder",can_authorize:session.role==="founder",can_record:session.role==="founder"});
   }catch(error){return json({error:"Social Hub migration 0020 not applied",detail:String(error.message||error).slice(0,180)},503)}
  }
  if(url.pathname==="/api/admin/social-hub/jobs"&&request.method==="POST"){
