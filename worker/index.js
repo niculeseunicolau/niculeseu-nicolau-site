@@ -253,7 +253,7 @@ async function enqueueEventTask(env,agentCode,details){
  const semantic=Array.isArray(details.semanticCriteria)?details.semanticCriteria.map(x=>String(x||"").trim().slice(0,240)).filter(x=>x.length>=5).slice(0,5):[];
  if(!semantic.length)semantic.push("A entrega deve cumprir o objectivo, usar apenas dados autorizados e não executar acções externas.");
  const criteria={deterministic:{min_length:80,max_length:12000},semantic};
- const inserted=await env.DB.prepare("INSERT OR IGNORE INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','event_trigger',?,?,?,?,?,'standard')")
+ const inserted=await env.DB.prepare("INSERT OR IGNORE INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','event_trigger',?,?,?,?,'standard')")
   .bind(id,String(details.title||"Tarefa gerada por evento").trim().slice(0,160),String(details.description||"").trim().slice(0,4000),agent.id,["low","normal","high","urgent"].includes(details.priority)?details.priority:"normal",details.parentTaskId||null,correlationId,JSON.stringify(criteria),idempotencyKey).run();
  const row=await env.DB.prepare("SELECT id FROM tasks WHERE idempotency_key=?").bind(idempotencyKey).first();
  if(Number(inserted.meta?.changes||0)===1){
