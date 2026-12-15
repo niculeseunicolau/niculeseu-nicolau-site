@@ -171,6 +171,75 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
   }
 
   const match = url.pathname.match(/^\/api\/admin\/media-assets\/([0-9a-f-]{36})$/i);
+  if (request.method === "DELETE" && match) {
+    if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.delete !== "function") {
+      return response(json, { error: "MEDIA_STORAGE_NOT_CONFIGURED" }, 503);
+    }
+    const asset = await env.DB.prepare(
+      "SELECT id,owner_id,object_key,status FROM media_assets WHERE id=? AND owner_id=?"
+    ).bind(match[1], ownerId).first();
+    if (!asset) return response(json, { error: "Media asset not found" }, 404);
+    if (asset.status === "deleted") {
+      try {
+        await logSecurity(env, {
+          type: "media.asset_delete_reconciled", actor_type: "founder", actor_id: ownerId, role: session.role,
+          outcome: "success", resource_type: "media_asset", resource_id: asset.id,
+          request_id: request.headers.get("X-Request-Id") || request.headers.get("CF-Ray") || null
+        });
+      } catch {
+        return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
+      }
+      return response(json, { asset: { id: asset.id, status: "deleted" }, reused: true });
+    }
+    if (asset.status !== "stored" && asset.status !== "quarantined") {
+      return response(json, { error: "MEDIA_ASSET_STATE_NOT_DELETABLE" }, 409);
+    }
+    if (asset.status === "stored") {
+      try {
+        await logSecurity(env, {
+          type: "media.asset_delete_requested", actor_type: "founder", actor_id: ownerId, role: session.role,
+          outcome: "info", resource_type: "media_asset", resource_id: asset.id,
+          request_id: request.headers.get("X-Request-Id") || request.headers.get("CF-Ray") || null
+        });
+      } catch {
+        return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
+      }
+      try {
+        const changed = await env.DB.prepare(
+          "UPDATE media_assets SET status='quarantined' WHERE id=? AND owner_id=? AND status='stored'"
+        ).bind(asset.id, ownerId).run();
+        if (Number(changed.meta?.changes || 0) !== 1) {
+          const current = await env.DB.prepare(
+            "SELECT status FROM media_assets WHERE id=? AND owner_id=?"
+          ).bind(asset.id, ownerId).first();
+          if (!current || (current.status !== "quarantined" && current.status !== "deleted")) {
+            return response(json, { error: "MEDIA_ASSET_STATE_CONFLICT" }, 409);
+          }
+          if (current.status === "deleted") return response(json, { asset: { id: asset.id, status: "deleted" }, reused: true });
+        }
+      } catch {
+        return response(json, { error: "MEDIA_METADATA_UPDATE_FAILED" }, 503);
+      }
+    }
+    try {
+      await env.MEDIA_BUCKET.delete(asset.object_key);
+      await env.DB.prepare(
+        "UPDATE media_assets SET status='deleted' WHERE id=? AND owner_id=? AND status='quarantined'"
+      ).bind(asset.id, ownerId).run();
+    } catch {
+      return response(json, { error: "MEDIA_DELETE_RECOVERY_REQUIRED" }, 503);
+    }
+    try {
+      await logSecurity(env, {
+        type: "media.asset_deleted", actor_type: "founder", actor_id: ownerId, role: session.role,
+        outcome: "success", resource_type: "media_asset", resource_id: asset.id,
+        request_id: request.headers.get("X-Request-Id") || request.headers.get("CF-Ray") || null
+      });
+    } catch {
+      return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
+    }
+    return response(json, { asset: { id: asset.id, status: "deleted" }, reused: false });
+  }
   if (request.method === "GET" && match) {
     const asset = await env.DB.prepare(
       "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE id=? AND owner_id=?"
