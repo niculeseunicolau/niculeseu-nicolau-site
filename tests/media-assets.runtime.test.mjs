@@ -94,6 +94,17 @@ test("media upload stores a private object and owner-scoped metadata", async () 
   assert.equal(f.events[0].type, "media.asset_uploaded");
 });
 
+test("media list reports private storage readiness truthfully", async () => {
+  const ready = fixture();
+  const readyResponse = await call(ready, new Request("https://unit.test/api/admin/media-assets"));
+  assert.equal(readyResponse.status, 200);
+  assert.equal((await readyResponse.json()).storage_ready, true);
+  const blocked = fixture({ bucketEnabled: false });
+  const blockedResponse = await call(blocked, new Request("https://unit.test/api/admin/media-assets"));
+  assert.equal(blockedResponse.status, 200);
+  assert.equal((await blockedResponse.json()).storage_ready, false);
+});
+
 test("media endpoints reject non-founder sessions", async () => {
   const f = fixture();
   const response = await call(f, new Request("https://unit.test/api/admin/media-assets", { method: "GET" }), "operator-1", "operator");
