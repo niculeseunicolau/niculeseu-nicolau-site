@@ -114,7 +114,7 @@ function permissionFor(method,path){
  if(m==="POST"&&/^\/api\/admin\/pipelines\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path))return "pipelines.review";
  if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
- if((m==="GET"&&path==="/api/admin/media-assets")||(m==="POST"&&path==="/api/admin/media-assets")||(m==="GET"&&/^\\/api\\/admin\\/media-assets\\/[0-9a-f-]{36}$/i.test(path)))return "media.manage";
+ if((m==="GET"&&path==="/api/admin/media-assets")||(m==="POST"&&path==="/api/admin/media-assets")||(m==="GET"&&/^\/api\/admin\/media-assets\/[0-9a-f-]{36}$/i.test(path)))return "media.manage";
  if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
  if(m==="PATCH"&&/^\/api\/admin\/tasks\/[0-9a-f-]{36}$/i.test(path))return "tasks.update";
