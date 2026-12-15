@@ -4,7 +4,7 @@ INSERT OR IGNORE INTO agent_tool_catalog
  (tool_key,category,description,input_schema_json,risk_level,requires_human_approval,enabled)
 VALUES
  ('crm.lead.read','crm','Read a CRM lead by ID for internal qualification. Contact email and phone are excluded.', '{"type":"object","properties":{"lead_id":{"type":"string","minLength":36,"maxLength":36}},"required":["lead_id"],"additionalProperties":false}', 'low',0,1),
- ('customer.conversation.read','customer_operations','Read the consented webchat conversation by ID for internal support review. Customer contact details are excluded.', '{"type":"object","properties":{"conversation_id":{"type":"string","minLength":36,"maxLength":36}},"required":["conversation_id"],"additionalProperties":false}', 'moderate',0,1);
+ ('customer.conversation.read','customer_operations','Read the consented webchat conversation by ID for internal support review. Customer contact details are excluded.', '{"type":"object","properties":{"conversation_id":{"type":"string","minLength":36,"maxLength":36}},"required":["conversation_id"],"additionalProperties":false}', 'medium',0,1);
 
 INSERT OR IGNORE INTO agent_tool_permissions
  (agent_id,tool_key,permission,enabled,scope_json,granted_by)
