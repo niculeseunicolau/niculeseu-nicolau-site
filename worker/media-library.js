@@ -34,7 +34,7 @@ function validSignature(bytes,type){
  if(type==="video/x-matroska")return starts(bytes,[26,69,223,163]);
  if(type==="application/pdf")return text.startsWith("%PDF-");
  if(["application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation"].includes(type))return starts(bytes,[80,75,3,4])||starts(bytes,[80,75,5,6])||starts(bytes,[80,75,7,8]);
- if(type==="application/jsonl"||type==="application/x-ndjson"){try{return new TextDecoder("utf-8",{fatal:true}).decode(bytes).split(/\r?\n/).filter(line=>line.trim()).every(line=>{JSON.parse(line);return true})}catch{return false}}
+ if(type==="application/jsonl"||type==="application/x-ndjson"){try{new TextDecoder("utf-8",{fatal:true}).decode(bytes);return true}catch{return false}}
  if(type.startsWith("text/")){try{new TextDecoder("utf-8",{fatal:true}).decode(bytes);return true}catch{return false}}
  return false;
 }
