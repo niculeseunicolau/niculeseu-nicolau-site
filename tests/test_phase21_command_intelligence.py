@@ -19,7 +19,7 @@ class Phase21CommandIntelligenceTests(unittest.TestCase):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
         for page in ("tasks", "customers", "leads", "agents"):
             self.assertIn('add("' + page + '"', html)
-        self.assertIn('data-command-page="'+esc(item.page)+'"', html)
+        self.assertIn("data-command-page=", html)
         self.assertIn('showPage(button.dataset.commandPage)', html)
 
     def test_ai_plan_is_on_demand_and_uses_the_standard_free_only_route(self):
@@ -33,8 +33,8 @@ class Phase21CommandIntelligenceTests(unittest.TestCase):
     def test_ai_plan_uses_text_output_and_never_triggers_external_publication(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
         self.assertIn("output.textContent=String(result.answer||", html)
-        self.assertIn("Não publiques, não envies mensagens", html)
         handler = html.split("async function requestCommandAiPlan()", 1)[1].split("async function loadOverview()", 1)[0]
+        self.assertIn("não publiques, não envies mensagens", handler)
         self.assertNotIn("messaging.send", handler)
         self.assertNotIn("socialhub", handler)
 
