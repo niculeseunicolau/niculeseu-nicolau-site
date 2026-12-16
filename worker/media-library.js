@@ -3,7 +3,7 @@ const TYPES=Object.freeze({
  "image/png":"image","image/jpeg":"image","image/webp":"image","image/gif":"image","image/avif":"image",
  "audio/mpeg":"audio","audio/wav":"audio","audio/x-wav":"audio","audio/mp4":"audio","audio/aac":"audio","audio/ogg":"audio","audio/webm":"audio","audio/flac":"audio",
  "video/mp4":"video","video/quicktime":"video","video/x-matroska":"video",
- "application/pdf":"document","text/plain":"document","text/markdown":"document","text/csv":"document"
+ "application/pdf":"document","text/plain":"document","text/markdown":"document","text/csv":"document","application/vnd.openxmlformats-officedocument.wordprocessingml.document":"document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"document","application/vnd.openxmlformats-officedocument.presentationml.presentation":"document","application/jsonl":"document","application/x-ndjson":"document"
 });
 const TARGETS=[
  {platform:"tiktok",agent:"CREATOR",label:"TikTok",goal:"vídeo vertical curto, gancho imediato, cenas, texto no ecrã, ritmo, CTA e legenda"},
@@ -33,6 +33,8 @@ function validSignature(bytes,type){
  if(type==="audio/mp4"||type==="video/mp4"||type==="video/quicktime")return starts(bytes.subarray(4),[102,116,121,112]);
  if(type==="video/x-matroska")return starts(bytes,[26,69,223,163]);
  if(type==="application/pdf")return text.startsWith("%PDF-");
+ if(["application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation"].includes(type))return starts(bytes,[80,75,3,4])||starts(bytes,[80,75,5,6])||starts(bytes,[80,75,7,8]);
+ if(type==="application/jsonl"||type==="application/x-ndjson"){try{return new TextDecoder("utf-8",{fatal:true}).decode(bytes).split(/\r?\n/).filter(line=>line.trim()).every(line=>{JSON.parse(line);return true})}catch{return false}}
  if(type.startsWith("text/")){try{new TextDecoder("utf-8",{fatal:true}).decode(bytes);return true}catch{return false}}
  return false;
 }
