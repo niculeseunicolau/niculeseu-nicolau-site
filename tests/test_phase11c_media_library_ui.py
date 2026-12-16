@@ -11,7 +11,7 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
         self.assertIn('data-page="media" data-founder-only', ADMIN)
 
     def test_unified_upload_form_exposes_supported_media_inputs_and_status(self):
-        for marker in ('id="mediaUploadForm"', 'id="mediaFile"', 'id="mediaUploadButton"', 'id="mediaUploadNotice"', 'id="mediaAssetRows"', 'id="mediaAssetDetails"', 'accept=".jpg,.jpeg,.png,.pdf'):
+        for marker in ('id="mediaUploadForm"', 'id="mediaFile"', 'id="mediaUploadButton"', 'id="mediaUploadNotice"', 'id="mediaAssetRows"', 'id="mediaAssetDetails"', 'accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.pdf'):
             with self.subTest(marker=marker):
                 self.assertIn(marker, ADMIN)
 
@@ -49,6 +49,12 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
         self.assertIn('x.status==="stored"?(x.kind==="image"', ADMIN)
         self.assertIn('x.status==="stored"?', ADMIN)
         self.assertIn('if(asset.status!=="stored")return reply(json,{error:"MEDIA_ASSET_NOT_AVAILABLE"},404)', LIBRARY)
+
+    def test_upload_picker_lists_supported_image_and_file_types(self):
+        marker = 'accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.pdf'
+        self.assertIn(marker, ADMIN)
+        for content_type in ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "application/pdf", "audio/mpeg", "video/mp4", "video/quicktime"):
+            self.assertIn(content_type, ADMIN)
 
 
 if __name__ == "__main__":
