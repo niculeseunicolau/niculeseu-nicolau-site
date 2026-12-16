@@ -486,6 +486,14 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   }
   throw new Error("GEMINI_MODEL_CHAIN_FAILED");
  }
+  if(provider==="openrouter"){
+  if(!env.OPENROUTER_API_KEY)throw new Error("OPENROUTER_NOT_CONFIGURED");
+  if(model!=="openrouter/free")throw new Error("OPENROUTER_FREE_MODEL_ONLY");
+  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model:"openrouter/free",messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:3});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("OpenRouter HTTP "+r.status+": "+String(d.error?.message||"request failed").slice(0,260));
+  const answer=extractOpenAICompatibleText(d,"openrouter");
+  return {provider:"openrouter",model:d.model||"openrouter/free",answer,usage:normalizeProviderUsage("openrouter",d)};
+ }
  if(provider==="workers_ai"){
   if(!env.AI)throw new Error("WORKERS_AI_NOT_CONFIGURED");
   const m=model||getProviderModel(env,"workers_ai",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
