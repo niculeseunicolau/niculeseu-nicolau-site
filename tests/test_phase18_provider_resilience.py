@@ -37,6 +37,18 @@ class Phase18ProviderResilienceTests(unittest.TestCase):
         self.assertIn('method==="POST"&&error?.status===429', http)
         self.assertIn("SAFE_METHODS.has(method)", http)
 
+    def test_openrouter_usage_migration_preserves_existing_rows_and_accepts_provider(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("CREATE TABLE d1_migrations(migration_id TEXT PRIMARY KEY, checksum TEXT, description TEXT);")
+        base = (ROOT / "migrations" / "0023_provider_usage_daily_telemetry.sql").read_text(encoding="utf-8")
+        db.executescript(base)
+        db.execute("INSERT INTO provider_usage_daily(usage_date,provider,model,channel,requests_total,requests_succeeded) VALUES(?,?,?,?,?,?)", ("2026-12-16","gemini","gemini-3.5-flash-lite","standard",4,4))
+        migration = (ROOT / "migrations" / "0028_openrouter_provider_usage.sql").read_text(encoding="utf-8")
+        db.executescript(migration)
+        self.assertEqual(db.execute("SELECT requests_total FROM provider_usage_daily WHERE provider=?", ("gemini",)).fetchone()[0], 4)
+        db.execute("INSERT INTO provider_usage_daily(usage_date,provider,model,channel,requests_total) VALUES(?,?,?,?,?)", ("2026-12-16","openrouter","openrouter/free","advanced",1))
+        self.assertEqual(db.execute("SELECT provider FROM provider_usage_daily WHERE provider=?", ("openrouter",)).fetchone()[0], "openrouter")
+
     def test_provider_http_and_worker_syntax(self):
         for relative in ("worker/provider-http.js", "worker/index.js", "worker/media-inspect.js"):
             result = subprocess.run(["node", "--check", str(ROOT / relative)], capture_output=True, text=True)
