@@ -59,3 +59,8 @@ test("provider usage normalizes Gemini generateContent and Interactions token fi
   input_tokens:9,output_tokens:6,total_tokens:15,usage_reported:true
  });
 });
+
+test("Gemini decoding retains available user-facing text when output is token-limited",()=>{
+ const payload={candidates:[{content:{parts:[{text:"resposta parcial"}]},finishReason:"MAX_TOKENS"}]};
+ assert.equal(extractGeminiText(payload),"resposta parcial");
+});
