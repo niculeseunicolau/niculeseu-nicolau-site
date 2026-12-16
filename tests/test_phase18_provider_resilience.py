@@ -22,7 +22,8 @@ class Phase18ProviderResilienceTests(unittest.TestCase):
 
     def test_all_external_http_providers_use_shared_retry_policy(self):
         index = (ROOT / "worker/index.js").read_text(encoding="utf-8")
-        vision = (ROOT / "worker/media-inspect.js", "worker/provider-health.js").read_text(encoding="utf-8")
+        vision = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
+        health = (ROOT / "worker/provider-health.js").read_text(encoding="utf-8")
         for marker in ("fetchWithRetry(", "providerCircuitIsOpen(", "recordProviderHealth("):
             self.assertIn(marker, index)
         self.assertIn("fetchWithRetry", vision)
