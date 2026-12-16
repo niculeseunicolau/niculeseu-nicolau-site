@@ -10,8 +10,8 @@ export function normalizeProviderUsage(provider,payload){
  else if(key==="groq")usage=payload?.usage||{};
  else if(key==="workers_ai")usage=payload?.usage||payload?.result?.usage||payload?.usageMetadata||{};
  else if(key==="zai")usage=payload?.usage||{};
- const input=nonNegativeInteger(usage.prompt_tokens??usage.input_tokens??usage.promptTokenCount);
- const output=nonNegativeInteger(usage.completion_tokens??usage.output_tokens??usage.candidatesTokenCount);
+ const input=nonNegativeInteger(usage.prompt_tokens??usage.input_tokens??usage.promptTokenCount??usage.total_input_tokens);
+ const output=nonNegativeInteger(usage.completion_tokens??usage.output_tokens??usage.candidatesTokenCount??usage.total_output_tokens);
  const total=nonNegativeInteger(usage.total_tokens??usage.totalTokenCount);
  return {input_tokens:input,output_tokens:output,total_tokens:total,usage_reported:input!==null||output!==null||total!==null};
 }
