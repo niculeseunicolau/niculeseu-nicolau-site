@@ -1747,7 +1747,10 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const message=String(body.message||"").trim().slice(0,6000);if(message.length<1)return json({error:"Message is required"},422);
   const requestedChannel=String(body.execution_channel||"auto").trim().toLowerCase();
+  const requestedProvider=String(body.provider||"gemini").trim().toLowerCase();
   if(!["auto","standard","advanced"].includes(requestedChannel))return json({error:"Invalid execution channel"},422);
+  if(!["gemini","zai"].includes(requestedProvider))return json({error:"Invalid AI provider for chat"},422);
+  if(requestedProvider==="zai"&&session.role!=="founder")return json({error:"Only the Founder may request direct Z.AI execution."},403);
   try{
    const conversationId=await ensureConversation(env,String(body.conversation_id||""));
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,'user',?)").bind(uuid(),conversationId,message).run();
@@ -1757,7 +1760,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const chatChannel=requestedChannel==="auto"?resolveExecutionChannel({agentCode:"MOTHER",title:message}):resolveExecutionChannel({requestedChannel,agentCode:"MOTHER"});
    const prompt=buildChannelContract(chatChannel,"MOTHER")+"\n\n"+[SYSTEM_PROMPT,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+message].join("\n\n");
    validateChannelInput(chatChannel,prompt);
-   const result=await runModel(env,"gemini",getProviderModel(env,"gemini",chatChannel==="advanced"?"complex":"fast",chatChannel),prompt,{allowFallback:true,channel:chatChannel,maxOutputTokens:channelPolicy(chatChannel).maxOutputTokens});
+   const result=await runModel(env,requestedProvider,getProviderModel(env,requestedProvider,chatChannel==="advanced"?"complex":"fast",chatChannel),prompt,{allowFallback:requestedProvider==="gemini",channel:chatChannel,maxOutputTokens:channelPolicy(chatChannel).maxOutputTokens});
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content,model) VALUES(?,?,'model',?,?)").bind(uuid(),conversationId,result.answer,result.model).run();
    return json({conversation_id:conversationId,answer:result.answer,execution_channel:chatChannel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null});
   }catch(error){return json({error:"Não foi possível processar a conversa com os fornecedores disponíveis.",detail:String(error.message||error).slice(0,400)},503)}
