@@ -16,7 +16,8 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         ):
             self.assertIn(flag, wrangler)
         self.assertIn('GROQ_FREE_QUOTA_CONFIRMED = "false"', wrangler)
-        self.assertIn('TAVILY_FREE_QUOTA_CONFIRMED = "false"', wrangler)
+        self.assertIn('TAVILY_FREE_QUOTA_CONFIRMED = "true"', wrangler)
+        self.assertIn('TAVILY_PAID_OVERAGE_DISABLED = "true"', wrangler)
 
     def test_audio_transcription_is_not_silently_sent_to_paid_provider(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
