@@ -7,17 +7,17 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 class Phase21CommandIntelligenceTests(unittest.TestCase):
     def test_overview_exposes_live_operational_state_and_next_actions(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
-        for marker in ("commandReality", "commandRecommendations", "Estado operacional actual", "Próximas acções"):
+        for marker in ("commandReality", "commandCenterActions", "O que precisa de atenção", "commandAiPlan"):
             self.assertIn(marker, html)
-        self.assertIn("function renderCommandGuidance(data)", html)
-        self.assertIn("data.active_agents", html)
-        self.assertIn("data.open_conversations", html)
-        self.assertIn("tasks.blocked", html)
-        self.assertIn("tasks.waiting", html)
+        self.assertIn("async function loadCommandCenter()", html)
+        self.assertIn("data.agents?.active", html)
+        self.assertIn("overview.open_conversations", html)
+        self.assertIn("data.tasks?.blocked", html)
+        self.assertIn("data.tasks?.waiting", html)
 
     def test_recommendations_are_based_on_live_counts_and_open_existing_workspaces(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
-        for page in ("tasks", "customers", "leads", "agents"):
+        for page in ("overview", "tasks", "integrations", "media", "training", "agents"):
             self.assertIn('add("' + page + '"', html)
         self.assertIn("data-command-page=", html)
         self.assertIn('showPage(button.dataset.commandPage)', html)
