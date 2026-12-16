@@ -132,12 +132,14 @@ export function providerBillingIsFree(env, provider) {
     gemini: ["GEMINI_FREE_QUOTA_CONFIRMED", "GEMINI_BILLING_MODE"],
     groq: ["GROQ_FREE_QUOTA_CONFIRMED", "GROQ_BILLING_MODE"],
     workers_ai: ["WORKERS_AI_FREE_QUOTA_CONFIRMED", "WORKERS_AI_BILLING_MODE"],
-    zai: ["ZAI_FREE_QUOTA_CONFIRMED", "ZAI_BILLING_MODE"]
+    zai: ["ZAI_FREE_QUOTA_CONFIRMED", "ZAI_BILLING_MODE"],
+     openrouter: ["OPENROUTER_FREE_QUOTA_CONFIRMED", "OPENROUTER_BILLING_MODE"]
   };
   const flags = flagByProvider[key];
   if (!flags || env[flags[0]] !== "true" || env[flags[1]] !== "free") return false;
   if (key === "gemini" && env.GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED !== "true") return false;
   if (key === "workers_ai" && env.WORKERS_AI_PLAN_FREE_CONFIRMED !== "true") return false;
+   if (key === "openrouter" && env.OPENROUTER_PAID_OVERAGE_DISABLED !== "true") return false;
   return true;
 }
 
@@ -181,6 +183,7 @@ export function modelAllowedForChannel(channel, provider, model) {
   if (provider === "zai") {
     return ["glm-4.7-flash", "glm-4.5-flash"].includes(value);
   }
+  if (provider === "openrouter") return value === "openrouter/free";
   return false;
 }
 
@@ -189,6 +192,7 @@ export function providerCredentialIsPresent(env, provider) {
   if (provider === "gemini") return Boolean(env.GEMINI_API_KEY);
   if (provider === "groq") return Boolean(env.GROQ_API_KEY);
   if (provider === "zai") return Boolean(env.ZAI_API_KEY);
+  if (provider === "openrouter") return Boolean(env.OPENROUTER_API_KEY);
   return false;
 }
 
