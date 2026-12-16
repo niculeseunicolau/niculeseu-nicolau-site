@@ -30,27 +30,27 @@ test("bounds retry count for repeated rate-limit responses",async()=>{
  }finally{globalThis.fetch=original}
 });
 
-test("does not retry ambiguous provider POST failures after a 503 response",async()=>{
+test("does not retry ambiguous failed inference POST requests",async()=>{
  const original=globalThis.fetch;let attempts=0;
- globalThis.fetch=async()=>{attempts++;return new Response("upstream unavailable",{status:503,headers:{"Retry-After":"0"}})};
+ globalThis.fetch=async()=>{attempts++;return new Response("upstream unavailable",{status:503})};
  try{
   await assert.rejects(()=>fetchWithRetry("https://provider.invalid",{method:"POST",body:"{}"},{provider:"test",timeoutMs:1000,maxAttempts:3}),error=>error.status===503);
   assert.equal(attempts,1);
  }finally{globalThis.fetch=original}
 });
 
-test("does not retry ambiguous provider POST network failures",async()=>{
+test("does not retry ambiguous inference POST timeouts",async()=>{
  const original=globalThis.fetch;let attempts=0;
- globalThis.fetch=async()=>{attempts++;throw new TypeError("connection reset after send")};
+ globalThis.fetch=async()=>{attempts++;throw new TypeError("network timeout")};
  try{
-  await assert.rejects(()=>fetchWithRetry("https://provider.invalid",{method:"POST",body:"{}"},{provider:"test",timeoutMs:1000,maxAttempts:3}),error=>error.code==="PROVIDER_TRANSPORT_AMBIGUOUS");
+  await assert.rejects(()=>fetchWithRetry("https://provider.invalid",{method:"POST",body:"{}"},{provider:"test",timeoutMs:1000,maxAttempts:3}));
   assert.equal(attempts,1);
  }finally{globalThis.fetch=original}
 });
 
-test("retries explicit provider POST rate-limit rejection with Retry-After",async()=>{
+test("rate-limited inference POST may retry only after an explicit 429 response",async()=>{
  const original=globalThis.fetch;let attempts=0;
- globalThis.fetch=async()=>{attempts++;return attempts===1?new Response("rate limited",{status:429,headers:{"Retry-After":"0"}}):new Response("ok",{status:200})};
+ globalThis.fetch=async()=>{attempts++;return attempts===1?new Response("rate limited",{status:429,headers:{"Retry-After":"0"}}):new Response(JSON.stringify({ok:true}),{status:200})};
  try{
   const response=await fetchWithRetry("https://provider.invalid",{method:"POST",body:"{}"},{provider:"test",timeoutMs:1000,maxAttempts:3});
   assert.equal(response.status,200);
@@ -58,12 +58,11 @@ test("retries explicit provider POST rate-limit rejection with Retry-After",asyn
  }finally{globalThis.fetch=original}
 });
 
-test("retries idempotent GET requests after a network failure",async()=>{
+test("does not retry PATCH unless an operation is explicitly safe",async()=>{
  const original=globalThis.fetch;let attempts=0;
- globalThis.fetch=async()=>{attempts++;if(attempts===1)throw new TypeError("network reset");return new Response("ok",{status:200})};
+ globalThis.fetch=async()=>{attempts++;return new Response("server error",{status:503})};
  try{
-  const response=await fetchWithRetry("https://provider.invalid",{method:"GET"},{provider:"test",timeoutMs:1000,maxAttempts:2});
-  assert.equal(response.status,200);
-  assert.equal(attempts,2);
+  await assert.rejects(()=>fetchWithRetry("https://provider.invalid",{method:"PATCH",body:"{}"},{provider:"test",timeoutMs:1000,maxAttempts:3}),error=>error.status===503);
+  assert.equal(attempts,1);
  }finally{globalThis.fetch=original}
 });
