@@ -152,7 +152,7 @@ Os 12 registos estão activos; a existência do registo e de uma lista de skills
 | Standard | Pesquisa, texto, síntese, classificação, CRM e tarefas correntes | Gemini `gemini-3.5-flash-lite`; Groq `openai/gpt-oss-20b`; Z.AI `glm-4.7-flash`; Workers AI `@cf/zai-org/glm-4.7-flash` | Todos inelegíveis: quota/billing/model flags false; Z.AI sem secret |
 | Advanced | Raciocínio, planeamento, análise complexa, código e trabalho multimédia | Gemini `gemini-3.8-flash`; Groq `openai/gpt-oss-20b`; Z.AI `glm-4.5-flash`; Workers AI `@cf/zai-org/glm-4.7-flash` | Todos inelegíveis: quota/billing/model flags false; Z.AI sem secret |
 
-O código tem ainda um default Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, diferente do modelo GLM indicado pela policy de canais. Essa divergência deve ser resolvida antes de qualquer activação.
+O registry mantém `@cf/meta/llama-3.3-70b-instruct-fp8-fast` como fallback default, mas a policy activa dos canais Standard/Advanced selecciona explicitamente `@cf/zai-org/glm-4.7-flash`. O fallback Llama não é o modelo seleccionado enquanto a policy de canal estiver presente; ambos continuam inelegíveis até quota e billing gratuitos serem confirmados.
 
 ### 6.2 Identificadores solicitados
 
