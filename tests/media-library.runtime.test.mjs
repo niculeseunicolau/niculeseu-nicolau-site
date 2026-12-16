@@ -135,3 +135,19 @@ test("valid image dimensions are persisted with asset metadata",async()=>{
  assert.equal(response.status,201);
  assert.deepEqual(JSON.parse(state.insertArgs[10]).image_dimensions,{width:1920,height:1080});
 });
+
+test("Office documents larger than one megabyte use the document upload limit",async()=>{
+ const {response,state}=await startUpload({body:{
+  original_filename:"brief.docx",
+  content_type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  size_bytes:2*1024*1024
+ }});
+ assert.equal(response.status,201);
+ assert.equal(state.createdUploads,1);
+});
+test("inline text documents remain limited to one megabyte",async()=>{
+ const {response}=await startUpload({body:{
+  original_filename:"notes.txt",content_type:"text/plain",size_bytes:1024*1024+1
+ }});
+ assert.equal(response.status,422);
+});
