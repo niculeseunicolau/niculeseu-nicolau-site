@@ -145,10 +145,10 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
     def test_overview_task_summary_excludes_archived_and_separates_blocked_waiting_from_ready(self):
         source = WORKER.read_text(encoding="utf-8")
         import re
-        marker = 'const taskSummary=await env.DB.prepare("'
+        marker = 'const taskSummaryQuery="'
         self.assertIn(marker, source, "overview task summary SQL must remain directly testable")
         sql_start = source.index(marker) + len(marker)
-        sql_end = source.index('").first();', sql_start)
+        sql_end = source.index('";', sql_start)
         sql = source[sql_start:sql_end]
         db = sqlite3.connect(":memory:")
         db.executescript("""
