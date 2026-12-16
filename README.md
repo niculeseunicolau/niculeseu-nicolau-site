@@ -74,7 +74,6 @@ A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas coluna
 - Gemini, Groq e Cloudflare Workers AI permanecem sujeitos a flags próprias de elegibilidade e política de custo. Não são fallback automático enquanto a gratuitidade aplicável à conta e ao modelo exacto não estiver confirmada.
 - Não existe fallback pago.
 - Tavily fica bloqueado enquanto a quota gratuita e a ausência de overage não estiverem confirmadas.
-- Qwen não faz parte do runtime da Pechoty. Ollama permanece fora do runtime de produção.
 - O serviço Z.AI GLM-ASR é distinto dos modelos GLM Flash e tem tarifário próprio. A transcrição automática de áudio não está activada sob a regra de custo zero.
 
 ## Biblioteca multimédia e produção editorial
