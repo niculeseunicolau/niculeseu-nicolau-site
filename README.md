@@ -32,7 +32,7 @@ A navegação foi consolidada em sete espaços, preservando as 16 secções func
 | **Estúdio de conteúdo** | Biblioteca multimédia, Campanhas editoriais, Publicação social |
 | **Sistema** | Integrações, Segurança e acessos |
 
-As secções mantêm os seus IDs, permissões, carregadores e contratos de API; a unificação é de navegação e contexto, não de dados ou endpoints diferentes. O Centro de Comando apresenta indicadores consultados na D1 e na configuração do Worker e encaminha para a próxima acção. O plano da IA Mãe é opcional, gerado apenas a pedido, com snapshot factual e fornecedor Z.AI elegível; não executa as recomendações nem substitui as prioridades determinísticas.
+As secções mantêm os seus IDs, permissões, carregadores e contratos de API; a unificação é de navegação e contexto, não de dados ou endpoints diferentes. O Centro de Comando apresenta indicadores consultados na D1 e na configuração do Worker e encaminha para a próxima acção. O plano da IA Mãe é opcional, gerado apenas a pedido pelo Fundador, com snapshot factual e rota Z.AI explícita sem fallback para fornecedores pagos; não executa as recomendações nem substitui as prioridades determinísticas.
 
 ## Equipa oficial — 12 agentes
 
