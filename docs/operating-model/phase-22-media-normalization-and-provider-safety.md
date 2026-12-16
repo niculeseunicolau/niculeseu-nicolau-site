@@ -30,7 +30,7 @@ Separar o ficheiro original, a cópia preparada para análise e a chamada ao mod
 - O original não é substituído pela cópia JPEG.
 - Derivados usam `parent_asset_id` e `is_derived` e não geram fluxos duplicados.
 - Não há transcrição de áudio, chamadas a modelo pago, publicação, envio WhatsApp ou outra acção externa.
-- O fluxo depende de migration 0026 e do binding R2 privado. Não activa R2 nem aplica migrações por si.
+- A migration 0026 está aplicada em produção. O fluxo continua dependente do binding R2 privado, que não foi criado nem activado; a funcionalidade de upload permanece bloqueada.
 
 ## Critérios de aceitação
 1. A cópia enviada para visão cumpre formato, tamanho e dimensões.
