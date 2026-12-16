@@ -192,10 +192,10 @@ test("GLM-4.6V receives PDFs by signed file URL and does not mix media part type
  try {
   await inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1", objective: "Analisar PDF" });
   const content = captured.messages[0].content;
-  assert.equal(content.filter(part => part.type === "file").length, 1);
+  assert.equal(content.filter(part => part.type === "file_url").length, 1);
   assert.equal(content.some(part => part.type === "image_url" || part.type === "video_url"), false);
-  assert.equal(content.find(part => part.type === "file").file.filename, "brief.pdf");
-  assert.match(content.find(part => part.type === "file").file.file_url, /^https:\/\//);
+  assert.equal(content.find(part => part.type === "file_url").file_url.url, /^https:\/\//);
+  assert.match(content.find(part => part.type === "file_url").file_url.url, /^https:\/\//);
  } finally {
   globalThis.fetch = originalFetch;
  }
