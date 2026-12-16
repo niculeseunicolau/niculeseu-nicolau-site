@@ -990,17 +990,74 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase7bRequired=["0013_founder_reviewable_company_knowledge","0014_durable_task_dispatch"];
    const phase14Required=["0019_operational_archive_editorial_and_retry_recovery"];
    const phase15Required=["0020_social_hub_dispatch"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required];
-   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>"?").join(",")+")").bind(...required).all();
+   const phase21Required=["0021_event_driven_read_tools"];
+   const phase22Required=["0022_public_repository_read_tool"];
+   const phase23Required=["0023_provider_usage_daily_telemetry"];
+   const phase24Required=["0024_reusable_production_pipelines"];
+   const phase25Required=["0025_owned_media_assets"];
+   const phase26Required=["0026_unified_media_library"];
+   const phase27Required=["0027_provider_resilience"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required];
+   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
-   const phase5Missing=missing.filter(id=>phase5Required.includes(id)),phase6Missing=missing.filter(id=>phase6Required.includes(id)),phase7Missing=missing.filter(id=>phase7Required.includes(id)),phase7bMissing=missing.filter(id=>phase7bRequired.includes(id)),phase14Missing=missing.filter(id=>phase14Required.includes(id)),phase15Missing=missing.filter(id=>phase15Required.includes(id));
-   const evaluatorReady=configuredModelProviders(env).length>=2;
-   const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",phase7_agent_execution:phase7Missing.length?"pending":"ready",phase7b_task_dispatch:phase7bMissing.length?"pending":"ready",phase14_operational_recovery:phase14Missing.length?"pending":"ready",phase15_social_hub:phase15Missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured",configured_ai_providers:configuredModelProviders(env).length};
-   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[]),...(phase7Missing.length?["phase7_agent_execution"]:[]),...(phase7bMissing.length?["phase7b_task_dispatch"]:[]),...(phase14Missing.length?["phase14_operational_recovery"]:[]),...(phase15Missing.length?["phase15_social_hub"]:[])];
-   if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,blockers},503);
-   return json({status:"ok",checks});
-  }catch{return json({status:"unavailable"},503)}
+   const missingFor=group=>missing.filter(id=>group.includes(id));
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required);
+   const tableGroups={
+    phase23:["provider_usage_daily"],
+    phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
+    phase25:["media_assets"],
+    phase26:["media_library_assets","media_library_upload_parts","media_asset_analyses","media_asset_drafts","media_task_links"],
+    phase27:["provider_health"]
+   };
+   const requiredTables=Object.values(tableGroups).flat();
+   const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
+   const tablePresent=new Set((tableRows.results||[]).map(row=>row.name));
+   const missingTables=requiredTables.filter(name=>!tablePresent.has(name));
+   const missingTablesFor=group=>tableGroups[group].filter(name=>!tablePresent.has(name));
+   const repoTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='repo.read_file' AND enabled=1").first();
+   const repoGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE tool_key='repo.read_file' AND enabled=1").first();
+   const activeTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1").first();
+   const providerCount=configuredModelProviders(env).length;
+   const evaluatorReady=providerCount>=2;
+   const checks={
+    database:"ok",
+    phase5_migrations:phase5Missing.length?"pending":"ready",
+    phase6_knowledge:phase6Missing.length?"pending":"ready",
+    phase7_agent_execution:phase7Missing.length?"pending":"ready",
+    phase7b_task_dispatch:phase7bMissing.length?"pending":"ready",
+    phase14_operational_recovery:phase14Missing.length?"pending":"ready",
+    phase15_social_hub:phase15Missing.length?"pending":"ready",
+    phase21_event_driven_tools:phase21Missing.length?"pending":"ready",
+    phase22_repository_read:phase22Missing.length||!Number(repoTool?.total)||!Number(repoGrants?.total)?"pending":"ready",
+    phase23_provider_usage:phase23Missing.length||missingTablesFor("phase23").length?"pending":"ready",
+    phase24_reusable_pipelines:phase24Missing.length||missingTablesFor("phase24").length||Number(activeTemplates?.total||0)<5?"pending":"ready",
+    phase25_owned_media_assets:phase25Missing.length||missingTablesFor("phase25").length?"pending":"ready",
+    phase26_unified_media_library:phase26Missing.length||missingTablesFor("phase26").length?"pending":"ready",
+    phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
+    media_storage:env.MEDIA_BUCKET?"ready":"not_configured",
+    independent_training_evaluator:evaluatorReady?"ready":"not_configured",
+    configured_ai_providers:providerCount
+   };
+   const blockers=[
+    ...(phase5Missing.length?["phase5_migrations"]:[]),
+    ...(phase6Missing.length?["phase6_knowledge"]:[]),
+    ...(phase7Missing.length?["phase7_agent_execution"]:[]),
+    ...(phase7bMissing.length?["phase7b_task_dispatch"]:[]),
+    ...(phase14Missing.length?["phase14_operational_recovery"]:[]),
+    ...(phase15Missing.length?["phase15_social_hub"]:[]),
+    ...(phase21Missing.length?["phase21_event_driven_tools"]:[]),
+    ...(phase22Missing.length||checks.phase22_repository_read!=="ready"?["phase22_repository_read"]:[]),
+    ...(phase23Missing.length||missingTablesFor("phase23").length?["phase23_provider_usage"]:[]),
+    ...(phase24Missing.length||missingTablesFor("phase24").length||Number(activeTemplates?.total||0)<5?["phase24_reusable_pipelines"]:[]),
+    ...(phase25Missing.length||missingTablesFor("phase25").length?["phase25_owned_media_assets"]:[]),
+    ...(phase26Missing.length||missingTablesFor("phase26").length?["phase26_unified_media_library"]:[]),
+    ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[])
+   ];
+   const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(env.MEDIA_BUCKET?[]:["r2_media_storage_not_configured"])];
+   if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,missing_tables:missingTables,blockers,feature_blockers:featureBlockers},503);
+   return json({status:"ok",checks,feature_blockers:featureBlockers});
+  }catch(error){return json({status:"unavailable",detail:String(error?.message||error).slice(0,180)},503)}
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...securityHeaders,...cors}});
