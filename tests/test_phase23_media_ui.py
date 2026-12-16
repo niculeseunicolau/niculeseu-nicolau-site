@@ -17,7 +17,8 @@ class Phase23MediaUiTests(unittest.TestCase):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
         self.assertIn('parent_asset_id:assetId,is_derived:true', html)
-        self.assertIn('is_derived', library)\n        self.assertIn('isDerived?1:0', library)
+        self.assertIn('is_derived', library)
+        self.assertIn('isDerived?1:0', library)
         self.assertIn('stored_only', library)
 
     def test_actual_dimensions_are_verified_before_vision_inference(self):
