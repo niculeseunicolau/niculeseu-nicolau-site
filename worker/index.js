@@ -1575,7 +1575,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='draft' THEN 1 ELSE 0 END) AS draft,SUM(CASE WHEN status='approved' OR status='active' THEN 1 ELSE 0 END) AS approved FROM agent_training_modules").first(),
      env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed FROM agent_training_runs").first(),
      env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all(),
-     env.DB.prepare("SELECT migration_id,applied_at FROM d1_migrations ORDER BY applied_at DESC LIMIT 1").first()
+     env.DB.prepare("SELECT migration_id FROM d1_migrations").all()
     ]);
     const tables=new Set((schema.results||[]).map(row=>String(row.name)));
     const mediaMigrationReady=tables.has("media_library_assets")&&tables.has("media_asset_analyses")&&tables.has("media_asset_drafts");
@@ -1585,7 +1585,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      ...eligibleProviders(env,"standard",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"fast",lane)),
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
-    const pendingMigrations=["0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience"].filter(id=>!(migrationRows?.migration_id===id));
+    const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));\n    const pendingMigrations=["0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience"].filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
@@ -1595,7 +1595,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      training:{modules:Number(trainingStats?.total||0),draft:Number(trainingStats?.draft||0),approved:Number(trainingStats?.approved||0),failed_runs:Number(trainingRunStats?.failed||0)},
      media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),r2_binding_present:Boolean(env.MEDIA_BUCKET)},
      providers:{zai:{configured:Boolean(env.ZAI_API_KEY),execution_enabled:zaiEligible,standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash"}},
-     database:{latest_migration:migrationRows?.migration_id||null,pending_migrations:pendingMigrations,production_migrations_blocked:true}
+     database:{latest_migration:(migrationRows.results||[]).map(row=>String(row.migration_id)).sort().slice(-1)[0]||null,pending_migrations:pendingMigrations,production_migrations_blocked:true}
     });
    }catch(error){return json({error:"Command centre data unavailable",detail:String(error.message||error).slice(0,180)},503)}
   }
