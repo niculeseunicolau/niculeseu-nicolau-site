@@ -349,7 +349,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
- gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.8-flash","gemini-3.5-flash-lite"])}),
  groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
  zai:Object.freeze({credential:"ZAI_API_KEY",freeQuotaFlag:"ZAI_FREE_QUOTA_CONFIRMED",defaultModel:"glm-4.7-flash",taskModels:Object.freeze({fast:"glm-4.7-flash",complex:"glm-4.5-flash",evaluator:"glm-4.7-flash",vision:"glm-4.6v-flash"}),fallbackModels:Object.freeze([])}),
  workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])}),
@@ -746,7 +746,7 @@ async function runModel(env,provider,model,prompt,options={}){
   if(!providerBillingIsFree(env,requested))throw new Error(requested.toUpperCase()+"_FREE_ONLY_POLICY_NOT_CONFIRMED");
   throw new Error(requested.toUpperCase()+"_MODEL_NOT_ELIGIBLE_FOR_CHANNEL");
  }
- const fallbackOrder=requested==="groq"?["gemini","zai","workers_ai"]:requested==="gemini"?["zai","workers_ai","groq"]:requested==="zai"?["gemini","workers_ai","groq","openrouter"]:requested==="openrouter"?["gemini","zai","workers_ai","groq"]:["zai","gemini","groq","openrouter"];
+ const fallbackOrder=requested==="groq"?["gemini","zai","workers_ai","openrouter"]:requested==="gemini"?["zai","workers_ai","groq","openrouter"]:requested==="zai"?["gemini","workers_ai","groq","openrouter"]:requested==="openrouter"?["gemini","zai","workers_ai","groq"]:["zai","gemini","groq","openrouter"];
  const order=allowFallback?[...(available.includes(requested)?[requested]:[]),...fallbackOrder.filter(candidate=>available.includes(candidate))]:[requested];
  if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");
  const errors=[];
