@@ -615,7 +615,7 @@ async function loadIntegrations(){
   const d=await req("/api/admin/integrations"),i=d.integrations||{};
   const statusLabel=x=>x?.state||(!x?.configured?"NÃO CONFIGURADO":"CONFIGURADO · NÃO TESTADO");
   const statusClass=x=>x?.circuit_open||x?.test_status==="failed"?"amber":x?.test_status==="success"?"green":"";
-  const healthSummary=x=>!x?.health?.length?"Saúde persistente: sem registos":x.health.map(h=>h.channel.toUpperCase()+": "+(h.circuit_open?"circuito aberto":"circuito fechado")+" · "+h.consecutive_failures+" falha(s) consecutiva(s) · "+(h.last_latency_ms??"—")+" ms"+(h.last_error?" · "+String(h.last_error).slice(0,100):"")).join(" | ");
+  const healthSummary=x=>x?.health_storage_status==="migration_required"?"Circuit breaker persistente: migration 0027 pendente":x?.health_storage_status==="unavailable"?"Circuit breaker persistente: armazenamento indisponível":!x?.health?.length?"Saúde persistente: sem registos":x.health.map(h=>h.channel.toUpperCase()+": "+(h.circuit_open?"circuito aberto":"circuito fechado")+" · "+h.consecutive_failures+" falha(s) consecutiva(s) · "+(h.last_latency_ms??"—")+" ms"+(h.last_error?" · "+String(h.last_error).slice(0,100):"")).join(" | ");
   const cards=[
    ["Gemini","gemini",i.gemini,"Modelo: "+(i.gemini?.default_model||"não informado"),"GEMINI_API_KEY"],
    ["Groq","groq",i.groq,"Modelo: "+(i.groq?.model||"não informado"),"GROQ_API_KEY"],
