@@ -115,6 +115,11 @@ A última leitura directa da D1 de produção em 16-12-2026 confirmou o ledger a
 | Migração | Estado em produção |
 |---|---|
 | `0004`–`0018` | Aplicadas; inclui a baseline operacional, segurança, ferramentas, memória, dispatch, verificação, canais da Nave-Mãe e documentos |
+| `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified |
+| `0017_mothership_dual_channels.sql` | Shared STANDARD/ADVANCED channel policy | Applied and verified |
+| `0018_document_artifact_store.sql` | Document artifact store | Applied and verified |
+| `0019_operational_archive_editorial_and_retry_recovery.sql` | Operational archive, editorial packages and retry recovery | Applied and verified |
+| `0020_social_hub_dispatch.sql` | Social Hub outbox and delivery ledger | Applied and verified |
 | `0019_operational_archive_editorial_and_retry_recovery` | Aplicada |
 | `0020_social_hub_dispatch` | Aplicada |
 | `0021_event_driven_read_tools` | Aplicada |
@@ -152,6 +157,9 @@ Para alterações:
 3. Passar CI e rever o diff.
 4. Integrar em `main` depois das verificações.
 5. Validar os deployments do Worker e Pages e só declarar funcionalidade de produção quando as dependências reais também estiverem operacionais.
+
+
+The Pechoty company profile seeded as a draft for Founder review remains governed company knowledge; the approved content is retained with version history. The five-minute Cron Trigger invokes the dispatcher, while the Worker enforces the configured operating window and task eligibility.
 
 ## Fases recentes
 
