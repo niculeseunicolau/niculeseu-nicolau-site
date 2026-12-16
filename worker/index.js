@@ -5,7 +5,7 @@ import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
-import { normalizeProviderUsage, classifyProviderError } from "./usage.js";
+import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText, extractWorkersAiText } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
@@ -442,7 +442,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   const m=model||getProviderModel(env,"groq",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
   const r=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:3});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
-  const answer=d.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("Groq devolveu resposta vazia");
+  const answer=extractOpenAICompatibleText(d,"groq");
   return {provider:"groq",model:m,answer,usage:normalizeProviderUsage("groq",d)};
  }
  if(provider==="zai"){
@@ -465,9 +465,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   },{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:3});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error("Z.AI HTTP "+r.status+": "+String(d.error?.message||d.message||"request failed").slice(0,260));
-  const raw=d.choices?.[0]?.message?.content;
-  const answer=typeof raw==="string"?raw.trim():Array.isArray(raw)?raw.map(x=>x?.text||"").join("\n").trim():"";
-  if(!answer)throw new Error("Z.AI devolveu resposta vazia");
+  const answer=extractOpenAICompatibleText(d,"zai");
   return {provider:"zai",model:m,answer,usage:normalizeProviderUsage("zai",d)};
  }
  if(provider==="gemini"){
@@ -482,9 +480,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
    try{r=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)},{provider:"Gemini",timeoutMs:90000,maxAttempts:3});}
    catch(error){if(index<modelCandidates.length-1&&[404,429,503].includes(Number(error.status))){modelErrors.push(String(error.message||error));continue;}throw error;}
    const d=await r.json().catch(()=>({}));
-   const candidate=d.candidates?.[0]||{};
-   const answer=(candidate.content?.parts||[]).map(p=>p.text||"").join("\n").trim();
-   if(!answer)throw new Error("Gemini devolveu resposta vazia");
+   const answer=extractGeminiText(d);
    return {provider:"gemini",model:m,answer,usage:normalizeProviderUsage("gemini",d),model_fallback_from:index?requestedModel:null,model_fallback_reason:index?modelErrors.join(" | "):null};
   }
   throw new Error("GEMINI_MODEL_CHAIN_FAILED");
@@ -499,9 +495,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
    request.temperature=0.1;
   }
   const d=await env.AI.run(m,request);
-  const rawAnswer=d.response??d.result?.response??d;
-  if(rawAnswer===undefined||rawAnswer===null||rawAnswer==="")throw new Error("Workers AI devolveu resposta vazia");
-  const answer=typeof rawAnswer==="string"?rawAnswer:JSON.stringify(rawAnswer);
+  const answer=extractWorkersAiText(d);
   return {provider:"workers_ai",model:m,answer,usage:normalizeProviderUsage("workers_ai",d)};
  }
  throw new Error("Fornecedor de IA não suportado: "+provider);
