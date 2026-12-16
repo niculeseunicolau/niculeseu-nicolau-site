@@ -318,7 +318,7 @@ async function loadOverview(){
   $("statAgents").textContent=Number(d.active_agents??0);
   $("statTasks").textContent=Number(t.ready??0);
   $("statTasks").title="Pendentes: "+Number(t.pending||0)+" · Em execução: "+Number(t.in_progress||0)+" · Bloqueadas: "+Number(t.blocked||0)+" · À espera: "+Number(t.waiting||0);
-  $("statTasks").parentElement.querySelector(".stat-foot").textContent="Em execução: "+Number(t.in_progress||0)+" · Bloqueadas: "+Number(t.blocked||0)+" · À espera: "+Number(t.waiting||0);
+  $("statTasks").parentElement.querySelector(".stat-foot").textContent="Pendentes: "+Number(t.pending||0)+" · Em execução: "+Number(t.in_progress||0)+" · Bloqueadas: "+Number(t.blocked||0)+" · À espera: "+Number(t.waiting||0);
   $("statChats").textContent=Number(d.open_conversations??0);
   $("pipeline").innerHTML=Object.entries(labels).map(([k,v])=>'<div class="list-row"><span>'+v+'</span><strong>'+Number(l[k]||0)+'</strong></div>').join("");
  }catch(e){
