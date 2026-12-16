@@ -877,7 +877,7 @@ async function loadMediaAssets(){
 async function uploadMediaFile(file,options={}){
  const mime=mediaMime(file);
  const requestId=options.requestId||mediaUploadRequestId||crypto.randomUUID();if(!options.requestId)mediaUploadRequestId=requestId;
- const start=await req("/api/admin/media-library/uploads",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({original_filename:file.name,content_type:mime,size_bytes:file.size,parent_asset_id:options.parent_asset_id||null,is_derived:options.is_derived===true})});
+ const start=await req("/api/admin/media-library/uploads",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({original_filename:file.name,content_type:mime,size_bytes:file.size,parent_asset_id:options.parent_asset_id||null,is_derived:options.is_derived===true,defer_analysis:options.defer_analysis===true,image_dimensions:options.image_dimensions||null})});
  if(start.reused&&start.status==="stored")return {reused:true,asset_id:start.asset_id};
  const chunkSize=Number(start.part_size)||10*1024*1024,total=Math.ceil(file.size/chunkSize);
  for(let index=0;index<total;index++){
@@ -903,20 +903,20 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
  try{
   notice.textContent="A iniciar envio seguro…";
   const mime=mediaMime(file),isImage=mime.startsWith("image/"),isAudio=mime.startsWith("audio/");
-  let needsDerivative=false;
+  let needsDerivative=false,imageDimensions=null;
   if(isImage){
-   try{if(typeof createImageBitmap!=="function")throw new Error("IMAGE_DECODER_UNAVAILABLE");imageBitmap=await createImageBitmap(file);needsDerivative=!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024||imageBitmap.width>6000||imageBitmap.height>6000;}
+   try{if(typeof createImageBitmap!=="function")throw new Error("IMAGE_DECODER_UNAVAILABLE");imageBitmap=await createImageBitmap(file);imageDimensions={width:imageBitmap.width,height:imageBitmap.height};needsDerivative=!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024||imageBitmap.width>6000||imageBitmap.height>6000;}
    catch{needsDerivative=true;}
   }
-  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative||isAudio,analysis_reason:needsDerivative?"IMAGE_NORMALIZATION_REQUIRED":isAudio?"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED":null,analysis_reason_label:needsDerivative?"Original preservado; aguardando normalização JPEG para análise.":isAudio?"Áudio guardado; transcrição automática não está activa para manter o custo em 0 USD.":null});
+  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative||isAudio,image_dimensions:imageDimensions,analysis_reason:needsDerivative?"IMAGE_NORMALIZATION_REQUIRED":isAudio?"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED":null,analysis_reason_label:needsDerivative?"Original preservado; aguardando normalização JPEG para análise.":isAudio?"Áudio guardado; transcrição automática não está activa para manter o custo em 0 USD.":null});
   const assetId=result.asset?.id||result.asset_id;
   if(needsDerivative){
    notice.textContent="A preparar uma cópia JPEG optimizada para análise visual…";
    if(!imageBitmap){notice.textContent="Ficheiro original guardado sem análise: o navegador não conseguiu descodificar a imagem para a normalizar.";fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();return;}
-   const bitmap=imageBitmap;let derivative=null;
+   const bitmap=imageBitmap;let derivative=null,derivativeDimensions=null;
    for(const maxDimension of [6000,4500,3500,2500,1600,1000]){
     const scale=Math.min(1,maxDimension/Math.max(bitmap.width,bitmap.height));
-    const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));derivativeDimensions={width:canvas.width,height:canvas.height};
     const context=canvas.getContext("2d",{alpha:false});context.fillStyle="#ffffff";context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);
     for(const quality of [0.9,0.82,0.74,0.66,0.58]){
      derivative=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));
@@ -926,7 +926,7 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
    }
    if(!derivative||derivative.size>5*1024*1024){notice.textContent="Ficheiro original guardado sem análise: não foi possível criar uma cópia JPEG até 5 MB.";fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();return;}
    const derivedFile=new File([derivative],file.name.replace(/\\.[^.]+$/,"")+"_analise.jpg",{type:"image/jpeg"});
-   await uploadMediaFile(derivedFile,{parent_asset_id:assetId,is_derived:true,requestId:originalRequestId+":derived"});
+   await uploadMediaFile(derivedFile,{parent_asset_id:assetId,is_derived:true,defer_analysis:true,image_dimensions:derivativeDimensions,requestId:originalRequestId+":derived"});
    const retried=await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/analyze/retry",{method:"POST",body:JSON.stringify({})});
    result.workflow=retried.workflow;
   }else if(!isAudio&&!result.workflow?.analysis_task_id){
