@@ -23,6 +23,7 @@ class ProviderIntegrationChannelTests(unittest.TestCase):
             '{provider:"Gemini",timeoutMs:90000,maxAttempts:1}',
             '{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:1}',
             '{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
+            '{provider:"Z.AI Vision",timeoutMs:120000,maxAttempts:1}',
             '{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
             '{provider:"Tavily",timeoutMs:30000,maxAttempts:1}',
         ):
