@@ -2,7 +2,7 @@
 
 ## Política
 - O runtime só chama fornecedores que passaram pela política de quota gratuita e pelo modelo permitido para o canal.
-- GLM-4.7-Flash é o modelo de texto STANDARD; GLM-4.5-Flash é o modelo ADVANCED; GLM-4.6V-Flash é o modelo de visão.
+- GLM-4.7-Flash é o modelo de texto STANDARD; GLM-4.5-Flash é o modelo ADVANCED; GLM-4.6V-Flash é o modelo de visão. Gemini 3.5 Flash-Lite é o modelo STANDARD e Gemini 4 Hydrogen é o modelo ADVANCED, com thinking HIGH.
 - Gemini, Groq, Workers AI e Tavily continuam bloqueados para execução enquanto a quota gratuita e a política de não cobrança não estiverem confirmadas.
 
 - OpenRouter é fornecedor de reserva nos dois canais através de `openrouter/free`; o runtime rejeita qualquer identificador diferente do router gratuito e bloqueia chamadas sem política de não cobrança confirmada. A quota gratuita está sujeita ao limite publicado de 50 pedidos/dia e 20/minuto.
