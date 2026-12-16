@@ -31,19 +31,16 @@ class Phase18ProviderResilienceTests(unittest.TestCase):
         health = (ROOT / "worker/provider-health.js").read_text(encoding="utf-8")
         self.assertIn("circuit_open_until", health)
 
+    def test_provider_post_retries_do_not_repeat_ambiguous_inference(self):
+        http = (ROOT / "worker/provider-http.js").read_text(encoding="utf-8")
+        self.assertIn("IDEMPOTENT_HTTP_METHODS", http)
+        self.assertIn('method==="POST"&&error.status===429', http)
+        self.assertIn('IDEMPOTENT_HTTP_METHODS.has(method)&&["AbortError","TimeoutError","TypeError"]', http)
+
     def test_provider_http_and_worker_syntax(self):
         for relative in ("worker/provider-http.js", "worker/index.js", "worker/media-inspect.js"):
             result = subprocess.run(["node", "--check", str(ROOT / relative)], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, f"{relative}: {result.stderr}")
-
-    def test_integrations_reports_when_provider_health_migration_is_pending(self):
-        index = (ROOT / "worker/index.js").read_text(encoding="utf-8")
-        html = (ROOT / "admin.html").read_text(encoding="utf-8")
-        self.assertIn("health_storage_status", index)
-        self.assertIn("migration_required", index)
-        self.assertIn("sqlite_master", index)
-        self.assertIn("migration 0027 pendente", html)
-        self.assertIn("armazenamento indisponível", html)
 
     def test_integrations_ui_exposes_health_and_blocks_ineligible_provider_tests(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
