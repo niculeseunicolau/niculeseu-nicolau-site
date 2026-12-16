@@ -25,10 +25,21 @@ test("upload fails closed when private R2 binding is absent",async()=>{
  assert.equal(response.status,503);
  assert.equal((await response.json()).error,"MEDIA_STORAGE_NOT_CONFIGURED");
 });
-test("library listing remains readable while R2 is unavailable",async()=>{
+test("library listing remains readable before migration 0026 and exposes legacy mode",async()=>{
  const response=await handleMediaLibraryRequest({...base,session:{role:"founder",actor_id:"founder-1"}});
  assert.equal(response.status,200);
  const data=await response.json();
+ assert.equal(data.migration_ready,false);
+ assert.equal(data.required_migration,"0026_unified_media_library");
  assert.equal(data.storage_ready,false);
  assert.deepEqual(data.assets,[]);
+});
+test("library listing enables new assets only after migration 0026 exists",async()=>{
+ const migratedDb={prepare(sql){return {bind(){return this},async first(){return sql.includes("sqlite_master")?{name:"media_library_assets"}:null},async all(){return {results:[{id:"asset-1",status:"stored"}]}},async run(){return {meta:{changes:1}}}}}};
+ const response=await handleMediaLibraryRequest({...base,env:{DB:migratedDb},session:{role:"founder",actor_id:"founder-1"}});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ assert.equal(data.migration_ready,true);
+ assert.equal(data.storage_ready,false);
+ assert.equal(data.assets.length,1);
 });
