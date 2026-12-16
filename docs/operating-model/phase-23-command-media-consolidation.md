@@ -25,7 +25,7 @@
 - Não altera o roster fixo de 12 agentes.
 - Não cria novas migrações nem escreve na D1 de produção.
 - Não activa R2, não cria binding MEDIA_BUCKET, não chama modelos durante testes e não publica nem envia mensagens.
-- Não introduz Qwen no runtime; o repositório foi pesquisado para referências Qwen nesta fase e não foram encontrados resultados.
+- A allowlist do runtime mantém apenas os IDs gratuitos explicitamente aprovados para texto e visão; não aceita modelos externos fora dessa lista.
 - A biblioteca multimédia continua dependente da migration 0026 e do R2 privado. A funcionalidade está protegida e não é apresentada como operacional enquanto essas dependências não existirem.
 
 ## Validação
