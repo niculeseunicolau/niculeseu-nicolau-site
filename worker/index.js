@@ -1569,7 +1569,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(url.pathname==="/api/admin/command-center"&&request.method==="GET"){
    try{
     const [taskStats,approvalStats,agentStats,trainingStats,trainingRunStats,schema,migrationRows]=await Promise.all([
-     env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN status='completed' AND verification_status='needs_human_review' THEN 1 ELSE 0 END) AS review_queue,SUM(CASE WHEN status='pending' AND agent_id IS NULL THEN 1 ELSE 0 END) AS unassigned FROM tasks WHERE archived_at IS NULL").first(),
+     env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN status='completed' AND verification_status='needs_human_review' THEN 1 ELSE 0 END) AS review_queue,SUM(CASE WHEN status='pending' AND agent_id IS NULL THEN 1 ELSE 0 END) AS unassigned,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) THEN 1 ELSE 0 END) AS blocked,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) THEN 1 ELSE 0 END) AS waiting FROM tasks WHERE archived_at IS NULL").first()),
      env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending FROM human_approvals").first(),
      env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) AS active,SUM(CASE WHEN status='paused' THEN 1 ELSE 0 END) AS paused FROM agents").first(),
      env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='draft' THEN 1 ELSE 0 END) AS draft,SUM(CASE WHEN status='approved' OR status='active' THEN 1 ELSE 0 END) AS approved FROM agent_training_modules").first(),
@@ -1585,17 +1585,18 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      ...eligibleProviders(env,"standard",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"fast",lane)),
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
-    const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));\n    const pendingMigrations=["0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience"].filter(id=>!appliedMigrations.has(id));
+    const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));
+    const pendingMigrations=["0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience"].filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
      agents:{total:Number(agentStats?.total||0),active:Number(agentStats?.active||0),paused:Number(agentStats?.paused||0),roster_expected:12},
-     tasks:{pending:Number(taskStats?.pending||0),in_progress:Number(taskStats?.in_progress||0),failed:Number(taskStats?.failed||0),review_queue:Number(taskStats?.review_queue||0),unassigned:Number(taskStats?.unassigned||0)},
+     tasks:{pending:Number(taskStats?.pending||0),in_progress:Number(taskStats?.in_progress||0),failed:Number(taskStats?.failed||0),review_queue:Number(taskStats?.review_queue||0),unassigned:Number(taskStats?.unassigned||0),blocked:Number(taskStats?.blocked||0),waiting:Number(taskStats?.waiting||0)},
      approvals:{pending:Number(approvalStats?.pending||0)},
      training:{modules:Number(trainingStats?.total||0),draft:Number(trainingStats?.draft||0),approved:Number(trainingStats?.approved||0),failed_runs:Number(trainingRunStats?.failed||0)},
      media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),r2_binding_present:Boolean(env.MEDIA_BUCKET)},
      providers:{zai:{configured:Boolean(env.ZAI_API_KEY),execution_enabled:zaiEligible,standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash"}},
-     database:{latest_migration:(migrationRows.results||[]).map(row=>String(row.migration_id)).sort().slice(-1)[0]||null,pending_migrations:pendingMigrations,production_migrations_blocked:true}
+     database:{applied_migration_count:appliedMigrations.size,pending_migrations:pendingMigrations,production_migrations_blocked:true}
     });
    }catch(error){return json({error:"Command centre data unavailable",detail:String(error.message||error).slice(0,180)},503)}
   }
