@@ -208,7 +208,7 @@ The founder-only `media.manage` routes provide:
 - `GET /api/admin/media-assets` and `GET /api/admin/media-assets/:id`: metadata scoped to the authenticated founder identity.
 - `GET /api/admin/media-assets/:id/content`: private R2 object streaming after owner verification; no public object URL.
 - Image/audio MIME allowlists, binary signature validation, bounded streaming reads, SHA-256 integrity, owner-scoped idempotency, private/no-store response metadata and security audit.
-- A failed upload audit write triggers cleanup and does not return success. Content reads are also audited.
+- A failed upload audit write quarantines the asset and does not return success. An idempotent retry checks for the persisted upload audit before reusing an asset; quarantined assets must be removed/reconciled, not reported as uploaded. Content reads are also audited.
 - Migration `0025_owned_media_assets.sql` creates a separate metadata registry; it does not reuse the task-linked `documents` table.
 
 **Not active in production:** migration 0025 is not applied, no `MEDIA_BUCKET` R2 binding is declared or verified, no production deployment was performed, and no real upload or provider call was made. Requests fail closed until the R2 binding and D1 migration are separately approved and configured. Image generation and transcription remain disabled; asset storage does not enable Workers AI adapters.
@@ -218,10 +218,22 @@ The founder-only `media.manage` routes provide:
 - A página Biblioteca multimédia está integrada no painel administrativo e é visível apenas para a sessão Founder.
 - A interface chama os endpoints autenticados de listagem e upload; imagens são pré-visualizadas pelo endpoint privado de conteúdo e os ficheiros podem ser transferidos.
 - A interface não cria URLs públicas e não publica nem envia ficheiros para serviços externos.
-- CI do repositório e builds de preview do Worker/Pages passaram no commit de PR #56.
-- O merge e o preview não aplicaram a migration 0025 nem criaram/configuraram um bucket R2.
-- A migration 0025 e o binding MEDIA_BUCKET continuam dependências de produção não verificadas. O módulo não está certificado para uploads reais em produção.
+- A UI inclui reprodução de áudio e mantém a mesma chave de idempotência quando o utilizador repete o envio do mesmo ficheiro após uma falha; a chave muda quando o ficheiro/tipo muda ou quando o envio é concluído.
+- PR #57 acrescentou identidade explícita do proprietário, idempotência estável em retries e reprodução de áudio; CI e Worker preview passaram.
+- O commit de integração `d0e6c460fcb238f14c210075e65ebf8e9c84a12f` foi publicado em Cloudflare Pages produção e no Worker de produção. O deployment Worker `2b30558f-3576-4bb2-a0fe-d141ee256819` colocou a versão 162 a servir 100% do tráfego em 2026-12-15 21:16:44 UTC. Esta publicação não activou a biblioteca: a migration 0025 e o binding R2 continuam ausentes.
+- Consulta read-only à D1 de produção confirmou que a tabela `media_assets` não existe e a migration 0025 não está registada. A API Cloudflare devolveu 403 ao listar buckets R2 e informou que R2 precisa de ser activado no Dashboard. Não existe binding MEDIA_BUCKET configurado/verificado. O módulo não está certificado para uploads reais em produção.
+- R2 tem franquia gratuita de armazenamento/operações, mas cobra o uso acima dos limites. A documentação de limites de despesa lista Workers e Durable Objects, não R2; por isso, a regra 0 USD impede activar o produto sem controlo de custo suficiente e aprovação do Fundador.
 - A biblioteca armazena ficheiros existentes; não gera imagens, não transcreve áudio e não substitui os adaptadores de media ainda não implementados.
 - A validação com utilizadores reais ainda não está documentada. Não declarar o módulo pronto para clientes antes de concluir testes de interface, upload/recuperação em ambiente controlado, isolamento de proprietário, recuperação de falhas e validação de utilizadores.
 
 O critério de fecho de qualquer fase segue agora o documento `docs/operating-model/product-delivery-standard.md`: fluxo completo, contratos, permissões, persistência, auditoria, falhas, testes, documentação e evidência. Um bloqueio de conta ou recurso externo deve continuar visível como bloqueio e não pode ser descrito como conclusão.
+
+## 11C — contrato de remoção de activos e recuperação (PR #58 em validação)
+
+- O endpoint DELETE de activo é Founder-only e owner-scoped.
+- A remoção usa estados stored → quarantined → deleted, registo de pedido, remoção do objecto R2, persistência final e auditoria.
+- Se R2 ou D1 falhar após a quarentena, a operação permanece recuperável por repetição do pedido; se a auditoria final falhar depois da remoção, o retry regista a reconciliação.
+- A interface pede confirmação, distingue disponível/a remover/removido, permite repetir uma remoção pendente e não oferece download para activos em quarentena.
+- O GET de listagem informa storage_ready com base nas operações R2 necessárias. A UI começa com upload desactivado e mantém upload/preview/remoção bloqueados quando o storage não está pronto ou quando a rota não pode ser autorizada.
+- O contrato detalhado está em docs/operating-model/phase-11c-media-library-contract.md.
+- Esta extensão está em validação CI/preview; não está integrada até o PR ser aprovado e merged.

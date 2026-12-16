@@ -53,7 +53,7 @@ async function sha256(bytes) {
 
 async function findExisting(env, ownerId, idempotencyKey) {
   return env.DB.prepare(
-    "SELECT id,kind,content_type,size_bytes,sha256,created_at FROM media_assets WHERE owner_id=? AND idempotency_key=?"
+    "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE owner_id=? AND idempotency_key=?"
   ).bind(ownerId, idempotencyKey).first();
 }
 
@@ -81,6 +81,12 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
     const existing = await findExisting(env, ownerId, idempotencyKey);
     if (existing) {
       if (existing.sha256 !== digest) return response(json, { error: "MEDIA_IDEMPOTENCY_CONFLICT" }, 409);
+      if (existing.status === "quarantined") return response(json, { error: "MEDIA_ASSET_RECOVERY_REQUIRED" }, 503);
+      if (existing.status !== "stored") return response(json, { error: "MEDIA_IDEMPOTENCY_KEY_CONSUMED" }, 409);
+      const uploadAudit = await env.DB.prepare(
+        "SELECT id FROM security_audit_log WHERE event_type='media.asset_uploaded' AND resource_id=? AND outcome='success' LIMIT 1"
+      ).bind(existing.id).first();
+      if (!uploadAudit) return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
       return response(json, { asset: existing, reused: true }, 200);
     }
 
@@ -111,8 +117,9 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
         request_id: idempotencyKey, metadata: { kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest }
       });
     } catch {
-      await env.DB.prepare("DELETE FROM media_assets WHERE id=? AND owner_id=?").bind(id, ownerId).run().catch(() => {});
-      await env.MEDIA_BUCKET.delete(key).catch(() => {});
+      await env.DB.prepare(
+        "UPDATE media_assets SET status='quarantined' WHERE id=? AND owner_id=? AND status='stored'"
+      ).bind(id, ownerId).run().catch(() => {});
       throw new Error("MEDIA_AUDIT_PERSISTENCE_FAILED");
     }
     return response(json, {
@@ -133,7 +140,10 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
     const rows = await env.DB.prepare(
       "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 100"
     ).bind(ownerId).all();
-    return response(json, { assets: rows.results || [] });
+    return response(json, {
+      assets: rows.results || [],
+      storage_ready: Boolean(env.MEDIA_BUCKET && typeof env.MEDIA_BUCKET.put === "function" && typeof env.MEDIA_BUCKET.get === "function" && typeof env.MEDIA_BUCKET.delete === "function")
+    });
   }
 
   const contentMatch = url.pathname.match(/^\/api\/admin\/media-assets\/([0-9a-f-]{36})\/content$/i);
@@ -145,6 +155,15 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       "SELECT id,owner_id,object_key,content_type,size_bytes,sha256,status FROM media_assets WHERE id=? AND owner_id=?"
     ).bind(contentMatch[1], ownerId).first();
     if (!asset || asset.status !== "stored") return response(json, { error: "Media asset not found" }, 404);
+    let uploadAudit;
+    try {
+      uploadAudit = await env.DB.prepare(
+        "SELECT id FROM security_audit_log WHERE event_type='media.asset_uploaded' AND resource_id=? AND outcome='success' LIMIT 1"
+      ).bind(asset.id).first();
+    } catch {
+      return response(json, { error: "MEDIA_AUDIT_LOOKUP_FAILED" }, 503);
+    }
+    if (!uploadAudit) return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
     const object = await env.MEDIA_BUCKET.get(asset.object_key);
     if (!object) return response(json, { error: "Media object not found" }, 404);
     try {
@@ -171,6 +190,86 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
   }
 
   const match = url.pathname.match(/^\/api\/admin\/media-assets\/([0-9a-f-]{36})$/i);
+  if (request.method === "DELETE" && match) {
+    if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.delete !== "function") {
+      return response(json, { error: "MEDIA_STORAGE_NOT_CONFIGURED" }, 503);
+    }
+    const asset = await env.DB.prepare(
+      "SELECT id,owner_id,object_key,status FROM media_assets WHERE id=? AND owner_id=?"
+    ).bind(match[1], ownerId).first();
+    if (!asset) return response(json, { error: "Media asset not found" }, 404);
+    if (asset.status === "deleted") {
+      try {
+        await logSecurity(env, {
+          type: "media.asset_delete_reconciled", actor_type: "founder", actor_id: ownerId, role: session.role,
+          outcome: "success", resource_type: "media_asset", resource_id: asset.id,
+          request_id: request.headers.get("X-Request-Id") || request.headers.get("CF-Ray") || null
+        });
+      } catch {
+        return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
+      }
+      return response(json, { asset: { id: asset.id, status: "deleted" }, reused: true });
+    }
+    if (asset.status !== "stored" && asset.status !== "quarantined") {
+      return response(json, { error: "MEDIA_ASSET_STATE_NOT_DELETABLE" }, 409);
+    }
+    if (asset.status === "stored") {
+      try {
+        await logSecurity(env, {
+          type: "media.asset_delete_requested", actor_type: "founder", actor_id: ownerId, role: session.role,
+          outcome: "info", resource_type: "media_asset", resource_id: asset.id,
+          request_id: request.headers.get("X-Request-Id") || request.headers.get("CF-Ray") || null
+        });
+      } catch {
+        return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
+      }
+      try {
+        const changed = await env.DB.prepare(
+          "UPDATE media_assets SET status='quarantined' WHERE id=? AND owner_id=? AND status='stored'"
+        ).bind(asset.id, ownerId).run();
+        if (Number(changed.meta?.changes || 0) !== 1) {
+          const current = await env.DB.prepare(
+            "SELECT status FROM media_assets WHERE id=? AND owner_id=?"
+          ).bind(asset.id, ownerId).first();
+          if (!current || (current.status !== "quarantined" && current.status !== "deleted")) {
+            return response(json, { error: "MEDIA_ASSET_STATE_CONFLICT" }, 409);
+          }
+          if (current.status === "deleted") {
+            try {
+              await logSecurity(env, {
+                type: "media.asset_delete_reconciled", actor_type: "founder", actor_id: ownerId, role: session.role,
+                outcome: "success", resource_type: "media_asset", resource_id: asset.id,
+                request_id: request.headers.get("X-Request-Id") || request.headers.get("CF-Ray") || null
+              });
+            } catch {
+              return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
+            }
+            return response(json, { asset: { id: asset.id, status: "deleted" }, reused: true });
+          }
+        }
+      } catch {
+        return response(json, { error: "MEDIA_METADATA_UPDATE_FAILED" }, 503);
+      }
+    }
+    try {
+      await env.MEDIA_BUCKET.delete(asset.object_key);
+      await env.DB.prepare(
+        "UPDATE media_assets SET status='deleted' WHERE id=? AND owner_id=? AND status='quarantined'"
+      ).bind(asset.id, ownerId).run();
+    } catch {
+      return response(json, { error: "MEDIA_DELETE_RECOVERY_REQUIRED" }, 503);
+    }
+    try {
+      await logSecurity(env, {
+        type: "media.asset_deleted", actor_type: "founder", actor_id: ownerId, role: session.role,
+        outcome: "success", resource_type: "media_asset", resource_id: asset.id,
+        request_id: request.headers.get("X-Request-Id") || request.headers.get("CF-Ray") || null
+      });
+    } catch {
+      return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
+    }
+    return response(json, { asset: { id: asset.id, status: "deleted" }, reused: false });
+  }
   if (request.method === "GET" && match) {
     const asset = await env.DB.prepare(
       "SELECT id,kind,content_type,size_bytes,sha256,status,created_at FROM media_assets WHERE id=? AND owner_id=?"
