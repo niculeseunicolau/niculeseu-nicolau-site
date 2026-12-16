@@ -1,192 +1,178 @@
-# Pechoty Entertainment — AI Office
+# Pechoty Entertainment — Escritório IA
 
-A founder-led digital business workspace for delivering AI services to companies, independent professionals and individuals.
+Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a equipa de 12 agentes; o Fundador mantém a autoridade final sobre decisões empresariais e todas as acções externas sensíveis.
 
-## Product direction
+**Princípio de produto:** a pessoa começa por um objectivo ou conteúdo; a IA Mãe identifica o trabalho, distribui tarefas, os agentes produzem entregáveis, o sistema verifica e o Fundador valida o que exige decisão humana.
 
-Pechoty combines:
-- AI marketing research and content production
-- AI-assisted sales and lead qualification
-- CRM and customer follow-up
-- Internal operations and task coordination
-- A founder-controlled AI office led by the "IA Mãe"
+## Arquitectura em produção
 
-The founder retains approval authority for public publishing, payments, contracts, bulk outreach and other sensitive actions.
+| Camada | Implementação |
+|---|---|
+| Website público e escritório privado | Cloudflare Pages · projecto `niculeseu-nicolau-site` |
+| API e execução | Cloudflare Worker `niculeseu-company-api` |
+| Dados operacionais | Cloudflare D1 `niculeseu-company-crm` |
+| Orquestração | Uma IA Mãe (MOTHER), um Worker e uma base D1 |
+| Canais de execução | STANDARD e ADVANCED; são políticas lógicas, não sistemas separados |
+| Armazenamento de ficheiros | R2 previsto, ainda não activado |
+| Fuso de operação | `Africa/Luanda` |
 
-## Current architecture
+O último deploy de Pages verificado em 16-12-2026 foi o deployment `cbc4c52e-35e5-4086-94ba-3f650f5a1119`, com estado `success`, a partir do commit `d587d9781e01895cb3218023d90c24aedbafd8ec`. O Worker estava na versão `d5a069d9-8a9e-4c91-98e7-bcad58e54fdc`, com 100% do tráfego. Um deploy automático não significa que todas as integrações externas estejam activas.
 
-- Public website: static HTML/CSS/JavaScript on Cloudflare Pages.
-- Private office: `admin.html` on Cloudflare Pages.
-- API: Cloudflare Worker `niculeseu-company-api`.
-- Database: Cloudflare D1 `niculeseu-company-crm`.
-- AI providers: Gemini, Groq and optional Cloudflare Workers AI, called server-side by the Worker.
-- Research provider: Tavily through the permission-gated `web.search` tool for SCOUT and RESEARCH.
-- Credentials: Cloudflare Worker Secrets only.
+## Experiência administrativa
 
-## Database migrations
+A navegação foi consolidada em sete espaços, preservando as 16 secções funcionais originais:
 
-The production D1 database contains two distinct migration histories with different files prefixed `0017`. The restore-test database and production database are not interchangeable. Never infer migration order from filenames alone and never re-run an applied migration.
+| Espaço | Secções |
+|---|---|
+| **Comando** | Visão geral, Conversa com IA Mãe, Nave-Mãe |
+| **Equipa** | 12 agentes, Salas de trabalho, Formação e avaliação |
+| **Trabalho** | Fila de trabalho, Entregáveis e documentos |
+| **Conhecimento** | Memória empresarial |
+| **Comercial** | CRM e oportunidades, Atendimento e marcações |
+| **Estúdio de conteúdo** | Biblioteca multimédia, Campanhas editoriais, Publicação social |
+| **Sistema** | Integrações, Segurança e acessos |
 
-| Migration | Purpose | Production state |
+As secções mantêm os seus IDs, permissões, carregadores e contratos de API; a unificação é de navegação e contexto, não de dados ou endpoints diferentes. O Centro de Comando apresenta indicadores consultados na D1 e na configuração do Worker e encaminha para a próxima acção. Não usa uma chamada de IA para inventar prioridades.
+
+## Equipa oficial — 12 agentes
+
+| Agente | Responsabilidade principal |
+|---|---|
+| MOTHER — IA Mãe | Direcção operacional, decomposição de objectivos, atribuição e supervisão |
+| SCOUT | Pesquisa e recolha de informação pública |
+| RESEARCH | Método de pesquisa, fontes e verificação |
+| ANALYST | Métricas, avaliação, controlo de qualidade e evidência |
+| MARKETING | Estratégia de marca, campanhas, calendário e canais |
+| CREATOR | Copywriting, storytelling, ganchos, guiões curtos, legendas e CTA |
+| PRODUCER | Estrutura audiovisual, guião, storyboard e análise de ficheiros |
+| SALES | Qualificação comercial, propostas e seguimento interno |
+| SUPPORT | Atendimento, triagem e encaminhamento de pedidos |
+| COMMUNITY | Relacionamento, experiência do cliente e pós-venda |
+| OPERATIONS | Processos, prioridades, dependências e prazos |
+| ADMIN | Registos, documentação, conformidade e controlo operacional |
+
+A criação de agentes adicionais está bloqueada. Perfis de trabalho presentes em `.agents/` são instruções de workspace e não aumentam o roster da aplicação.
+
+## Modelos e integrações de IA
+
+### Z.AI — fornecedor principal previsto
+
+A integração de código usa a API de Chat Completions da Z.AI:
+
+| Canal / finalidade | Modelo |
+|---|---|
+| Texto corrente, STANDARD | `glm-4.7-flash` |
+| Texto avançado, ADVANCED | `glm-4.5-flash` |
+| Visão e ficheiros | `glm-4.6v-flash` |
+
+A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas colunas de entrada, entrada em cache, armazenamento em cache e saída. Gratuito não significa ilimitado: a conta continua sujeita a quotas, concorrência, limites de ficheiro e políticas de utilização. A documentação de GLM-4.6V anuncia entrada multimodal para imagem, vídeo, texto e ficheiros, com contexto de 128K. Fontes oficiais: [preços Z.AI](https://docs.z.ai/guides/overview/pricing), [Chat Completions](https://docs.z.ai/api-reference/llm/chat-completion) e [GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v).
+
+**Credencial:** guardar `ZAI_API_KEY` como Secret no Worker `niculeseu-company-api`. Nunca guardar o valor em código, HTML, `wrangler.toml`, GitHub, D1 ou no navegador. A presença da chave, por si só, não prova uma chamada bem-sucedida nem a quota disponível.
+
+### Outros fornecedores
+
+- Gemini, Groq e Cloudflare Workers AI permanecem sujeitos a flags próprias de elegibilidade e política de custo. Não são fallback automático enquanto a gratuitidade aplicável à conta e ao modelo exacto não estiver confirmada.
+- Não existe fallback pago.
+- Tavily fica bloqueado enquanto a quota gratuita e a ausência de overage não estiverem confirmadas.
+- Não existe fornecedor Qwen/Ollama configurado no runtime da Pechoty.
+- O serviço Z.AI GLM-ASR é distinto dos modelos GLM Flash e tem tarifário próprio. A transcrição automática de áudio não está activada sob a regra de custo zero.
+
+## Biblioteca multimédia e produção editorial
+
+O código da Fase 17 prepara ingestão multipart privada, validação do tipo real do ficheiro, propriedade, idempotência, registo de auditoria e tarefas de análise. Os limites definidos são:
+
+| Tipo | Formatos aceites no código | Limite de ingestão |
+|---|---|---:|
+| Imagem | JPEG, PNG, WebP, GIF, AVIF | 50 MB |
+| Áudio | MP3, WAV, M4A/MP4, AAC, OGG, WebM, FLAC | 250 MB |
+| Vídeo | MP4, MOV, Matroska/MKV | 200 MB |
+| Documento | PDF | 100 MB |
+| Texto estruturado | TXT, Markdown, CSV | 1 MB |
+
+O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal.
+
+**Estado de produção:** uploads novos, pré-visualização e remoção da nova biblioteca permanecem bloqueados porque a migration `0026_unified_media_library` ainda não está aplicada e não existe binding `MEDIA_BUCKET`. R2 está desactivado na conta. Não se deve activar R2 enquanto não existir um caminho verificável de custo zero, pois os limites incluídos não garantem ausência de cobranças por overage. Os registos antigos não são apagados pela nova migration.
+
+Áudio pode ser recebido e guardado quando o armazenamento estiver disponível, mas não é apresentado como transcrito/analisado sem um fornecedor ASR efectivamente gratuito. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
+
+Nenhum rascunho é publicado automaticamente. A aprovação interna, a autorização externa e a prova de publicação são estados distintos. Os adaptadores de publicação directa para TikTok, YouTube, Meta/Instagram e WhatsApp não estão activos no Worker.
+
+## Operação, segurança e custos
+
+- A IA Mãe pode decompor um objectivo em tarefas e atribuí-las aos agentes existentes.
+- Tarefas respeitam dependências, tentativas máximas, leases e verificação independente quando configurada.
+- Falhas permanentes não são repetidas automaticamente; o Fundador pode reabrir depois de corrigir a causa, mantendo histórico.
+- Os agentes não enviam mensagens externas, não confirmam marcações, não executam pagamentos e não assinam contratos.
+- Publicações, mensagens em massa, compromissos comerciais, pagamentos e contratos exigem aprovação do Fundador e integração externa validada.
+- A ferramenta de cada agente é limitada por catálogo, allowlist, grants D1 e verificação no servidor; o acesso é negado por omissão.
+- Segredos são armazenados apenas como Cloudflare Worker Secrets.
+- O objectivo financeiro actual é **0 USD**: não activar overage, serviços pagos, campanhas pagas ou recursos com cobrança não bloqueável.
+
+## Estado da D1 de produção e migrações
+
+A última leitura directa da D1 de produção em 16-12-2026 confirmou o ledger até `0021_event_driven_read_tools`. Também confirmou 12 agentes activos. As consultas foram exclusivamente de leitura.
+
+| Migração | Objectivo | Estado em produção |
 |---|---|---|
-| `0001_initial.sql`–`0003_*.sql` | Legacy baseline | Existing baseline; do not re-run |
-| `0004_safe_baseline_agent_reconciliation.sql` | Verified baseline ledger and mapping of the 12 legacy agents | Applied and verified |
-| `0005_security_access_control.sql`–`0010_customer_operations_permission.sql` | Security, roles, training, customer operations and webchat guardrails | Applied and verified |
+| `0004_safe_baseline_agent_reconciliation` | Baseline e reconciliação dos 12 agentes existentes | Aplicada |
+| `0005`–`0010` | Segurança, acessos, formação, operações de clientes e protecção do webchat | Aplicadas |
 | `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified |
-| `0012_agent_execution_tools.sql` | Auditable execution records and permission-gated tools | Applied and verified |
-| `0013_founder_reviewable_company_knowledge.sql` | Pechoty company profile seeded as a draft for Founder review, later approved | Applied and verified |
-| `0014_durable_task_dispatch.sql` | Dependencies, acceptance criteria, retries, leases and scheduled dispatch | Applied and verified |
-| `0015_independent_task_verification.sql`–`0016_human_verification_idempotency.sql` | Independent verification evidence and founder-only certification | Applied and verified |
-| `0017_mothership_dual_channels.sql` | Shared STANDARD/ADVANCED execution-channel policy | Applied in production |
-| `0018_document_artifact_store.sql` | Document artifact storage | Applied in production |
-| `0017_operational_archive_and_editorial_packages.sql` | Task archive and editorial package schema | Applied only in the restore-test D1; not production |
-| `0019_operational_archive_editorial_and_retry_recovery.sql` | Production catch-up for archive/editorial schema, dependency-only attempt repair and permanent-error quarantine | Applied in production on 15 Dec 2026 |
-| `0020_social_hub_dispatch.sql` | Idempotent Social Hub outbox and per-channel delivery ledger | Applied in production on 15 Dec 2026 |
-| `0021_event_driven_read_tools.sql` | Scoped read-only CRM and consented-conversation tools with explicit agent grants | Applied in production on 15 Dec 2026 |
+| `0012_agent_execution_tools` | Ferramentas de execução e registo auditável | Aplicada |
+| `0013_founder_reviewable_company_knowledge` | Pechoty company profile seeded as a draft for Founder review; aprovação e versionamento | Aplicada |
+| `0014_durable_task_dispatch` | Dependências, leases, critérios de aceitação e despacho | Aplicada |
+| `0015_independent_task_verification`–`0016_human_verification_idempotency` | Verificação independente, idempotência e certificação humana | Aplicadas |
+| `0017_mothership_dual_channels.sql` | Política de execução STANDARD/ADVANCED | Applied and verified |
+| `0018_document_artifact_store.sql` | Armazenamento de documentos e entregáveis | Applied and verified |
+| `0019_operational_archive_editorial_and_retry_recovery.sql` | Arquivo operacional, pacotes editoriais, recuperação de tentativas | Applied and verified |
+| `0020_social_hub_dispatch.sql` | Outbox e ledger de entrega do Social Hub | Applied and verified |
+| `0021_event_driven_read_tools.sql` | Ferramentas de leitura de eventos e dados autorizados | Aplicada |
+| `0022_public_repository_read_tool` | Ferramenta segura de leitura de repositório | Pendente |
+| `0023_provider_usage_daily_telemetry` | Telemetria diária de utilização dos fornecedores | Pendente |
+| `0024_reusable_production_pipelines` | Modelos e execuções de pipelines | Pendente |
+| `0025_owned_media_assets` | Propriedade e gestão dos assets multimédia | Pendente |
+| `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Pendente |
+| `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Pendente |
 
-The production D1 migration ledger was read directly on 15 Dec 2026 and contains `0019`, `0020` and `0021`. The historical `0017_operational_archive_and_editorial_packages.sql` remains a restore-test migration; it was not replayed in production. Do not infer migration order from filenames alone and never re-run an applied migration.
+Existem ficheiros de migração no repositório que ainda não correspondem ao esquema de produção. A D1 de teste configurada em `wrangler.toml` não é uma cópia limpa: contém dados e não deve ser tratada como destino vazio nem como prova de restauro.
 
-## Worker secrets and variables
-
-Required:
-- `ADMIN_TOKEN` — Secret used to protect all admin API routes.
-
-For Gemini chat:
-- `GEMINI_API_KEY` — Secret. Never expose it in frontend code.
-- Optional `GEMINI_MODEL` — plain-text variable; defaults to `gemini-3.8-flash`.
-- Optional `GROQ_API_KEY` — Secret. Agents may prefer Groq; failed requests fall back to Gemini or Cloudflare Workers AI. The integration test remains strict and reports the actual Groq failure.
-- Optional `GROQ_MODEL` — plain-text variable; defaults to `llama-3.3-70b-versatile`.
-- Optional `TAVILY_API_KEY` — Secret used by the `web.search` tool for SCOUT and RESEARCH. A configured secret does not prove a successful search.
-- Optional `AI` — Cloudflare Workers AI binding; used only when configured.
-
-WhatsApp Cloud API is not active until these are configured and end-to-end tests pass:
-- `WHATSAPP_ACCESS_TOKEN` — Secret.
-- `WHATSAPP_PHONE_NUMBER_ID` — variable.
-- `WHATSAPP_VERIFY_TOKEN` — Secret.
-- Webhook verification and message send/receive flows must be implemented and tested before claiming availability.
-
-## Admin workspace
-
-Open `/admin.html` and authenticate with the founder session.
-
-Modules:
-- Overview and CRM pipeline
-- Gemini conversation with the IA Mãe
-- Mothership: shared STANDARD and ADVANCED execution channels
-- Agent directory, departments and approved knowledge
-- Task queue, dependency state, human review, archival and audited recovery of permanent blocks
-- Editorial packages and Social Hub
-- Per-network manual handoff status, publication evidence and metrics ledger
-- Integration readiness, training, customer operations, security and permissions
-
-The five-minute Cron Trigger is configured for 07:00–23:00 `Africa/Luanda`; the Worker also checks each agent's work window. The dispatcher is bounded to one eligible task per cycle and respects dependencies, leases and retry limits. The first successful scheduled end-to-end production run, a successful Tavily search and actual agent `knowledge.search` tool execution have not yet been demonstrated. At the last production evidence check, `task_tool_executions` contained no `knowledge.search` records. A configured secret or enabled permission is not proof of successful execution.
-
-The deployed reliability implementation preserves real `task_runs`, stops automatic retries for permanent provider/configuration failures, and avoids consuming attempts for dependency-only blocks. Founder-only recovery resets the retry counter only after an explicit reason; execution history remains intact. Migration `0019` is present in the production ledger and the current Worker is deployed. Production recovery and scheduled end-to-end execution still require evidence from real task runs before being marked operational.
-
-The Mothership keeps one Worker, one D1 database and one IA Mãe (MOTHER). STANDARD/ADVANCED are logical execution channels, not separate offices or databases. Gemini, Groq and Workers AI remain ineligible for autonomous model execution until their free quota is confirmed for the actual account and configuration. No paid fallback is enabled.
-
-## Editorial packages and Social Hub
-
-Editorial packages support YouTube, Instagram, TikTok, Facebook and Pinterest in one package, with a separate paid-traffic creative type. Each package includes the hook, script, SEO caption, hashtags, image/video prompts, CTA, A/B variants and exactly three visual-search keywords. Source references retain URL, publisher, observation date, rights status, licence and attribution. Unknown or incomplete rights block external dispatch.
-
-Internal editorial approval and external execution authorization are separate Founder decisions. The Social Hub creates an idempotent dispatch and a per-network status/evidence ledger. Authorizing a job only releases it for manual handoff; it does not publish, schedule, launch ads or spend money. A published result requires a per-channel external post reference and public URL.
-
-Metricool is available through the ChatGPT connector, but the Pechoty Worker has no direct Metricool API connection. Metricool's own API requires Advanced or Custom; MCP access is available on Free. The ChatGPT connector is not callable directly from the Pechoty Worker. Buffer Free is limited to three connected channels, so it does not cover all five target networks alone. No paid aggregator has been selected. The current Social Hub is therefore manual handoff only; no automatic social publication or ad-spend integration is enabled.
-
-Antigravity workspace profiles live in `.agents/agents/`:
-- `pechoty-marketing` maps to the existing `MARKETING` role.
-- `pechoty-producer` maps to the existing `PRODUCER` role for roteiro/redacção.
-- `pechoty-creator` maps to the existing `CREATOR` role for design/direcção visual.
-- Founder-supplied company truth is maintained in `.agents/knowledge/pechoty-operational-truth.md`; shared constraints are in `.agents/AGENTS.md`; the content workflow is in `.agents/skills/viral-content-production/`.
-These are workspace profiles, not additional Pechoty OS agents. They do not receive Worker secrets. Tavily and other research providers are used only after a real authorized integration test; otherwise the agents use structured public research and report the limitation.
-
-## Feature-branch verification
-
-The combined feature branch is tracked in [PR #40](https://github.com/niculeseunicolau/niculeseu-nicolau-site/pull/40). GitHub Actions passed 71 automated tests on commit `d102bc544c44675ffd6a76bf49ab2257476c262b` (run `49470142404`). The PR remains a draft and has not been merged or deployed. No production D1 migration, Worker deployment, external provider call, social publication or paid campaign was performed. Public HTTP end-to-end smoke testing and a successful scheduled production agent execution remain unverified.
-
-## Security principles
-
-- `ADMIN_TOKEN` is held only as a Cloudflare Worker Secret and is exchanged for a server-side session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`).
-- Sessions have a 14-day absolute lifetime and expire after 7 days without activity; logout revokes the session.
-- Admin routes use server-side role/action permissions. Unmapped routes and missing permissions are denied.
-- Login is limited to five failed attempts per IP in 15 minutes. The public contact form is limited to five requests per IP and three per email in 10 minutes.
-- Request bodies are JSON and bounded; API responses include security headers and `Cache-Control: no-store`.
-- Public `/health` reports availability only; it does not expose internal counts.
-- Approval decisions are bound to the action type, title and exact payload hash, and expire after 24 hours. Legacy approvals without integrity metadata cannot be decided.
-- Agent tool permissions default to deny. Production grants are explicit: `knowledge.search` is available to active agents; `web.search` is granted to SCOUT and RESEARCH when Tavily is configured; `crm.lead.create` is granted to SALES and SUPPORT. Tool catalog and permission checks are enforced server-side. Payments, outbound messaging and booking confirmation remain disabled.
-- Agent training evaluations request structured JSON from Gemini/Groq, parse balanced JSON objects, validate the assessment schema and try the next independent provider when a response is malformed. Invalid assessments are not persisted as training results.
-- The roles `operator` and `auditor` are defined, but individual user accounts and role assignment are not yet provisioned.
-- Sensitive external actions require founder approval. Approval alone does not execute an external action.
-- Never store credentials in GitHub, Pages assets, browser storage or source files.
-
-## Operating architecture
-
-- [Phase 1 — Organisational architecture](docs/operating-model/phase-1-organizational-architecture.md)
-- [Phase 2 — Agent operating architecture](docs/operating-model/phase-2-agent-operating-architecture.md)
-- [Phase 3 — Technical execution blueprint](docs/operating-model/phase-3-technical-blueprint.md)
-- [Phase 4A — Safe baseline and legacy-agent reconciliation](docs/operating-model/phase-4a-safe-baseline-agent-reconciliation.md)
-- [Phase 4B — Security, permissions and operational control](docs/operating-model/phase-4b-security-access-control.md)
-- [Phase 5 — Agent training and customer operations](docs/operating-model/phase-5-agent-training-customer-operations.md)
-- [Phase 6 — Central knowledge and operational memory](docs/operating-model/phase-6-central-knowledge-operational-memory.md)
-- [Phase 7B — Operational foundation hardening](docs/operating-model/phase-7b-operational-foundation.md)
-- [Phase 7B — Durable task dispatch](docs/operating-model/phase-7b-durable-task-dispatch.md)
-- [Phase 8 — Independent verification](docs/operating-model/phase-8-independent-verification.md)
-
-Phase 6 code and migration `0011`, Phase 7A migration `0012`, and Phase 7B migrations `0013`–`0014` are integrated. Phase 7A is not yet certified: no successful production tool execution or Tavily-backed end-to-end research run has been recorded. Phase 7B dispatcher infrastructure is deployed, but its first scheduled production run and retry/lease recovery behaviour still require live verification. Dependent agents now receive the completed outputs of predecessor tasks. Phase 8 code is integrated, but independent semantic verification, production D1 migrations and integrated runtime smoke tests remain open; do not certify the phase as operational. The production Pages deployment is built from `main`.
-
-## Audit remediation status — completed 15 December 2026
-
-The audit corrections were merged into `main` in PR #41 (merge commit `1fb977767c011ec6de8226e0c4b0cdd3270ff77b`). The production validation record was updated in commit `9c8b01621f3ce8d1f0eb015a53cc77dcfb8d9e82`.
-
-### Verified production state
-
-- **CI:** GitHub Actions `phase6-validation` passed; the suite ran 78 tests with result `OK`.
-- **Cloudflare Pages:** the public Pechoty site and admin login page were fetched successfully from the production domain. The production branch is `main`; the latest deployment completed with status `success`.
-- **Worker:** `niculeseu-company-api` version 145 is active at 100% traffic (Cloudflare deployment inventory checked 15 Dec 2026). The public `GET /health` endpoint returned `status: ok`; D1 returned `ok`, and phases 5, 6, 7, 7B, 14 and 15 report `ready`.
-- **D1:** a pre-change export/bookmark was created. Migrations 0019 and 0020 were already present and were not replayed. Migration `0021_event_driven_read_tools` was applied once and verified: 12 active agents, two enabled read-only tools, three CRM-read grants and two consented-conversation-read grants.
-- **Roster:** exactly 12 official agents are preserved. Arbitrary agent creation is disabled.
-- **Webchat:** the webchat uses the same-origin Pages proxy. Human responses are exposed only for the matching session and a conversation with granted consent. The administrative inbox and manual appointment decisions are deployed.
-- **Operations:** document listing, persistent integration-test states, event-driven internal task routing, failure diagnosis routing and evidence-based autonomy/recovery metrics are deployed.
-- **Access control:** unauthenticated access to the administrative integration endpoint returned HTTP 401, as expected; no authentication bypass was used during the public smoke tests.
-
-### Deliberate operational gates and remaining limits
-
-- Gemini, Groq and Workers AI secrets are present, but free-quota and applicable data-policy confirmations remain false. The health endpoint reports `configured_ai_providers: 0` and the independent evaluator as `not_configured`. Therefore, live LLM task execution and independent AI evaluation remain blocked until zero-cost eligibility and data policy are verified; a secret alone is not proof of free usage.
-- Image generation and audio transcription are not exposed as agent tools until real handlers and storage paths exist.
-- WhatsApp and Notion are not live integrations. Social publishing remains a governed manual handoff; public posting, payments and contracts require human approval.
-- `worker/index.js` and `admin.html` remain large monolithic files. Splitting them into domain modules is documented maintenance debt and should be done separately with parity tests.
+**Regra de recuperação:** não aplicar migrações pendentes nem substituir dados até o export SQL ser efectivamente descarregado, preservado fora do serviço de origem e restaurado numa D1 isolada com comparação de tabelas e contagens. Um bookmark de Time Travel ou um URL temporário de exportação não substitui um ficheiro de backup recuperável.
 
 
-## Deployment
+O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restringe a execução dos agentes à janela operacional e valida as dependências de cada tarefa.
 
-Cloudflare Pages project: `niculeseu-nicolau-site` (production branch: `main`).
+## Resiliência das APIs
 
-Cloudflare Worker: `niculeseu-company-api`.
+A Fase 18 adiciona um cliente HTTP partilhado com timeout, retry limitado, backoff exponencial, jitter e respeito por `Retry-After`. Erros de autenticação, autorização, modelo inexistente e payload inválido não são repetidos. Pedidos POST ambíguos não são repetidos automaticamente para evitar duplicação de execução ou consumo; o comportamento é conservador para não produzir custos inesperados.
 
-D1 database: `niculeseu-company-crm`.
+O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`. Até a migration ser aplicada, a interface deve indicar que a persistência de saúde está pendente; não declarar circuit breaker persistente activo em produção.
 
-No paid dependency is required by the static frontend. External AI and messaging providers may have their own quotas, eligibility rules or charges; confirm provider terms before enabling them.
+## Validação e desenvolvimento
 
-## Current delivery status — 15 December 2026
+O workflow GitHub Actions executa:
 
-The current implementation status is maintained in [Padrão próprio de entrega de produto e engenharia](docs/operating-model/product-delivery-standard.md). That standard is the acceptance contract for all future work and distinguishes code integration, preview validation and production validation.
+```bash
+node --test tests/*.test.mjs
+python -m unittest discover -s tests -v
+```
 
-### Phase 11C — private media library
+As verificações cobrem contratos de API, segurança, migrations, dispatch, edição editorial, navegação e handlers de runtime. CI verde prova os testes automatizados executados; não substitui a validação de upload real, chamada externa, interface autenticada ou publicação.
 
-- PR #52 and #53: media safety boundary and explicit default-closed Workers AI quota flags.
-- PR #54 and #55: founder-authenticated upload, owner-scoped metadata and private content retrieval with audit.
-- PR #56: Biblioteca multimédia in the existing admin panel.
-- PR #57: explicit owner identity, stable idempotency across retries, audio playback, method handling and Pechoty's delivery standard. CI and Worker preview build passed.
-- PR #58 (em validação): remoção auditada e recuperável de ficheiros, contrato HTTP completo e controlos de recuperação para estados quarantined/deleted.
-- Cloudflare Pages production deployment for commit `d0e6c460fcb238f14c210075e65ebf8e9c84a12f` completed successfully. The Cloudflare Worker was also automatically deployed from the same main-branch commit: production version 162, deployment ID `2b30558f-3576-4bb2-a0fe-d141ee256819`, completed at 2026-12-15 21:16:44 UTC. This deployment does not make the media backend operational because migration 0025 and R2 are still absent.
-- A read-only production D1 query confirmed that `media_assets` does not exist and migration 0025 is not recorded.
-- The Cloudflare R2 API returned 403 with `Please enable R2 through the Cloudflare Dashboard`; no R2 bucket or binding exists. No production media upload has been demonstrated.
-- Image generation and audio transcription remain disabled. A private file library is not a media-generation integration.
+Para alterações:
+1. Criar uma branch baseada no `main` actual.
+2. Alterar UI, API, validação, permissões, auditoria, recuperação e testes como um fluxo coerente.
+3. Passar CI e rever o diff.
+4. Integrar em `main` depois das verificações.
+5. Validar os deployments do Worker e Pages e só declarar funcionalidade de produção quando as dependências reais também estiverem operacionais.
 
-### Release boundary
 
-A merged PR or green preview is not a production release. Do not apply migration 0025, create/configure R2 resources or activate provider calls until D1 backup/restore evidence, account resource, zero-cost/overage controls and Founder authorization have been verified. Pages and Worker were automatically deployed by the main-branch integration above; these deployments did not activate the media backend. The current Worker path intentionally fails closed while its prerequisites are absent.
+The Pechoty company profile seeded as a draft for Founder review remains governed company knowledge; the approved content is retained with version history. The five-minute Cron Trigger invokes the dispatcher, while the Worker enforces the configured operating window and task eligibility.
 
-### Completion discipline
+## Fases recentes
 
-Every task must close the complete path across UI, API, permissions, validation, persistence, audit, failure recovery and tests. A blocked external dependency must remain visibly blocked and must never be represented as a completed feature. The root cause, evidence and next action must be recorded; no hidden follow-up tasks.
+- **17 — Biblioteca multimédia:** fluxo privado e rascunhos por canal implementados no código; D1/R2 ainda bloqueiam a utilização em produção.
+- **18 — Resiliência de fornecedores:** retry seguro, timeout e circuit breaker implementados; a persistência D1 depende da migration 0027.
+- **19 — Navegação por áreas:** navegação agrupada em espaços de trabalho.
+- **20 — Espaços unificados:** sete áreas principais e separadores contextuais, mantendo as 16 secções.
+- **21 — Centro de Comando:** prioridades operacionais derivadas de indicadores reais da D1 e configuração do Worker, encaminhando o Fundador para a acção correcta.
+
+A plataforma é liderada pelo Fundador. Uma funcionalidade só é considerada operacional quando o seu caminho completo — interface, API, permissões, persistência, auditoria, recuperação e validação — estiver comprovado.
