@@ -11,7 +11,7 @@
 - O original é preservado. O browser cria um derivado JPEG quando o formato, tamanho ou dimensões não são aceites pelo modelo de visão.
 - O Worker verifica novamente as dimensões a partir dos bytes armazenados; metadados do browser não substituem essa verificação.
 - O estado `stored_only` indica que o original foi guardado, mas não pôde ser analisado; `queued` indica que a análise entrou na fila. A razão permanece em `metadata_json`.
-- PDF usa o bloco de ficheiro com `file_url`; vídeo usa `video_url` com URL assinada; imagem usa JPEG/PNG Base64 dentro dos limites publicados.
+- PDF, DOCX, XLSX, PPTX e JSONL usam `file_url`; vídeo usa `video_url` com URL assinada; imagem usa JPEG/PNG Base64 dentro dos limites publicados.
 - Áudio é armazenado sem accionar transcrição paga. A análise de áudio permanece bloqueada até existir um serviço ASR gratuito confirmado.
 - Os rascunhos por TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp continuam separados e sujeitos a edição e aprovação humana.
 
