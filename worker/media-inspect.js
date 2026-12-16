@@ -7,6 +7,7 @@ const JPEG_SOF_MARKERS=new Set([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xc
 function readPngDimensions(bytes){
  const signature=[137,80,78,71,13,10,26,10];
  if(bytes.length<24||!signature.every((value,index)=>bytes[index]===value))return null;
+ if(bytes[8]!==0||bytes[9]!==0||bytes[10]!==0||bytes[11]!==13)return null;
  if(bytes[12]!==73||bytes[13]!==72||bytes[14]!==68||bytes[15]!==82)return null;
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  const width=view.getUint32(16,false),height=view.getUint32(20,false);
@@ -61,7 +62,7 @@ async function callZai(env,content){
 export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
  const asset=await env.DB.prepare("SELECT a.id,a.kind,a.object_key,a.content_type,a.original_filename,a.size_bytes,a.metadata_json FROM media_library_assets a JOIN media_task_links l ON l.asset_id=a.id WHERE a.id=? AND l.task_id=? AND a.status='stored' AND a.is_derived=0").bind(String(assetId||""),String(taskId||"")).first();
  if(!asset)throw new Error("MEDIA_ASSET_NOT_LINKED_TO_TASK");
- const children=await env.DB.prepare("SELECT id,kind,object_key,content_type,original_filename,size_bytes,metadata_json FROM media_library_assets WHERE parent_asset_id=? AND is_derived=1 AND status='stored' ORDER BY created_at LIMIT 50").bind(asset.id).all();
+ const children=await env.DB.prepare("SELECT id,kind,object_key,content_type,original_filename,size_bytes,metadata_json FROM media_library_assets WHERE parent_asset_id=? AND is_derived=1 AND status='stored' ORDER BY created_at DESC LIMIT 1").bind(asset.id).all();
  const content=[{type:"text",text:[
   "Analisa este ficheiro recebido pela Pechoty Entertainment.",
   "Objectivo: "+String(objective||"análise editorial").slice(0,800),
