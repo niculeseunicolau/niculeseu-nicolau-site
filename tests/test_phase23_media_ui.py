@@ -31,9 +31,9 @@ class Phase23MediaUiTests(unittest.TestCase):
 
     def test_pdf_uses_file_url_and_video_uses_signed_video_url(self):
         inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
-        self.assertIn('type:"file",file:{filename:asset.original_filename,file_url:', inspector)
+        self.assertIn('type:"file_url",file_url:{url:', inspector)
         self.assertIn('type:"video_url",video_url:{url:', inspector)
-        self.assertNotIn("file_data:await r2ReadUrl", inspector)
+        self.assertNotIn('type:"file",file:', inspector)
 
     def test_audio_is_stored_without_paid_transcription(self):
         inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
