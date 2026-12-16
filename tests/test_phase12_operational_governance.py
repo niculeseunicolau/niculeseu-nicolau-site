@@ -102,20 +102,21 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         sql = match.group(1)
         db = sqlite3.connect(":memory:")
         db.executescript("""
-        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,attempt_count INTEGER,created_at TEXT);
+        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,attempt_count INTEGER,created_at TEXT,completed_at TEXT,archived_at TEXT);
         CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT,trigger_type TEXT);
         CREATE TABLE task_verifications(id INTEGER PRIMARY KEY,task_id TEXT,run_id TEXT,status TEXT,verifier_type TEXT,created_at TEXT);
         """)
         from datetime import datetime, timezone
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         tasks = [
-            ("auto","completed","passed",1,now),
-            ("manual","completed","passed",1,now),
-            ("human","completed","passed",1,now),
-            ("review","completed","needs_human_review",1,now),
-            ("failed","failed","failed",1,now),
+            ("auto","completed","passed",1,now,now,None),
+            ("manual","completed","passed",1,now,now,None),
+            ("human","completed","passed",1,now,now,None),
+            ("review","completed","needs_human_review",1,now,now,None),
+            ("failed","failed","failed",1,now,None,None),
+            ("archived","completed","passed",1,now,now,now),
         ]
-        db.executemany("INSERT INTO tasks VALUES(?,?,?,?,?)", tasks)
+        db.executemany("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)", tasks)
         runs = [
             ("run-auto","auto",now,"scheduler"),
             ("run-manual","manual",now,"manual"),
@@ -132,12 +133,45 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         ]
         db.executemany("INSERT INTO task_verifications(task_id,run_id,status,verifier_type,created_at) VALUES(?,?,?,?,?)", verifications)
         row = db.execute(sql).fetchone()
-        self.assertEqual(row[0], 5)
-        self.assertEqual(row[1], 4)
+        self.assertEqual(row[0], 5, "archived tasks must not inflate the active 30-day cohort")
+        self.assertEqual(row[1], 4, "completed cohort must use completed_at, not task creation date")
         self.assertEqual(row[6], 3, "independent verification must be tied to the latest completed run")
         self.assertEqual(row[7], 1, "only scheduler + independent pass + no human review counts as autonomous")
         self.assertIn("autonomy_definition", source)
         self.assertIn("trigger_type='scheduler'", source)
+
+
+    def test_overview_task_summary_excludes_archived_and_separates_blocked_waiting_from_ready(self):
+        source = WORKER.read_text(encoding="utf-8")
+        import re
+        match = re.search(r'const taskSummary=await env\\.DB\\.prepare\\("([^"]+)"\\)\\.first\\(\\);', source)
+        self.assertIsNotNone(match, "overview task summary SQL must remain directly testable")
+        sql = match.group(1)
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,archived_at TEXT);
+        CREATE TABLE task_dependencies(id TEXT PRIMARY KEY,task_id TEXT,depends_on_task_id TEXT);
+        INSERT INTO tasks VALUES
+          ('ready','pending','pending',NULL),
+          ('blocked','pending','pending',NULL),
+          ('waiting','pending','pending',NULL),
+          ('running','in_progress','pending',NULL),
+          ('dependency-running','in_progress','pending',NULL),
+          ('done','completed','passed',NULL),
+          ('dependency-failed','failed','failed',NULL),
+          ('archived','pending','pending','2026-12-16T00:00:00.000Z');
+        INSERT INTO task_dependencies VALUES
+          ('dep-blocked','blocked','dependency-failed'),
+          ('dep-waiting','waiting','dependency-running');
+        """)
+        row = db.execute(sql).fetchone()
+        self.assertEqual(row[0], 3, "only non-archived pending tasks belong in the active queue")
+        self.assertEqual(row[1], 2)
+        self.assertEqual(row[2], 1)
+        self.assertEqual(row[3], 1)
+        self.assertEqual(row[5], 1, "failed prerequisite must classify the task as blocked")
+        self.assertEqual(row[6], 1, "unfinished prerequisite must classify the task as waiting")
+        self.assertEqual(max(0, row[0] - row[5] - row[6]), 1, "only dependency-ready tasks count as ready")
 
 if __name__ == "__main__":
     unittest.main()
