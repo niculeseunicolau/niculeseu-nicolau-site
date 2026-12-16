@@ -132,7 +132,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   const type=String(body.content_type||"").toLowerCase().split(";")[0].trim(),kind=TYPES[type],size=Number(body.size_bytes),filename=fileName(body.original_filename),key=String(request.headers.get("X-Request-Id")||"").trim(),parentId=body.parent_asset_id?String(body.parent_asset_id):null,isDerived=body.is_derived===true;
   const dimensions=body.image_dimensions&&typeof body.image_dimensions==="object"?{width:Number(body.image_dimensions.width),height:Number(body.image_dimensions.height)}:null;
   const dimensionsValid=Boolean(dimensions&&Number.isSafeInteger(dimensions.width)&&Number.isSafeInteger(dimensions.height)&&dimensions.width>0&&dimensions.height>0&&dimensions.width<=100000&&dimensions.height<=100000);
-  if(!kind||!Number.isSafeInteger(size)||size<1||size>LIMITS[kind]||(kind==="document"&&type!=="application/pdf"&&size>1024*1024))return reply(json,{error:"MEDIA_TYPE_OR_SIZE_NOT_ALLOWED",limits:LIMITS},422);
+  if(!kind||!Number.isSafeInteger(size)||size<1||size>LIMITS[kind]||(kind==="document"&&["text/plain","text/markdown","text/csv"].includes(type)&&size>1024*1024))return reply(json,{error:"MEDIA_TYPE_OR_SIZE_NOT_ALLOWED",limits:LIMITS},422);
   if(!/^[A-Za-z0-9._:-]{8,120}$/.test(key))return reply(json,{error:"MEDIA_IDEMPOTENCY_KEY_REQUIRED"},422);
   if(kind==="image"&&((isDerived&&!dimensionsValid)||(!isDerived&&body.defer_analysis!==true&&!dimensionsValid)))return reply(json,{error:"MEDIA_IMAGE_DIMENSIONS_REQUIRED"},422);
   if(kind==="image"&&dimensionsValid&&(dimensions.width>6000||dimensions.height>6000)&&(isDerived||body.defer_analysis!==true))return reply(json,{error:"MEDIA_IMAGE_DIMENSIONS_EXCEED_GLM_LIMIT"},422);
