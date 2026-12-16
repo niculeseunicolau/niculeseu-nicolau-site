@@ -93,5 +93,50 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         self.assertIn("julianday(created_at)>=julianday(datetime('now','+1 hour','start of day','-1 hour'))", source)
 
 
+
+    def test_autonomy_metric_requires_latest_scheduled_run_independent_pass_and_no_human_review(self):
+        source = WORKER.read_text(encoding="utf-8")
+        import re
+        match = re.search(r'const summary=await env\\.DB\\.prepare\\("([^"]+)"\\)\\.first\\(\\);', source)
+        self.assertIsNotNone(match, "overview metrics SQL must remain directly testable")
+        sql = match.group(1)
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,attempt_count INTEGER,created_at TEXT);
+        CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT,trigger_type TEXT);
+        CREATE TABLE task_verifications(id INTEGER PRIMARY KEY,task_id TEXT,run_id TEXT,status TEXT,verifier_type TEXT,created_at TEXT);
+        """)
+        now = "2026-12-16T07:00:00.000Z"
+        tasks = [
+            ("auto","completed","passed",1,now),
+            ("manual","completed","passed",1,now),
+            ("human","completed","passed",1,now),
+            ("review","completed","needs_human_review",1,now),
+            ("failed","failed","failed",1,now),
+        ]
+        db.executemany("INSERT INTO tasks VALUES(?,?,?,?,?)", tasks)
+        runs = [
+            ("run-auto","auto",now,"scheduler"),
+            ("run-manual","manual",now,"manual"),
+            ("run-human","human",now,"scheduler"),
+            ("run-review","review",now,"scheduler"),
+        ]
+        db.executemany("INSERT INTO task_runs VALUES(?,?,?,?)", runs)
+        verifications = [
+            ("auto","run-auto","passed","independent_agent",now),
+            ("manual","run-manual","passed","independent_agent",now),
+            ("human","run-human","passed","independent_agent",now),
+            ("human","run-human","passed","human",now),
+            ("review","run-review","needs_human_review","independent_agent",now),
+        ]
+        db.executemany("INSERT INTO task_verifications(task_id,run_id,status,verifier_type,created_at) VALUES(?,?,?,?,?)", verifications)
+        row = db.execute(sql).fetchone()
+        self.assertEqual(row[0], 5)
+        self.assertEqual(row[1], 4)
+        self.assertEqual(row[6], 3, "independent verification must be tied to the latest completed run")
+        self.assertEqual(row[7], 1, "only scheduler + independent pass + no human review counts as autonomous")
+        self.assertIn("autonomy_definition", source)
+        self.assertIn("trigger_type='scheduler'", source)
+
 if __name__ == "__main__":
     unittest.main()
