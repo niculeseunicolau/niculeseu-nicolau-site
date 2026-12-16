@@ -27,6 +27,14 @@ class Phase19NavigationTests(unittest.TestCase):
         self.assertIn('document.querySelectorAll("[data-page]")', html)
         self.assertIn("function showPage(page)", html)
 
+    def test_media_file_picker_matches_supported_image_mime_types(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        picker = re.search(r'<input id="mediaFile"[^>]+>', html)
+        self.assertIsNotNone(picker)
+        for mime in ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"):
+            self.assertIn(mime, picker.group(0))
+        for extension in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"):
+            self.assertIn(extension, picker.group(0))
     def test_mobile_navigation_supports_collapsible_workspaces(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
         self.assertIn('class="nav-groups"', html)
