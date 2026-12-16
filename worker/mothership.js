@@ -16,7 +16,8 @@ export const CHANNEL_POLICIES = Object.freeze({
       gemini: "gemini-3.5-flash-lite",
       groq: "openai/gpt-oss-20b",
       zai: "glm-4.7-flash",
-      workers_ai: "@cf/zai-org/glm-4.7-flash"
+      workers_ai: "@cf/zai-org/glm-4.7-flash",
+      openrouter: "openrouter/free"
     })
   }),
   advanced: Object.freeze({
@@ -27,10 +28,11 @@ export const CHANNEL_POLICIES = Object.freeze({
     maxOutputTokens: 6144,
     defaultModelClass: "complex",
     models: Object.freeze({
-      gemini: "gemini-3.8-flash",
+      gemini: "gemini-4-hydrogen",
       groq: "openai/gpt-oss-20b",
       zai: "glm-4.5-flash",
-      workers_ai: "@cf/zai-org/glm-4.7-flash"
+      workers_ai: "@cf/zai-org/glm-4.7-flash",
+      openrouter: "openrouter/free"
     })
   })
 });
@@ -132,12 +134,14 @@ export function providerBillingIsFree(env, provider) {
     gemini: ["GEMINI_FREE_QUOTA_CONFIRMED", "GEMINI_BILLING_MODE"],
     groq: ["GROQ_FREE_QUOTA_CONFIRMED", "GROQ_BILLING_MODE"],
     workers_ai: ["WORKERS_AI_FREE_QUOTA_CONFIRMED", "WORKERS_AI_BILLING_MODE"],
-    zai: ["ZAI_FREE_QUOTA_CONFIRMED", "ZAI_BILLING_MODE"]
+    zai: ["ZAI_FREE_QUOTA_CONFIRMED", "ZAI_BILLING_MODE"],
+     openrouter: ["OPENROUTER_FREE_QUOTA_CONFIRMED", "OPENROUTER_BILLING_MODE"]
   };
   const flags = flagByProvider[key];
   if (!flags || env[flags[0]] !== "true" || env[flags[1]] !== "free") return false;
   if (key === "gemini" && env.GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED !== "true") return false;
   if (key === "workers_ai" && env.WORKERS_AI_PLAN_FREE_CONFIRMED !== "true") return false;
+   if (key === "openrouter" && env.OPENROUTER_PAID_OVERAGE_DISABLED !== "true") return false;
   return true;
 }
 
@@ -148,7 +152,8 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
   const modelFlags = {
     gemini: {
       "gemini-3.5-flash-lite": "GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED",
-      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED"
+      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED",
+      "gemini-4-hydrogen": "GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"
     },
     groq: {
       "openai/gpt-oss-20b": "GROQ_MODEL_OPENAI_GPT_OSS_20B_FREE_CONFIRMED"
@@ -161,18 +166,20 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
       "glm-4.7-flash": "ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED",
       "glm-4.5-flash": "ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED",
       "glm-4.6v-flash": "ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED"
-    }
+    },
+    openrouter: { "openrouter/free": "OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED" }
   };
   const flag = modelFlags[key]?.[String(model || "")];
   return Boolean(flag && env[flag] === "true");
 }
 
 export function modelAllowedForChannel(channel, provider, model) {
+  const lane = normalizeExecutionChannel(channel);
   const expected = channelModel(channel, provider);
   const value = String(model || "").trim();
   if (!expected || !value) return false;
   if (provider === "gemini") {
-    return value === expected || value === "gemini-3.8-flash" || value === "gemini-3.5-flash-lite";
+    return value === expected || value === "gemini-3.8-flash" || value === "gemini-3.5-flash-lite" || (lane === "advanced" && value === "gemini-4-hydrogen");
   }
   if (provider === "groq") return value === expected;
   if (provider === "workers_ai") {
@@ -181,6 +188,7 @@ export function modelAllowedForChannel(channel, provider, model) {
   if (provider === "zai") {
     return ["glm-4.7-flash", "glm-4.5-flash"].includes(value);
   }
+  if (provider === "openrouter") return value === "openrouter/free";
   return false;
 }
 
@@ -189,6 +197,7 @@ export function providerCredentialIsPresent(env, provider) {
   if (provider === "gemini") return Boolean(env.GEMINI_API_KEY);
   if (provider === "groq") return Boolean(env.GROQ_API_KEY);
   if (provider === "zai") return Boolean(env.ZAI_API_KEY);
+  if (provider === "openrouter") return Boolean(env.OPENROUTER_API_KEY);
   return false;
 }
 

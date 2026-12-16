@@ -349,10 +349,11 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
- gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.8-flash","gemini-3.5-flash-lite"])}),
  groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
  zai:Object.freeze({credential:"ZAI_API_KEY",freeQuotaFlag:"ZAI_FREE_QUOTA_CONFIRMED",defaultModel:"glm-4.7-flash",taskModels:Object.freeze({fast:"glm-4.7-flash",complex:"glm-4.5-flash",evaluator:"glm-4.7-flash",vision:"glm-4.6v-flash"}),fallbackModels:Object.freeze([])}),
- workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
+ workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])}),
+  openrouter:Object.freeze({credential:"OPENROUTER_API_KEY",freeQuotaFlag:"OPENROUTER_FREE_QUOTA_CONFIRMED",defaultModel:"openrouter/free",fallbackModels:Object.freeze([])})
 });
 function getProviderModel(env,provider,taskClass="default",channel="standard"){
  const config=MODEL_REGISTRY[provider];if(!config)return null;
@@ -398,7 +399,7 @@ function getModelRegistrySnapshot(env){
 }
 function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
- const provider=["gemini","groq","zai","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
+ const provider=["gemini","groq","zai","workers_ai","openrouter"].includes(agent.model_provider)?agent.model_provider:"gemini";
  const channel=resolveExecutionChannel({requestedChannel:agent.execution_channel,agentCode:agent.code,modelClass:profile.model_class,title:agent.title,description:agent.description});
  const taskClass=channel==="advanced"?"complex":"fast";
  const model=getProviderModel(env,provider,taskClass,channel);
@@ -475,7 +476,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   const modelErrors=[];
   for(let index=0;index<modelCandidates.length;index++){
    const m=modelCandidates[index];
-   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:options.maxOutputTokens||(options.jsonMode?3000:6000),...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
+   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{...(m==="gemini-4-hydrogen"?{thinkingConfig:{thinkingLevel:"HIGH"}}:{temperature:0.25}),maxOutputTokens:options.maxOutputTokens||(options.jsonMode?3000:6000),...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
    let r;
    try{r=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)},{provider:"Gemini",timeoutMs:90000,maxAttempts:3});}
    catch(error){if(index<modelCandidates.length-1&&[404,429,503].includes(Number(error.status))){modelErrors.push(String(error.message||error));continue;}throw error;}
@@ -484,6 +485,14 @@ async function callModelProvider(env,provider,model,prompt,options={}){
    return {provider:"gemini",model:m,answer,usage:normalizeProviderUsage("gemini",d),model_fallback_from:index?requestedModel:null,model_fallback_reason:index?modelErrors.join(" | "):null};
   }
   throw new Error("GEMINI_MODEL_CHAIN_FAILED");
+ }
+  if(provider==="openrouter"){
+  if(!env.OPENROUTER_API_KEY)throw new Error("OPENROUTER_NOT_CONFIGURED");
+  if(model!=="openrouter/free")throw new Error("OPENROUTER_FREE_MODEL_ONLY");
+  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model:"openrouter/free",messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:3});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("OpenRouter HTTP "+r.status+": "+String(d.error?.message||"request failed").slice(0,260));
+  const answer=extractOpenAICompatibleText(d,"openrouter");
+  return {provider:"openrouter",model:d.model||"openrouter/free",answer,usage:normalizeProviderUsage("openrouter",d)};
  }
  if(provider==="workers_ai"){
   if(!env.AI)throw new Error("WORKERS_AI_NOT_CONFIGURED");
@@ -724,7 +733,7 @@ async function recordProviderUsage(env,event){
 }
 
 async function runModel(env,provider,model,prompt,options={}){
- const requested=["gemini","groq","zai","workers_ai"].includes(provider)?provider:"gemini";
+ const requested=["gemini","groq","zai","workers_ai","openrouter"].includes(provider)?provider:"gemini";
  const channel=normalizeExecutionChannel(options.channel)||"standard";
  const policy=channelPolicy(channel);
  const allowFallback=options.allowFallback!==false;
@@ -737,7 +746,7 @@ async function runModel(env,provider,model,prompt,options={}){
   if(!providerBillingIsFree(env,requested))throw new Error(requested.toUpperCase()+"_FREE_ONLY_POLICY_NOT_CONFIRMED");
   throw new Error(requested.toUpperCase()+"_MODEL_NOT_ELIGIBLE_FOR_CHANNEL");
  }
- const fallbackOrder=requested==="groq"?["gemini","zai","workers_ai"]:requested==="gemini"?["zai","workers_ai","groq"]:requested==="zai"?["gemini","workers_ai","groq"]:["zai","gemini","groq"];
+ const fallbackOrder=requested==="groq"?["gemini","zai","workers_ai","openrouter"]:requested==="gemini"?["zai","workers_ai","groq","openrouter"]:requested==="zai"?["gemini","workers_ai","groq","openrouter"]:requested==="openrouter"?["gemini","zai","workers_ai","groq"]:["zai","gemini","groq","openrouter"];
  const order=allowFallback?[...(available.includes(requested)?[requested]:[]),...fallbackOrder.filter(candidate=>available.includes(candidate))]:[requested];
  if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");
  const errors=[];
@@ -1639,7 +1648,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
     const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));
-    const pendingMigrations=["0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience"].filter(id=>!appliedMigrations.has(id));
+    const pendingMigrations=["0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage"].filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
@@ -1926,7 +1935,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/integrations/test"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const provider=String(body.provider||"gemini");
-  if(!["gemini","groq","zai","workers_ai","tavily"].includes(provider))return json({error:"Invalid provider"},422);
+  if(!["gemini","groq","zai","workers_ai","openrouter","tavily"].includes(provider))return json({error:"Invalid provider"},422);
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="zai"&&!env.ZAI_API_KEY)return json({error:"ZAI_API_KEY not configured"},503);

@@ -9,7 +9,7 @@ export function normalizeProviderUsage(provider,payload){
  if(key==="gemini")usage=payload?.usageMetadata||payload?.usage||{};
  else if(key==="groq")usage=payload?.usage||{};
  else if(key==="workers_ai")usage=payload?.usage||payload?.result?.usage||payload?.usageMetadata||{};
- else if(key==="zai")usage=payload?.usage||{};
+ else if(key==="zai"||key==="openrouter")usage=payload?.usage||{};
  const input=nonNegativeInteger(usage.prompt_tokens??usage.input_tokens??usage.promptTokenCount??usage.total_input_tokens);
  const output=nonNegativeInteger(usage.completion_tokens??usage.output_tokens??usage.candidatesTokenCount??usage.total_output_tokens);
  const total=nonNegativeInteger(usage.total_tokens??usage.totalTokenCount);
