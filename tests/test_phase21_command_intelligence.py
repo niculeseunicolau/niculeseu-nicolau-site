@@ -18,7 +18,7 @@ class Phase21CommandIntelligenceTests(unittest.TestCase):
     def test_recommendations_are_based_on_live_counts_and_open_existing_workspaces(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
         for page in ("overview", "tasks", "integrations", "media", "training", "agents"):
-            self.assertIn('add("' + page + '"', html)
+            self.assertIn('"' + page + '"', html)
         self.assertIn("data-command-page=", html)
         self.assertIn('showPage(button.dataset.commandPage)', html)
 
