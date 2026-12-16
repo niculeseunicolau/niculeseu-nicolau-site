@@ -13,6 +13,7 @@ class Phase23DocumentCleanupTests(unittest.TestCase):
         self.assertIn('DELETE FROM documents WHERE id=?', worker)
         self.assertIn('task_history_preserved:true', worker)
         self.assertIn('data-document-delete', html)
+        self.assertIn('currentSessionRole==="founder"', html)
         self.assertIn('method:"DELETE"', html)
 
     def test_document_delete_is_audited_before_mutation(self):
