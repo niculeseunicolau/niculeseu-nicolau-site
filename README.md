@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Armazenamento de ficheiros | R2 previsto, ainda não activado |
 | Fuso de operação | `Africa/Luanda` |
 
-O último deploy de produção de Pages verificado em 16-12-2026 foi `95936a4f-1183-4ab2-915a-98befa5c036c`, estado `success`, a partir do commit `c999526bdabe92f34369f48795457bb3e03bbbe7`. O Worker estava na versão `96bafd59-7556-48ba-a58b-d3b321946869`, com 100% do tráfego. Um deploy automático não significa que todas as integrações externas estejam activas.
+O último deploy de produção de Pages verificado em 16-12-2026 foi `391a6a72-6e68-4cb9-bbbd-277e853f9be0`, estado `success`, a partir do commit `37212eb1932762511cc6709ad60053101d52e321`. O Worker `niculeseu-company-api` está na versão `16b08759-7197-4126-bfa2-cd80839c6f21`, com 100% do tráfego no deployment `18a065f0-46e6-4c1a-81f1-a4cc3be37418`. Um deploy automático não significa que todas as integrações externas estejam activas.
 
 ## Experiência administrativa
 
@@ -97,7 +97,11 @@ O fluxo previsto é: upload do Fundador → validação → armazenamento privad
 
 Nenhum rascunho é publicado automaticamente. A aprovação interna, a autorização externa e a prova de publicação são estados distintos. Os adaptadores de publicação directa para TikTok, YouTube, Meta/Instagram e WhatsApp não estão activos no Worker.
 
-## Limpeza de documentos gerados\n\nO Fundador pode apagar um artefacto Markdown individual. A operação é auditada e preserva a tarefa, o task run, as verificações e o histórico do agente. Não existe eliminação em massa nem limpeza automática.\n\n## Operação, segurança e custos
+## Limpeza de documentos gerados
+
+O Fundador pode apagar um artefacto Markdown individual. A operação é auditada e preserva a tarefa, o task run, as verificações e o histórico do agente. Não existe eliminação em massa nem limpeza automática.
+
+## Operação, segurança e custos
 
 - A IA Mãe pode decompor um objectivo em tarefas e atribuí-las aos agentes existentes.
 - Tarefas respeitam dependências, tentativas máximas, leases e verificação independente quando configurada.
