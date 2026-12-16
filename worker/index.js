@@ -94,6 +94,7 @@ async function hasPermission(env,role,permission){
 function permissionFor(method,path){
  const m=method.toUpperCase();
  if(m==="GET"&&path==="/api/admin/overview")return "overview.read";
+ if(m==="GET"&&path==="/api/admin/command-center")return "overview.read";
  if(m==="GET"&&path==="/api/admin/agents")return "agents.read";
  if(m==="GET"&&path==="/api/admin/training")return "agents.read";
  if(m==="POST"&&/^\/api\/admin\/training\/[A-Z0-9_-]+\/practice$/i.test(path))return "agents.manage";
