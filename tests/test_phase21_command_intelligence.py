@@ -24,7 +24,8 @@ class Phase21CommandIntelligenceTests(unittest.TestCase):
 
     def test_ai_plan_is_on_demand_and_uses_the_standard_free_only_route(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
-        self.assertIn('id="commandAiPlan"', html)
+        self.assertIn('id="commandAiPlan" data-founder-only', html)
+        self.assertIn('currentSessionRole!=="founder"', html)
         self.assertIn('$("commandAiPlan").addEventListener("click",requestCommandAiPlan)', html)
         self.assertIn('req("/api/admin/ai/chat"', html)
         self.assertIn('execution_channel:"standard"', html)
