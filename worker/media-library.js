@@ -133,7 +133,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   if(!kind||!Number.isSafeInteger(size)||size<1||size>LIMITS[kind]||(kind==="document"&&type!=="application/pdf"&&size>1024*1024))return reply(json,{error:"MEDIA_TYPE_OR_SIZE_NOT_ALLOWED",limits:LIMITS},422);
   if(!/^[A-Za-z0-9._:-]{8,120}$/.test(key))return reply(json,{error:"MEDIA_IDEMPOTENCY_KEY_REQUIRED"},422);
   if(kind==="image"&&((isDerived&&!dimensionsValid)||(!isDerived&&body.defer_analysis!==true&&!dimensionsValid)))return reply(json,{error:"MEDIA_IMAGE_DIMENSIONS_REQUIRED"},422);
-  if(kind==="image"&&dimensionsValid&&(dimensions.width>6000||dimensions.height>6000)&&(!isDerived||body.defer_analysis!==true))return reply(json,{error:"MEDIA_IMAGE_DIMENSIONS_EXCEED_GLM_LIMIT"},422);
+  if(kind==="image"&&dimensionsValid&&(dimensions.width>6000||dimensions.height>6000)&&(isDerived||body.defer_analysis!==true))return reply(json,{error:"MEDIA_IMAGE_DIMENSIONS_EXCEED_GLM_LIMIT"},422);
   if(isDerived&&!parentId)return reply(json,{error:"MEDIA_DERIVED_PARENT_REQUIRED"},422);
   if(parentId){const parent=await getAsset(env,parentId,owner);if(!parent||parent.kind!=="image"||parent.status!=="stored"||parent.is_derived)return reply(json,{error:"MEDIA_DERIVED_PARENT_INVALID"},404)}
   const existing=await env.DB.prepare("SELECT id,status,upload_id,upload_expires_at FROM media_library_assets WHERE owner_id=? AND idempotency_key=?").bind(owner,key).first();
@@ -146,7 +146,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   const id=crypto.randomUUID(),objectKey="library/"+kind+"/"+id+"/"+filename,expiresAt=new Date(Date.now()+60*60*1000).toISOString();
   let upload;try{upload=await env.MEDIA_BUCKET.createMultipartUpload(objectKey,{httpMetadata:{contentType:type,cacheControl:"private, no-store"},customMetadata:{owner_id:owner,asset_id:id,kind}})}catch(error){return reply(json,{error:"MEDIA_MULTIPART_CREATE_FAILED",detail:String(error.message||error).slice(0,160)},503)}
   try{
-   await env.DB.prepare("INSERT INTO media_library_assets(id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status,upload_expires_at,metadata_json,parent_asset_id,is_derived) VALUES(?,?,?,?,?,?,?,?,?,'pending_upload',?,?,?,?,?)").bind(id,owner,kind,objectKey,type,filename,size,key,upload.uploadId,expiresAt,JSON.stringify(metadata),parentId,isDerived?1:0).run();
+   await env.DB.prepare("INSERT INTO media_library_assets(id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status,upload_expires_at,metadata_json,parent_asset_id,is_derived) VALUES(?,?,?,?,?,?,?,?,?,'pending_upload',?,?,?,?)").bind(id,owner,kind,objectKey,type,filename,size,key,upload.uploadId,expiresAt,JSON.stringify(metadata),parentId,isDerived?1:0).run();
    await audit(logSecurity,env,session,"media.upload_started",{id},key,{kind,content_type:type,size_bytes:size});
   }catch(error){
    await env.MEDIA_BUCKET.resumeMultipartUpload(objectKey,upload.uploadId).abort().catch(()=>{});
