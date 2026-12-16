@@ -29,7 +29,11 @@ class Phase21CommandIntelligenceTests(unittest.TestCase):
         self.assertIn('$("commandAiPlan").addEventListener("click",requestCommandAiPlan)', html)
         self.assertIn('req("/api/admin/ai/chat"', html)
         self.assertIn('execution_channel:"standard"', html)
+        self.assertIn('provider:"zai",allow_fallback:false', html)
         self.assertIn('String(result.provider||"").toLowerCase()!=="zai"', html)
+        worker = (ROOT / "worker/index.js").read_text(encoding="utf-8")
+        self.assertIn('requestedProvider==="zai"&&session.role!=="founder"', worker)
+        self.assertIn('allowFallback:requestedProvider==="gemini"', worker)
 
     def test_ai_plan_uses_text_output_and_never_triggers_external_publication(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
