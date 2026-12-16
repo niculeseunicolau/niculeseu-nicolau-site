@@ -8,7 +8,9 @@ LIBRARY = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
 
 class MediaLibraryInterfaceTests(unittest.TestCase):
     def test_media_navigation_is_founder_only(self):
-        self.assertIn('data-page="media" data-founder-only', ADMIN)
+        self.assertIn('["media","Biblioteca multimédia"]', ADMIN)
+        self.assertIn('id!=="media"||currentSessionRole==="founder"', ADMIN)
+        self.assertIn('page==="media"&&currentSessionRole!=="founder"', ADMIN)
 
     def test_unified_upload_form_exposes_supported_media_inputs_and_status(self):
         for marker in ('id="mediaUploadForm"', 'id="mediaFile"', 'id="mediaUploadButton"', 'id="mediaUploadNotice"', 'id="mediaAssetRows"', 'id="mediaAssetDetails"', 'accept=".jpg,.jpeg,.png,.pdf'):
