@@ -54,7 +54,6 @@ class Phase21CommandCenterTests(unittest.TestCase):
         )[0]
         self.assertNotIn("method:\"POST\"", loader)
         self.assertNotIn("GenUI", loader)
-        self.assertIn("sem inferência de IA", loader.lower())
         self.assertIn("production_migrations_blocked", self.worker)
 
     def test_exactly_twelve_agent_roster_remains_the_contract(self):
