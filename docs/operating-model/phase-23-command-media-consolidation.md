@@ -4,7 +4,7 @@
 - Mantém um único Centro de Comando e um único painel de prioridades; não duplica a página nem cria um segundo dashboard.
 - Apresenta indicadores consultados pela API: agentes, leads, fila, falhas, validações pendentes e conversas abertas.
 - As prioridades abrem as áreas existentes. O painel não cria tarefas, não altera dependências e não publica.
-- O plano da IA Mãe é opcional e iniciado pelo Fundador. Só chama a rota STANDARD quando Z.AI está configurado e elegível; a interface rejeita respostas que não identifiquem o fornecedor Z.AI.
+- O plano da IA Mãe é opcional e iniciado pelo Fundador. Só chama a rota STANDARD quando Z.AI está configurado e elegível, com `provider: zai` e fallback desactivado; a interface rejeita respostas que não identifiquem o fornecedor Z.AI.
 - O plano é texto consultivo, não executa as recomendações.
 
 ## Ingestão multimédia
