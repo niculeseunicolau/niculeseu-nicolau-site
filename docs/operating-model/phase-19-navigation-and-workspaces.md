@@ -17,6 +17,7 @@ Reduzir a carga cognitiva da administração sem remover módulos, identificador
 - Os agrupamentos são recolhíveis e navegáveis por teclado; a disposição adapta-se ao ecrã móvel.
 - Não foram apagados dados, tabelas, páginas, APIs, permissões nem funcionalidades.
 - Os nomes no topo passam a indicar a área e o contexto da página.
+- A distribuição de objectivos pela IA Mãe fica como entrada operacional principal; atribuição manual e criação de fluxos personalizados ficam recolhidas em ferramentas avançadas, sem apagar os formulários nem os endpoints.
 - A consolidação é de navegação e linguagem; as operações especializadas continuam separadas até à conclusão dos testes de equivalência funcional. Isto evita fundir formulários e endpoints diferentes prematuramente.
 
 ## Critérios de aceitação
