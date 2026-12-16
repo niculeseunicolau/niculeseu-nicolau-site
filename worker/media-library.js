@@ -163,9 +163,12 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   const expectedCount=Math.ceil(asset.size_bytes/MAX_PART),parts=rows.results||[];
   if(parts.length!==expectedCount||parts.some((x,i)=>Number(x.part_number)!==i+1||Number(x.size_bytes)!==Math.min(MAX_PART,asset.size_bytes-i*MAX_PART)))return reply(json,{error:"MEDIA_UPLOAD_PARTS_INCOMPLETE",expected_parts:expectedCount,received_parts:parts.length},409);
   try{
-   const upload=env.MEDIA_BUCKET.resumeMultipartUpload(asset.object_key,asset.upload_id);
-   await upload.complete(parts.map(x=>({partNumber:Number(x.part_number),etag:x.etag})));
-   const head=await env.MEDIA_BUCKET.head(asset.object_key);
+   let head=await env.MEDIA_BUCKET.head(asset.object_key);
+   if(!head){
+    const upload=env.MEDIA_BUCKET.resumeMultipartUpload(asset.object_key,asset.upload_id);
+    await upload.complete(parts.map(x=>({partNumber:Number(x.part_number),etag:x.etag})));
+    head=await env.MEDIA_BUCKET.head(asset.object_key);
+   }
    if(!head||Number(head.size)!==Number(asset.size_bytes))throw new Error("MEDIA_FINAL_SIZE_MISMATCH");
    const prefix=await env.MEDIA_BUCKET.get(asset.object_key,{range:{offset:0,length:64}});
    if(!prefix)throw new Error("MEDIA_SIGNATURE_READ_FAILED");
@@ -243,11 +246,12 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   return reply(json,{ok:true,draft_id:draft.id,version:Number(draft.version)+1},200);
  }
  if(reviewDraft){
-  const draft=await env.DB.prepare("SELECT d.id,d.asset_id,d.platform,d.status FROM media_asset_drafts d JOIN media_library_assets a ON a.id=d.asset_id WHERE d.id=? AND a.owner_id=?").bind(p[5],owner).first();
+  const draft=await env.DB.prepare("SELECT d.id,d.asset_id,d.platform,d.status,d.post_text,d.script_text FROM media_asset_drafts d JOIN media_library_assets a ON a.id=d.asset_id WHERE d.id=? AND a.owner_id=?").bind(p[5],owner).first();
   if(!draft)return reply(json,{error:"MEDIA_DRAFT_NOT_FOUND"},404);
   let body;try{body=await request.json()}catch{return reply(json,{error:"INVALID_JSON"},400)}
   const decision=String(body.decision||""),note=String(body.note||"").trim().slice(0,1000);
   if(!["approved","rejected"].includes(decision)||(decision==="rejected"&&note.length<5))return reply(json,{error:"MEDIA_REVIEW_DECISION_INVALID"},422);
+  if(decision==="approved"&&(!String(draft.post_text||"").trim()||(["tiktok","youtube"].includes(draft.platform)&&!String(draft.script_text||"").trim())))return reply(json,{error:"MEDIA_DRAFT_CONTENT_INCOMPLETE"},422);
   if(!["draft","needs_review","rejected"].includes(draft.status))return reply(json,{error:"MEDIA_DRAFT_NOT_REVIEWABLE"},409);
   await env.DB.prepare("UPDATE media_asset_drafts SET status=?,reviewed_by=?,reviewed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),review_note=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(decision,session.actor_id,note,draft.id).run();
   await audit(logSecurity,env,session,"media.draft_"+decision,{id:draft.asset_id},request.headers.get("X-Request-Id"),{draft_id:draft.id,platform:draft.platform,external_publication:false});

@@ -709,7 +709,7 @@ async function loadMediaAssets(){
    const url=mediaContentUrl(x.id),preview=x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização privada" src="'+url+'" style="display:block;max-width:240px;max-height:180px;object-fit:contain;margin-top:10px;border-radius:8px">':x.kind==="video"?'<video controls preload="none" src="'+url+'" style="display:block;max-width:360px;max-height:220px;margin-top:10px"></video>':x.kind==="audio"?'<audio controls preload="none" src="'+url+'" style="display:block;max-width:360px;margin-top:10px"></audio>':'<a class="btn ghost" href="'+url+'" download>Transferir documento</a>'):"";
    return '<div class="list-row"><div style="min-width:0"><strong>'+esc(x.original_filename)+'</strong><div class="muted">'+esc(x.kind.toUpperCase())+' · '+esc(x.content_type)+' · '+esc((Number(x.size_bytes)/1048576).toFixed(2))+' MB · '+esc(x.status)+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+preview+'</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">'+(x.status==="stored"?'<button class="btn ghost" type="button" data-media-details="'+esc(x.id)+'">Análise e publicações</button>':'')+(mediaStorageReady&&(x.status==="stored"||x.status==="pending_upload"||x.status==="quarantined")?'<button class="btn danger" type="button" data-media-delete="'+esc(x.id)+'">Apagar</button>':'')+'</div></div>';
   });
-  const old=legacy.map(x=>'<div class="list-row"><div><strong>Arquivo legado · '+esc(x.kind)+' · '+esc(x.content_type)+'</strong><div class="muted">'+esc(x.size_bytes)+' bytes · '+esc(x.status)+'</div></div><div><button class="btn danger" type="button" data-legacy-delete="'+esc(x.id)+'" '+(!mediaStorageReady?'disabled':'')+'>Apagar</button></div></div>');
+  const old=legacy.map(x=>{const legacyUrl=API+"/api/admin/media-assets/"+encodeURIComponent(x.id)+"/content",preview=x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+legacyUrl+'" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:8px">':x.kind==="audio"?'<audio controls preload="none" src="'+legacyUrl+'"></audio>':""):"";return '<div class="list-row"><div><strong>'+esc(x.original_filename||("Arquivo legado · "+x.kind))+'</strong><div class="muted">'+esc(x.content_type)+' · '+esc(x.size_bytes)+' bytes · '+esc(x.status)+'</div>'+preview+'</div><div><button class="btn danger" type="button" data-legacy-delete="'+esc(x.id)+'" '+(!mediaStorageReady?'disabled':'')+'>Apagar</button></div></div>'});
   rows.innerHTML=[...cards,...old].join("")||'<div class="empty">Ainda não existem ficheiros na biblioteca.</div>';
  }catch(error){
   mediaStorageReady=false;button.disabled=true;notice.textContent="Biblioteca bloqueada: confirme a migration 0026, a permissão media.manage e o binding R2 privado.";
@@ -735,31 +735,44 @@ async function uploadMediaFile(file,options={}){
 $("refreshMediaAssets").addEventListener("click",loadMediaAssets);
 $("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=$("mediaFile").files?.[0]?crypto.randomUUID():""});
 $("mediaUploadForm").addEventListener("submit",async event=>{
- event.preventDefault();const file=$("mediaFile").files?.[0],button=$("mediaUploadButton"),notice=$("mediaUploadNotice");
+ event.preventDefault();
+ const fileInput=$("mediaFile"),file=fileInput.files?.[0],button=$("mediaUploadButton"),notice=$("mediaUploadNotice");
  if(!file){notice.textContent="Seleccione um ficheiro.";return}
  if(!mediaStorageReady){notice.textContent="Armazenamento privado indisponível.";return}
- button.disabled=true;
+ const originalRequestId=mediaUploadRequestId||crypto.randomUUID();mediaUploadRequestId=originalRequestId;
+ button.disabled=true;fileInput.disabled=true;
  try{
   notice.textContent="A iniciar envio seguro…";
-  const mime=mediaMime(file),isImage=mime.startsWith("image/"),needsDerivative=isImage&&(!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024);
-  const result=await uploadMediaFile(file,{defer_analysis:needsDerivative});
-  let assetId=result.asset?.id||result.asset_id;
+  const mime=mediaMime(file),isImage=mime.startsWith("image/"),isAudio=mime.startsWith("audio/"),needsDerivative=isImage&&(!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024);
+  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative});
+  const assetId=result.asset?.id||result.asset_id;
   if(needsDerivative){
    notice.textContent="A preparar uma cópia JPEG optimizada para análise visual…";
-   const bitmap=await createImageBitmap(file),scale=Math.min(1,6000/Math.max(bitmap.width,bitmap.height));
-   const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
-   const context=canvas.getContext("2d",{alpha:false});context.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close?.();
-   let derivative=null;
-   for(const quality of [0.9,0.82,0.74,0.66]){derivative=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));if(derivative&&derivative.size<=5*1024*1024)break}
+   const bitmap=await createImageBitmap(file);let derivative=null;
+   for(const maxDimension of [6000,4500,3500,2500,1600,1000]){
+    const scale=Math.min(1,maxDimension/Math.max(bitmap.width,bitmap.height));
+    const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const context=canvas.getContext("2d",{alpha:false});context.fillStyle="#ffffff";context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    for(const quality of [0.9,0.82,0.74,0.66,0.58]){
+     derivative=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));
+     if(derivative&&derivative.size<=5*1024*1024)break;
+    }
+    if(derivative&&derivative.size<=5*1024*1024)break;
+   }
+   bitmap.close?.();
    if(!derivative||derivative.size>5*1024*1024)throw new Error("Não foi possível criar uma imagem de análise até 5 MB.");
    const derivedFile=new File([derivative],file.name.replace(/\\.[^.]+$/,"")+"_analise.jpg",{type:"image/jpeg"});
-   await uploadMediaFile(derivedFile,{parent_asset_id:assetId,is_derived:true,requestId:mediaUploadRequestId+":derived"});
-   await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/analyze/retry",{method:"POST",body:JSON.stringify({})});
+   await uploadMediaFile(derivedFile,{parent_asset_id:assetId,is_derived:true,requestId:originalRequestId+":derived"});
+   const retried=await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/analyze/retry",{method:"POST",body:JSON.stringify({})});
+   result.workflow=retried.workflow;
+  }else if(!isAudio&&!result.workflow?.analysis_task_id){
+   const retried=await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/analyze/retry",{method:"POST",body:JSON.stringify({})});
+   result.workflow=retried.workflow;
   }
-  notice.textContent=result.workflow?.error?"Ficheiro guardado; o encaminhamento para análise precisa de ser repetido.":result.workflow?.analysis_task_id||needsDerivative?"Ficheiro guardado. Análise e cinco tarefas editoriais encaminhadas.":result.workflow?.reason==="AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"?"Áudio guardado. A transcrição automática aguarda um fornecedor gratuito confirmado.":"Ficheiro guardado.";
-  $("mediaFile").value="";mediaUploadRequestId="";await loadMediaAssets();if(assetId)await loadMediaDrafts(assetId);
+  notice.textContent=result.workflow?.error?"Ficheiro guardado; o encaminhamento para análise precisa de ser repetido.":result.workflow?.analysis_task_id?"Ficheiro guardado. Análise e cinco tarefas editoriais encaminhadas.":result.workflow?.reason==="AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"?"Áudio guardado. A transcrição automática aguarda um fornecedor gratuito confirmado.":"Ficheiro guardado.";
+  fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();if(assetId)await loadMediaDrafts(assetId);
  }catch(error){notice.textContent=error.message+" · O envio pode ser retomado usando a mesma sessão enquanto não expirar."}
- finally{button.disabled=!mediaStorageReady}
+ finally{fileInput.disabled=false;button.disabled=!mediaStorageReady}
 });
 $("mediaAssetRows").addEventListener("click",async event=>{
  const deleteButton=event.target.closest("[data-media-delete]"),legacyButton=event.target.closest("[data-legacy-delete]"),detailsButton=event.target.closest("[data-media-details]");
