@@ -7,6 +7,13 @@
 - O plano da IA Mãe é opcional e iniciado pelo Fundador. Só chama a rota STANDARD quando Z.AI está configurado e elegível, com `provider: zai` e fallback desactivado; a interface rejeita respostas que não identifiquem o fornecedor Z.AI.
 - O plano é texto consultivo, não executa as recomendações.
 
+## Política de modelos e custos Z.AI
+- Texto STANDARD: `glm-4.7-flash`; texto ADVANCED: `glm-4.5-flash`; visão: `glm-4.6v-flash`.
+- A tabela oficial apresenta estes três modelos com entrada, entrada em cache, armazenamento de cache e saída a custo zero.
+- A documentação pública não apresenta valores numéricos de RPM/TPM ou concorrência para estes modelos; os limites devem ser confirmados na página de rate limits autenticada da conta.
+- GLM-ASR, pesquisa web integrada, geração de imagem e geração de vídeo têm tarifários próprios e não são chamados por este fluxo.
+- A chamada de texto do plano de comando usa Z.AI explicitamente e fallback desactivado; a análise multimédia usa apenas GLM-4.6V-Flash.
+
 ## Ingestão multimédia
 - O original é preservado. O browser cria um derivado JPEG quando o formato, tamanho ou dimensões não são aceites pelo modelo de visão.
 - O Worker verifica novamente as dimensões a partir dos bytes armazenados; metadados do browser não substituem essa verificação.
