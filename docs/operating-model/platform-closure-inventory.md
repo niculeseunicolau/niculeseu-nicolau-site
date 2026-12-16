@@ -2,13 +2,13 @@
 
 **Data da verificação:** 16 de Dezembro de 2026  
 **Branch de trabalho:** `docs/production-state-sync-20261216`  
-**Base verificada:** `main` — `f9b26f61e83b3f79ea88bdae0439efd01e474b77`  
+**Base verificada:** `main`, snapshot de produção às 19:01 UTC em 16-12-2026  
 **Âmbito:** inventário de leitura, consolidação e critérios de aceitação.  
 **Natureza desta entrega:** sincronização documental após as PRs #72 e #73; os parsers de fornecedores e a rota `/health` foram corrigidos e publicados. Esta actualização documental não altera D1, secrets, quotas ou R2.
 
 ## 1. Resultado executivo
 
-As PRs #72 (descodificação segura de respostas de IA) e #73 (readiness da rota `/health`) estão integradas na `main`. O Pages e o Worker foram publicados; a CI do commit `f9b26f61e83b3f79ea88bdae0439efd01e474b77` terminou em sucesso.
+As PRs #72 (descodificação segura de respostas de IA), #73 (readiness da rota `/health`) e #74 (sincronização documental) estão integradas na `main`. A CI de todas as PRs terminou em sucesso; o Pages publicou automaticamente o commit de documentação.
 
 A aplicação privada possui **16 páginas internas** numa única shell administrativa, implementada sobretudo em `admin.html`, com backend no Worker e persistência em D1. A página pública existe em `index.html`; login, convite/MFA e recuperação de palavra-passe são fluxos de acesso, não páginas funcionais adicionais.
 
@@ -19,9 +19,9 @@ A aplicação privada possui **16 páginas internas** numa única shell administ
 | Elemento | Evidência observada | Estado |
 |---|---|---|
 | Branch principal | `main`, commit `f9b26f61e83b3f79ea88bdae0439efd01e474b77` | Confirmado |
-| GitHub Actions | Run `49878327351`, conclusão `success` | Confirmado |
+| GitHub Actions | PR #73 run `49878327351` e PR #74 run `49878890947`, conclusão `success` | Confirmado |
 | Worker | `niculeseu-company-api`, versão 177, ID `33a3c5f4-0ee2-4226-a37c-258ad3bd2b82`, deployment `2bab2db7-2ad8-457c-9c7f-8a8e562c2cea`, 100% do tráfego | Confirmado |
-| Pages | `niculeseu-nicolau-site`, deployment `099bd2ec-89a1-4904-979d-9639e3588054`, conclusão `success` | Confirmado |
+| Pages | Projecto `niculeseu-nicolau-site`, deploy automático da branch `main`; último deploy verificado concluiu `success` | Confirmado |
 | D1 | `niculeseu-company-crm`, ID `fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77`, 60 tabelas | Confirmado |
 | Agentes | 12 registos activos e 12 códigos distintos | Confirmado |
 | Operação D1 | 15 tarefas (8 concluídas, 2 falhadas, 5 pendentes), 59 eventos, 0 leads | Confirmado |
