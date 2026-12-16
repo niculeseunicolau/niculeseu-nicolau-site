@@ -12,7 +12,8 @@ class Phase11MothershipInterfaceTests(unittest.TestCase):
         cls.script = cls.html.split("<script>", 1)[1].split("</script>", 1)[0]
 
     def test_founder_office_exposes_shared_mothership_page(self):
-        self.assertIn('data-page="mothership"', self.html)
+        self.assertIn('["mothership","Nave-Mãe · Canais IA"]', self.html)
+        self.assertIn('data-workspace-page', self.html)
         self.assertIn('id="page-mothership"', self.html)
         self.assertIn('req("/api/admin/mothership")', self.script)
         self.assertIn("uma base D1", self.html)
