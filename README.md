@@ -112,27 +112,33 @@ Nenhum rascunho é publicado automaticamente. A aprovação interna, a autoriza�
 
 A última leitura directa da D1 de produção em 16-12-2026 confirmou o ledger até `0021_event_driven_read_tools`. Também confirmou 12 agentes activos. As consultas foram exclusivamente de leitura.
 
-| Migração | Estado em produção |
-|---|---|
-| `0004`–`0018` | Aplicadas; inclui a baseline operacional, segurança, ferramentas, memória, dispatch, verificação, canais da Nave-Mãe e documentos |
+| Migração | Objectivo | Estado em produção |
+|---|---|---|
+| `0004_safe_baseline_agent_reconciliation` | Baseline e reconciliação dos 12 agentes existentes | Aplicada |
+| `0005`–`0010` | Segurança, acessos, formação, operações de clientes e protecção do webchat | Aplicadas |
 | `0011_central_knowledge_operational_memory.sql` | Governed knowledge, immutable versions and approved operational memory | Applied and verified |
-| `0017_mothership_dual_channels.sql` | Shared STANDARD/ADVANCED channel policy | Applied and verified |
-| `0018_document_artifact_store.sql` | Document artifact store | Applied and verified |
-| `0019_operational_archive_editorial_and_retry_recovery.sql` | Operational archive, editorial packages and retry recovery | Applied and verified |
-| `0020_social_hub_dispatch.sql` | Social Hub outbox and delivery ledger | Applied and verified |
-| `0019_operational_archive_editorial_and_retry_recovery` | Aplicada |
-| `0020_social_hub_dispatch` | Aplicada |
-| `0021_event_driven_read_tools` | Aplicada |
-| `0022_public_repository_read_tool` | Pendente |
-| `0023_provider_usage_daily_telemetry` | Pendente |
-| `0024_reusable_production_pipelines` | Pendente |
-| `0025_owned_media_assets` | Pendente |
-| `0026_unified_media_library` | Pendente |
-| `0027_provider_resilience` | Pendente |
+| `0012_agent_execution_tools` | Ferramentas de execução e registo auditável | Aplicada |
+| `0013_founder_reviewable_company_knowledge` | Pechoty company profile seeded as a draft for Founder review; aprovação e versionamento | Aplicada |
+| `0014_durable_task_dispatch` | Dependências, leases, critérios de aceitação e despacho | Aplicada |
+| `0015_independent_task_verification`–`0016_human_verification_idempotency` | Verificação independente, idempotência e certificação humana | Aplicadas |
+| `0017_mothership_dual_channels.sql` | Política de execução STANDARD/ADVANCED | Applied and verified |
+| `0018_document_artifact_store.sql` | Armazenamento de documentos e entregáveis | Applied and verified |
+| `0019_operational_archive_editorial_and_retry_recovery.sql` | Arquivo operacional, pacotes editoriais, recuperação de tentativas | Applied and verified |
+| `0020_social_hub_dispatch.sql` | Outbox e ledger de entrega do Social Hub | Applied and verified |
+| `0021_event_driven_read_tools.sql` | Ferramentas de leitura de eventos e dados autorizados | Aplicada |
+| `0022_public_repository_read_tool` | Ferramenta segura de leitura de repositório | Pendente |
+| `0023_provider_usage_daily_telemetry` | Telemetria diária de utilização dos fornecedores | Pendente |
+| `0024_reusable_production_pipelines` | Modelos e execuções de pipelines | Pendente |
+| `0025_owned_media_assets` | Propriedade e gestão dos assets multimédia | Pendente |
+| `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Pendente |
+| `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Pendente |
 
 Existem ficheiros de migração no repositório que ainda não correspondem ao esquema de produção. A D1 de teste configurada em `wrangler.toml` não é uma cópia limpa: contém dados e não deve ser tratada como destino vazio nem como prova de restauro.
 
 **Regra de recuperação:** não aplicar migrações pendentes nem substituir dados até o export SQL ser efectivamente descarregado, preservado fora do serviço de origem e restaurado numa D1 isolada com comparação de tabelas e contagens. Um bookmark de Time Travel ou um URL temporário de exportação não substitui um ficheiro de backup recuperável.
+
+
+O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restringe a execução dos agentes à janela operacional e valida as dependências de cada tarefa.
 
 ## Resiliência das APIs
 
