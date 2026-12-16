@@ -31,7 +31,8 @@ export const CHANNEL_POLICIES = Object.freeze({
       gemini: "gemini-3.8-flash",
       groq: "openai/gpt-oss-20b",
       zai: "glm-4.5-flash",
-      workers_ai: "@cf/zai-org/glm-4.7-flash"
+      workers_ai: "@cf/zai-org/glm-4.7-flash",
+      openrouter: "openrouter/free"
     })
   })
 });
