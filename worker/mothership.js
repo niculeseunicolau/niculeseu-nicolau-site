@@ -60,6 +60,7 @@ const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "image.generate": ["CREATOR", "MARKETING", "PRODUCER"],
   "audio.transcribe": ["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"],
   "media.prepare_video": ["CREATOR", "PRODUCER"],
+  "media.inspect": ["PRODUCER"],
   "repo.read_file": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "OPERATIONS", "ADMIN"]
 });
 
@@ -87,6 +88,7 @@ const TOOL_CHANNEL_ALLOWLIST = Object.freeze({
   "image.generate": ["advanced"],
   "audio.transcribe": ["advanced"],
   "media.prepare_video": ["advanced"],
+  "media.inspect": ["standard", "advanced"],
   "repo.read_file": ["standard", "advanced"]
 });
 

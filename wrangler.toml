@@ -11,9 +11,9 @@ ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
 ZAI_FREE_QUOTA_CONFIRMED = "true"
 ZAI_BILLING_MODE = "free"
-ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "false"
-ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "false"
-ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED = "false"
+ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "true"
+ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "true"
+ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED = "true"
 GEMINI_FREE_QUOTA_CONFIRMED = "false"
 GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED = "false"
 GROQ_FREE_QUOTA_CONFIRMED = "false"
@@ -49,6 +49,14 @@ binding = "AI"
 # wrangler secret put ZAI_API_KEY
 # wrangler secret put TAVILY_API_KEY
 
+# Private media integration (configure only after R2 is enabled and a private bucket exists):
+# [[r2_buckets]]
+# binding = "MEDIA_BUCKET"
+# bucket_name = "<private-bucket-name>"
+# wrangler secret put R2_ACCESS_KEY_ID
+# wrangler secret put R2_SECRET_ACCESS_KEY
+# Set R2_BUCKET_NAME and CF_ACCOUNT_ID as Worker vars; never commit S3 credentials.
+
 # Isolated preview bindings. Never point previews at production D1.
 [previews.vars]
 GEMINI_MODEL = "gemini-3.8-flash"
@@ -58,9 +66,9 @@ ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
 ZAI_FREE_QUOTA_CONFIRMED = "true"
 ZAI_BILLING_MODE = "free"
-ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "false"
-ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "false"
-ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED = "false"
+ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "true"
+ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "true"
+ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED = "true"
 GEMINI_FREE_QUOTA_CONFIRMED = "false"
 GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED = "false"
 GROQ_FREE_QUOTA_CONFIRMED = "false"
