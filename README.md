@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Armazenamento de ficheiros | R2 previsto, ainda não activado |
 | Fuso de operação | `Africa/Luanda` |
 
-O último deploy de produção de Pages verificado em 16-12-2026 foi `391a6a72-6e68-4cb9-bbbd-277e853f9be0`, estado `success`, a partir do commit `37212eb1932762511cc6709ad60053101d52e321`. O Worker `niculeseu-company-api` está na versão `16b08759-7197-4126-bfa2-cd80839c6f21`, com 100% do tráfego no deployment `18a065f0-46e6-4c1a-81f1-a4cc3be37418`. Um deploy automático não significa que todas as integrações externas estejam activas.
+O deploy de produção de Pages correspondente ao commit `f25fa7271ff4450e91ac970f91697f3afb123276` foi verificado em 16-12-2026 com estado `success`. O identificador do deployment mais recente deve ser consultado no histórico do projecto Cloudflare Pages, para evitar manter um ID obsoleto neste documento. O Worker `niculeseu-company-api` está na versão `16b08759-7197-4126-bfa2-cd80839c6f21`, com 100% do tráfego no deployment `18a065f0-46e6-4c1a-81f1-a4cc3be37418`. Um deploy automático não significa que todas as integrações externas estejam activas.
 
 ## Experiência administrativa
 
