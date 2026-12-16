@@ -281,6 +281,25 @@ test("metadata cannot hide an oversized PNG derivative stored in R2", async () =
  }
 });
 
+test("PNG dimensions require a valid 13-byte IHDR header", async () => {
+ const asset=mediaAsset({content_type:"image/png",original_filename:"broken.png",object_key:"library/image/broken.png",size_bytes:1024,metadata_json:JSON.stringify({image_dimensions:{width:1920,height:1080}})});
+ const bytes=pngBytes(1920,1080);
+ bytes[11]=12;
+ const f=fixture({asset,imageBytes:bytes});
+ const originalFetch=globalThis.fetch;
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;return new Response("unexpected",{status:200});};
+ try{
+  await assert.rejects(
+   ()=>inspectLinkedMedia(f.env,{assetId:asset.id,taskId:"task-1"}),
+   /MEDIA_IMAGE_DIMENSIONS_UNVERIFIED/
+  );
+  assert.equal(calls,0);
+ }finally{
+  globalThis.fetch=originalFetch;
+ }
+});
+
 test("malformed or truncated JPEG bytes are rejected even when metadata claims valid dimensions", async () => {
  const asset=mediaAsset({
   content_type:"image/jpeg",original_filename:"broken.jpg",object_key:"library/image/broken.jpg",
