@@ -21,6 +21,8 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertNotIn("DELETE FROM", route)
         self.assertIn("production_migrations_blocked:true", route)
         self.assertIn("pending_migrations:pendingMigrations", route)
+        permissions = self.worker.split("function permissionFor", 1)[1].split("async function logSecurity", 1)[0]
+        self.assertIn('if(m==="GET"&&path==="/api/admin/command-center")return "overview.read";', permissions)
 
     def test_endpoint_handles_pending_media_migrations(self):
         route = self.worker.split('if(url.pathname==="/api/admin/command-center"', 1)[1].split(
