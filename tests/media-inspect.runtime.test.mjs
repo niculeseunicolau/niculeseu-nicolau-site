@@ -3,10 +3,21 @@ import assert from "node:assert/strict";
 import { inspectLinkedMedia } from "../worker/media-inspect.js";
 
 const FIVE_MB = 5 * 1024 * 1024;
-const pngBytes = new Uint8Array([137,80,78,71,13,10,26,10]);
-const now = new Date();
+function jpegBytes(width,height){
+ return new Uint8Array([
+  0xff,0xd8,0xff,0xc0,0x00,0x11,0x08,
+  (height>>8)&255,height&255,(width>>8)&255,width&255,0x03,
+  0x01,0x11,0x00,0x02,0x11,0x00,0x03,0x11,0x00,0xff,0xd9
+ ]);
+}
+function pngBytes(width,height){
+ const bytes=new Uint8Array(24),view=new DataView(bytes.buffer);
+ bytes.set([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82]);
+ view.setUint32(16,width,false);view.setUint32(20,height,false);
+ return bytes;
+}
 
-function fixture({ asset, children = [], imageBytes = new Uint8Array([255,216,255,0]) } = {}) {
+function fixture({ asset, children = [], imageBytes = jpegBytes(1920,1080) } = {}) {
  let requestBody = null;
  let calls = 0;
  const DB = {
@@ -210,41 +221,82 @@ test("video above the documented size boundary is rejected before provider infer
  }
 });
 
-test("vision analysis fails closed when image dimensions were not recorded", async () => {
- const asset = mediaAsset({ metadata_json: "{}" });
- const f = fixture({ asset });
+test("actual stored dimensions are sufficient when browser metadata is absent", async () => {
+ const asset = mediaAsset({
+  content_type: "image/jpeg", original_filename: "source.jpg", object_key: "library/image/source.jpg",
+  size_bytes: 1024, metadata_json: "{}"
+ });
+ const f = fixture({ asset, imageBytes: jpegBytes(1920,1080) });
  const originalFetch = globalThis.fetch;
  let calls = 0;
- globalThis.fetch = async () => { calls++; return new Response("unexpected", { status: 200 }); };
+ globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({choices:[{message:{content:"Imagem analisada"}}]}),{status:200}); };
  try {
-  await assert.rejects(
-   () => inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1" }),
-   /MEDIA_IMAGE_DIMENSIONS_UNVERIFIED/
-  );
-  assert.equal(calls, 0);
+  const result=await inspectLinkedMedia(f.env,{assetId:asset.id,taskId:"task-1"});
+  assert.equal(result.analysis,"Imagem analisada");
+  assert.equal(calls,1);
  } finally {
   globalThis.fetch = originalFetch;
  }
 });
 
-test("vision analysis accepts only dimensioned derivatives within 6000 by 6000", async () => {
- const asset = mediaAsset({ content_type: "image/webp" });
- const child = {
-  id: "asset-derived", kind: "image", object_key: "library/image/derived/source.jpg",
-  content_type: "image/jpeg", original_filename: "source_analise.jpg", size_bytes: 1024,
-  metadata_json: JSON.stringify({ image_dimensions: { width: 6001, height: 1080 } })
- };
- const f = fixture({ asset, children: [child] });
+test("metadata cannot hide an oversized JPEG stored in R2", async () => {
+ const asset = mediaAsset({
+  content_type: "image/jpeg", original_filename: "source.jpg", object_key: "library/image/source.jpg",
+  size_bytes: 1024, metadata_json: JSON.stringify({image_dimensions:{width:1920,height:1080}})
+ });
+ const f = fixture({ asset, imageBytes: jpegBytes(6001,1080) });
  const originalFetch = globalThis.fetch;
  let calls = 0;
- globalThis.fetch = async () => { calls++; return new Response("unexpected", { status: 200 }); };
+ globalThis.fetch = async () => { calls++; return new Response("unexpected",{status:200}); };
  try {
   await assert.rejects(
-   () => inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1" }),
-   /MEDIA_IMAGE_FORMAT_REQUIRES_JPEG_OR_PNG_DERIVATIVE/
+   () => inspectLinkedMedia(f.env,{assetId:asset.id,taskId:"task-1"}),
+   /MEDIA_IMAGE_DIMENSIONS_EXCEED_GLM_LIMIT/
   );
-  assert.equal(calls, 0);
+  assert.equal(calls,0);
  } finally {
   globalThis.fetch = originalFetch;
+ }
+});
+
+test("metadata cannot hide an oversized PNG derivative stored in R2", async () => {
+ const asset = mediaAsset({ content_type: "image/webp" });
+ const child = {
+  id:"asset-derived",kind:"image",object_key:"library/image/derived/source.png",
+  content_type:"image/png",original_filename:"source_analise.png",size_bytes:1024,
+  metadata_json:JSON.stringify({image_dimensions:{width:1920,height:1080}})
+ };
+ const f=fixture({asset,children:[child],imageBytes:pngBytes(1920,6001)});
+ const originalFetch=globalThis.fetch;
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;return new Response("unexpected",{status:200});};
+ try{
+  await assert.rejects(
+   ()=>inspectLinkedMedia(f.env,{assetId:asset.id,taskId:"task-1"}),
+   /MEDIA_IMAGE_DIMENSIONS_EXCEED_GLM_LIMIT/
+  );
+  assert.equal(calls,0);
+ }finally{
+  globalThis.fetch=originalFetch;
+ }
+});
+
+test("malformed or truncated JPEG bytes are rejected even when metadata claims valid dimensions", async () => {
+ const asset=mediaAsset({
+  content_type:"image/jpeg",original_filename:"broken.jpg",object_key:"library/image/broken.jpg",
+  size_bytes:1024,metadata_json:JSON.stringify({image_dimensions:{width:1920,height:1080}})
+ });
+ const f=fixture({asset,imageBytes:new Uint8Array([0xff,0xd8,0xff,0xc0,0x00,0x03])});
+ const originalFetch=globalThis.fetch;
+ let calls=0;
+ globalThis.fetch=async()=>{calls++;return new Response("unexpected",{status:200});};
+ try{
+  await assert.rejects(
+   ()=>inspectLinkedMedia(f.env,{assetId:asset.id,taskId:"task-1"}),
+   /MEDIA_IMAGE_DIMENSIONS_UNVERIFIED/
+  );
+  assert.equal(calls,0);
+ }finally{
+  globalThis.fetch=originalFetch;
  }
 });
