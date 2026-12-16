@@ -4,6 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKER = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+MEDIA_INSPECT = (ROOT / "worker" / "media-inspect.js").read_text(encoding="utf-8")
 ADMIN = (ROOT / "admin.html").read_text(encoding="utf-8")
 
 
@@ -23,10 +24,12 @@ class ProviderIntegrationChannelTests(unittest.TestCase):
             '{provider:"Gemini",timeoutMs:90000,maxAttempts:1}',
             '{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:1}',
             '{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
+            '{provider:"Z.AI Vision",timeoutMs:120000,maxAttempts:1}',
             '{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
             '{provider:"Tavily",timeoutMs:30000,maxAttempts:1}',
         ):
-            self.assertIn(provider_config, WORKER)
+            target = MEDIA_INSPECT if 'Z.AI Vision' in provider_config else WORKER
+            self.assertIn(provider_config, target)
 
     def test_admin_reports_the_channel_that_was_actually_tested(self):
         self.assertIn('d.channel?" / "+d.channel:""', ADMIN)
