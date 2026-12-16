@@ -2,6 +2,7 @@ import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { r2ReadUrl } from "./r2-presign.js";
 const on=value=>String(value??"").trim().toLowerCase()==="true";
+const FILE_URL_TYPES=new Set(["application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation","application/jsonl","application/x-ndjson"]);
 function base64(bytes){let binary="";for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));return btoa(binary)}
 const JPEG_SOF_MARKERS=new Set([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf]);
 function readPngDimensions(bytes){
@@ -95,7 +96,7 @@ export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
   if(Number(asset.size_bytes)>200*1024*1024)throw new Error("MEDIA_VIDEO_EXCEEDS_GLM_LIMIT");
   content.push({type:"video_url",video_url:{url:await r2ReadUrl(env,asset.object_key,600)}});
  }else if(asset.kind==="document"){
-  if(asset.content_type==="application/pdf")content.push({type:"file",file:{filename:asset.original_filename,file_url:await r2ReadUrl(env,asset.object_key,600)}});
+  if(FILE_URL_TYPES.has(asset.content_type))content.push({type:"file_url",file_url:{url:await r2ReadUrl(env,asset.object_key,600)}});
   else{
    const object=await env.MEDIA_BUCKET.get(asset.object_key);
    if(!object)throw new Error("MEDIA_DOCUMENT_OBJECT_MISSING");
