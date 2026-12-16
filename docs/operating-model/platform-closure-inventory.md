@@ -8,7 +8,7 @@
 
 ## 1. Resultado executivo
 
-As PRs #72 (descodificação segura de respostas de IA), #73 (readiness da rota `/health`) e #74 (sincronização documental) estão integradas na `main`. A CI de todas as PRs terminou em sucesso; o Pages publicou automaticamente o commit de documentação.
+As PRs #72 (descodificação segura de respostas de IA), #73 (readiness da rota `/health`), #74/#75 (sincronização documental) e #76 (teste do canal correcto de IA) estão integradas na `main`. A CI de todas as PRs terminou em sucesso; o Pages publicou automaticamente o commit mais recente.
 
 A aplicação privada possui **16 páginas internas** numa única shell administrativa, implementada sobretudo em `admin.html`, com backend no Worker e persistência em D1. A página pública existe em `index.html`; login, convite/MFA e recuperação de palavra-passe são fluxos de acesso, não páginas funcionais adicionais.
 
@@ -19,8 +19,8 @@ A aplicação privada possui **16 páginas internas** numa única shell administ
 | Elemento | Evidência observada | Estado |
 |---|---|---|
 | Branch principal | `main`, commit `f9b26f61e83b3f79ea88bdae0439efd01e474b77` | Confirmado |
-| GitHub Actions | PR #73 run `49878327351` e PR #74 run `49878890947`, conclusão `success` | Confirmado |
-| Worker | `niculeseu-company-api`, versão 177, ID `33a3c5f4-0ee2-4226-a37c-258ad3bd2b82`, deployment `2bab2db7-2ad8-457c-9c7f-8a8e562c2cea`, 100% do tráfego | Confirmado |
+| GitHub Actions | PR #73 run `49878327351`, PR #74 run `49878890947` e PR #76 run `49879659813`, conclusão `success` | Confirmado |
+| Worker | `niculeseu-company-api`, versão 178, ID `be6e1add-f6d8-4606-b2ee-907008de83f2`, deployment `d604dde2-3582-46e5-82c9-21c2bd19ced2`, 100% do tráfego | Confirmado |
 | Pages | Projecto `niculeseu-nicolau-site`, deploy automático da branch `main`; último deploy verificado concluiu `success` | Confirmado |
 | D1 | `niculeseu-company-crm`, ID `fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77`, 60 tabelas | Confirmado |
 | Agentes | 12 registos activos e 12 códigos distintos | Confirmado |
@@ -236,7 +236,7 @@ A existência de uma franquia gratuita não é garantia de custo máximo zero se
 - Nenhum secret foi lido ou exposto; os bindings foram preservados durante os uploads do Worker.
 - Nenhuma chamada de inferência Gemini, Groq, Z.AI ou Workers AI foi efectuada.
 - O endpoint `/health` foi consultado e confirmou as fases 21–27 prontas, com bloqueios explícitos de IA e R2.
-- O código de descodificação de respostas e a readiness foram publicados no Worker; Pages foi publicado automaticamente pela integração GitHub.
+- O código de descodificação de respostas, readiness das fases 21–27 e teste de integração com canal ADVANCED por defeito foram publicados no Worker; Pages foi publicado automaticamente pela integração GitHub.
 - Nenhuma consulta Tavily, mensagem WhatsApp/email, contacto de lead, publicação social, pagamento ou compromisso comercial foi executado.
 - A exportação SQL foi gerada, mas ainda não foi descarregada/restaurada; backup não certificado para recuperação.
 
