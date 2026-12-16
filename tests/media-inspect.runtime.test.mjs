@@ -318,3 +318,23 @@ test("malformed or truncated JPEG bytes are rejected even when metadata claims v
   globalThis.fetch=originalFetch;
  }
 });
+
+test("GLM-4.6V receives DOCX and XLSX through file_url without mixing media blocks", async () => {
+ const originalFetch=globalThis.fetch;let captured=null;
+ globalThis.fetch=async (_url,init)=>{captured=JSON.parse(init.body);return new Response(JSON.stringify({choices:[{message:{content:"Documento analisado"}}]}),{status:200});};
+ try{
+  for(const [contentType,filename] of [
+   ["application/vnd.openxmlformats-officedocument.wordprocessingml.document","brief.docx"],
+   ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","data.xlsx"]
+  ]){
+   const asset=mediaAsset({kind:"document",content_type:contentType,original_filename:filename,object_key:"library/document/"+filename,size_bytes:1024});
+   const f=fixture({asset});
+   Object.assign(f.env,{CF_ACCOUNT_ID:"account-id",R2_BUCKET_NAME:"bucket",R2_ACCESS_KEY_ID:"access-id",R2_SECRET_ACCESS_KEY:"secret-key"});
+   await inspectLinkedMedia(f.env,{assetId:asset.id,taskId:"task-1",objective:"Analisar documento"});
+   const content=captured.messages[0].content;
+   assert.equal(content.filter(part=>part.type==="file_url").length,1);
+   assert.match(content.find(part=>part.type==="file_url").file_url.url,/^https:\/\//);
+   assert.equal(content.some(part=>part.type==="image_url"||part.type==="video_url"),false);
+  }
+ }finally{globalThis.fetch=originalFetch}
+});
