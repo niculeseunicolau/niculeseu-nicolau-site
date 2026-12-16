@@ -16,6 +16,18 @@ class ProviderIntegrationChannelTests(unittest.TestCase):
         self.assertIn('{allowFallback:false,channel}', WORKER)
         self.assertIn('payload:{provider:result.provider,channel,model:result.model}', WORKER)
 
+    def test_free_provider_post_requests_do_not_retry_rate_limits(self):
+        # 429 responses on free APIs can consume daily request/credit limits.
+        # Let runModel fall back to another eligible provider instead of retrying the same POST.
+        for provider_config in (
+            '{provider:"Gemini",timeoutMs:90000,maxAttempts:1}',
+            '{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:1}',
+            '{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
+            '{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
+            '{provider:"Tavily",timeoutMs:30000,maxAttempts:1}',
+        ):
+            self.assertIn(provider_config, WORKER)
+
     def test_admin_reports_the_channel_that_was_actually_tested(self):
         self.assertIn('d.channel?" / "+d.channel:""', ADMIN)
 
