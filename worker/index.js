@@ -2151,13 +2151,20 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const provider=String(payload.provider||"").toLowerCase();
    if(provider&&!latest[provider])latest[provider]={status:item.event_type==="integration.test_succeeded"?"success":"failed",tested_at:item.created_at};
   }
-  const healthRows=await env.DB.prepare("SELECT provider,channel,consecutive_failures,successes_total,failures_total,last_attempt_at,last_success_at,last_latency_ms,last_status_code,last_error,circuit_open_until FROM provider_health ORDER BY provider,channel").all().catch(()=>({results:[]}));
+  let healthStorageStatus="migration_required",healthRows={results:[]};
+  try{
+   const healthSchema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='provider_health'").first();
+   if(healthSchema?.name){
+    healthRows=await env.DB.prepare("SELECT provider,channel,consecutive_failures,successes_total,failures_total,last_attempt_at,last_success_at,last_latency_ms,last_status_code,last_error,circuit_open_until FROM provider_health ORDER BY provider,channel").all();
+    healthStorageStatus="available";
+   }
+  }catch{healthStorageStatus="unavailable"}
   const healthByProvider={};
   for(const row of healthRows.results||[])(healthByProvider[row.provider]??=[]).push({...row,circuit_open:Boolean(row.circuit_open_until&&Date.parse(row.circuit_open_until)>Date.now())});
   const eligible=new Set([...eligibleProviders(env,"standard",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"fast",lane)),...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))]);
   const status=(provider,configured)=>{
    const last=latest[provider]||null,health=healthByProvider[provider]||[],circuitOpen=health.some(item=>item.circuit_open);
-   return {configured,execution_enabled:eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,circuit_open:circuitOpen,state:!configured?"NÃO CONFIGURADO":!eligible.has(provider)?"BLOQUEADO · POLÍTICA GRATUITA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO"};
+   return {configured,execution_enabled:eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state:!configured?"NÃO CONFIGURADO":!eligible.has(provider)?"BLOQUEADO · POLÍTICA GRATUITA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO"};
   };
   return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
