@@ -28,7 +28,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     maxOutputTokens: 6144,
     defaultModelClass: "complex",
     models: Object.freeze({
-      gemini: "gemini-3.8-flash",
+      gemini: "gemini-4-hydrogen",
       groq: "openai/gpt-oss-20b",
       zai: "glm-4.5-flash",
       workers_ai: "@cf/zai-org/glm-4.7-flash",
@@ -152,7 +152,8 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
   const modelFlags = {
     gemini: {
       "gemini-3.5-flash-lite": "GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED",
-      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED"
+      "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED",
+      "gemini-4-hydrogen": "GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"
     },
     groq: {
       "openai/gpt-oss-20b": "GROQ_MODEL_OPENAI_GPT_OSS_20B_FREE_CONFIRMED"
@@ -177,7 +178,7 @@ export function modelAllowedForChannel(channel, provider, model) {
   const value = String(model || "").trim();
   if (!expected || !value) return false;
   if (provider === "gemini") {
-    return value === expected || value === "gemini-3.8-flash" || value === "gemini-3.5-flash-lite";
+    return value === expected || value === "gemini-3.8-flash" || value === "gemini-3.5-flash-lite" || value === "gemini-4-hydrogen";
   }
   if (provider === "groq") return value === expected;
   if (provider === "workers_ai") {
