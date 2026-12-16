@@ -45,7 +45,7 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
     def test_upload_failure_preserves_idempotency_key_for_retry(self):
         self.assertIn('catch(error){notice.textContent=error.message+" · O envio pode ser retomado usando a mesma sessão enquanto não expirar."}', ADMIN)
         self.assertIn('fileInput.value="";mediaUploadRequestId="";await loadMediaAssets()', ADMIN)
-        self.assertIn('finally{fileInput.disabled=false;button.disabled=!mediaStorageReady}', ADMIN)
+        self.assertIn('finally{if(imageBitmap)imageBitmap.close?.();fileInput.disabled=false;button.disabled=!mediaStorageReady}', ADMIN)
 
     def test_deleted_or_quarantined_assets_are_not_offered_for_download(self):
         self.assertIn('x.status==="stored"?(x.kind==="image"', ADMIN)
