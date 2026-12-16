@@ -74,6 +74,18 @@ class Phase17MediaLibraryTests(unittest.TestCase):
         self.assertIn('analysis.reason_label', html)
         self.assertIn('analysis.state==="queued"', html)
 
+    def test_image_dimensions_are_required_for_vision_and_persisted_on_original_and_derivative(self):
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn("MEDIA_IMAGE_DIMENSIONS_REQUIRED", library)
+        self.assertIn("MEDIA_IMAGE_DIMENSIONS_EXCEED_GLM_LIMIT", library)
+        self.assertIn("image_dimensions:options.image_dimensions||null", html)
+        self.assertIn("image_dimensions:imageDimensions", html)
+        self.assertIn("image_dimensions:derivativeDimensions", html)
+        self.assertIn("imageWithinVisionLimits", inspector)
+        self.assertIn("MEDIA_IMAGE_DIMENSIONS_UNVERIFIED", inspector)
+
     def test_worker_javascript_syntax(self):
         for relative in ("worker/index.js", "worker/mothership.js", "worker/media-library.js", "worker/media-inspect.js", "worker/r2-presign.js"):
             result = subprocess.run(["node", "--check", str(ROOT / relative)], capture_output=True, text=True)
