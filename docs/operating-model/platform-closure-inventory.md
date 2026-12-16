@@ -32,6 +32,10 @@ A aplicação privada possui **16 páginas internas** numa única shell administ
 
 A consulta à D1 foi estritamente de leitura: todas as queries utilizadas reportaram `changed_db=false` e `rows_written=0`.
 
+### 1.2 Divergência documental encontrada
+
+O `README.md` ainda contém referências antigas à PR #58 como “em validação” e ao deployment anterior do Worker versão 162/commit `d0e6c460…`. Essas linhas já não correspondem ao estado confirmado em 16 de Dezembro de 2026 (main `dae039c…`, Worker versão 163 e Pages/Worker publicados para esse commit). A actualização do README fica registada como tarefa de consolidação documental; não foi alterado nesta fase para manter o inventário como entrega isolada.
+
 ## 2. Estado real das migrations
 
 O ledger de produção contém migrations até `0021_event_driven_read_tools`. Os ficheiros seguintes existem no repositório `main`, mas não estão aplicados na D1 de produção:
