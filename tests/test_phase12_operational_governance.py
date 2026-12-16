@@ -97,7 +97,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
     def test_autonomy_metric_requires_latest_scheduled_run_independent_pass_and_no_human_review(self):
         source = WORKER.read_text(encoding="utf-8")
         import re
-        match = re.search(r'const summary=await env\\.DB\\.prepare\\("([^"]+)"\\)\\.first\\(\\);', source)
+        match = re.search(r'const summary=await env\.DB\.prepare\("([^"]+)"\)\.first\(\);', source)
         self.assertIsNotNone(match, "overview metrics SQL must remain directly testable")
         sql = match.group(1)
         db = sqlite3.connect(":memory:")
@@ -106,7 +106,8 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT,trigger_type TEXT);
         CREATE TABLE task_verifications(id INTEGER PRIMARY KEY,task_id TEXT,run_id TEXT,status TEXT,verifier_type TEXT,created_at TEXT);
         """)
-        now = "2026-12-16T07:00:00.000Z"
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         tasks = [
             ("auto","completed","passed",1,now),
             ("manual","completed","passed",1,now),
