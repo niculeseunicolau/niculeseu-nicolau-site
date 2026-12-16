@@ -16,7 +16,8 @@ export const CHANNEL_POLICIES = Object.freeze({
       gemini: "gemini-3.5-flash-lite",
       groq: "openai/gpt-oss-20b",
       zai: "glm-4.7-flash",
-      workers_ai: "@cf/zai-org/glm-4.7-flash"
+      workers_ai: "@cf/zai-org/glm-4.7-flash",
+      openrouter: "openrouter/free"
     })
   }),
   advanced: Object.freeze({
@@ -163,7 +164,8 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
       "glm-4.7-flash": "ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED",
       "glm-4.5-flash": "ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED",
       "glm-4.6v-flash": "ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED"
-    }
+    },
+    openrouter: { "openrouter/free": "OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED" }
   };
   const flag = modelFlags[key]?.[String(model || "")];
   return Boolean(flag && env[flag] === "true");
