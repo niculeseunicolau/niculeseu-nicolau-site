@@ -1,15 +1,24 @@
+import { fetchWithRetry } from "./provider-http.js";
+import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { r2ReadUrl } from "./r2-presign.js";
 const on=value=>String(value??"").trim().toLowerCase()==="true";
 function base64(bytes){let binary="";for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));return btoa(binary)}
 async function callZai(env,content){
  if(!env.ZAI_API_KEY||!on(env.ZAI_FREE_QUOTA_CONFIRMED)||env.ZAI_BILLING_MODE!=="free"||!on(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED))
   throw new Error("MEDIA_VISION_MODEL_FREE_QUOTA_NOT_CONFIRMED");
- const response=await fetch("https://api.z.ai/api/paas/v4/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.ZAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"glm-4.6v-flash",messages:[{role:"user",content}],temperature:0.2,max_tokens:4096})});
- const data=await response.json().catch(()=>({}));
- if(!response.ok)throw new Error("ZAI_VISION_HTTP_"+response.status+": "+String(data.error?.message||data.message||"request failed").slice(0,220));
- const raw=data.choices?.[0]?.message?.content,analysis=typeof raw==="string"?raw.trim():Array.isArray(raw)?raw.map(x=>x?.text||"").join("\n").trim():"";
- if(!analysis)throw new Error("ZAI_VISION_EMPTY_RESPONSE");
- return {analysis,provider:"zai",model:"glm-4.6v-flash",usage:data.usage||null};
+ if(await providerCircuitIsOpen(env,"zai","vision"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: zai:vision");
+ const startedAt=Date.now();
+ try{
+  const response=await fetchWithRetry("https://api.z.ai/api/paas/v4/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.ZAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"glm-4.6v-flash",messages:[{role:"user",content}],temperature:0.2,max_tokens:4096})},{provider:"Z.AI Vision",timeoutMs:120000,maxAttempts:3});
+  const data=await response.json().catch(()=>({}));
+  const raw=data.choices?.[0]?.message?.content,analysis=typeof raw==="string"?raw.trim():Array.isArray(raw)?raw.map(x=>x?.text||"").join("\n").trim():"";
+  if(!analysis)throw new Error("ZAI_VISION_EMPTY_RESPONSE");
+  await recordProviderHealth(env,"zai","vision",true,Date.now()-startedAt);
+  return {analysis,provider:"zai",model:"glm-4.6v-flash",usage:data.usage||null};
+ }catch(error){
+  await recordProviderHealth(env,"zai","vision",false,Date.now()-startedAt,error);
+  throw error;
+ }
 }
 export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
  const asset=await env.DB.prepare("SELECT a.id,a.kind,a.object_key,a.content_type,a.original_filename,a.size_bytes,a.metadata_json FROM media_library_assets a JOIN media_task_links l ON l.asset_id=a.id WHERE a.id=? AND l.task_id=? AND a.status='stored' AND a.is_derived=0").bind(String(assetId||""),String(taskId||"")).first();
