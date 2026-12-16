@@ -9,3 +9,9 @@ test("Z.AI text channels allow only the two free text models",()=>{
  assert.equal(modelAllowedForChannel("advanced","zai","glm-4.6v-flash"),false);
  assert.equal(modelAllowedForChannel("standard","zai","glm-5.3-flash"),false);
 });
+
+test("OpenRouter is restricted to the free router on both execution channels",()=>{
+ assert.equal(modelAllowedForChannel("standard","openrouter","openrouter/free"),true);
+ assert.equal(modelAllowedForChannel("advanced","openrouter","openrouter/free"),true);
+ assert.equal(modelAllowedForChannel("advanced","openrouter","openrouter/paid-model"),false);
+});
