@@ -39,10 +39,11 @@ class Phase21CommandCenterTests(unittest.TestCase):
         loader = self.admin.split("async function loadCommandCenter()", 1)[1].split(
             "async function loadOverview()", 1
         )[0]
-        self.assertIn('data-command-page="'+item.page+'"', loader)
+        self.assertIn('''data-command-page="'+item.page+'"''', loader)
         for page in ("overview", "tasks", "media", "integrations", "training", "agents"):
             self.assertIn('"'+page+'"', loader)
-        self.assertIn('data-command-target="approvalsCard"', loader)
+        self.assertIn('"approvalsCard"', loader)
+        self.assertIn('''data-command-target="'+item.target+'"''', loader)
         self.assertIn("sem inferência de IA", loader)
 
     def test_command_center_does_not_trigger_external_actions(self):
