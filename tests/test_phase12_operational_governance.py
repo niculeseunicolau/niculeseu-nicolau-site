@@ -176,5 +176,18 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         self.assertEqual(row[6], 1, "unfinished prerequisite must classify the task as waiting")
         self.assertEqual(max(0, row[0] - row[5] - row[6]), 1, "only dependency-ready tasks count as ready")
 
+
+    def test_approval_payload_is_founder_only_and_ui_requires_review_before_decision(self):
+        worker = WORKER.read_text(encoding="utf-8")
+        admin = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn("CASE WHEN ?='founder' THEN h.payload_json ELSE NULL END AS payload_json", worker)
+        self.assertIn('.bind(session.role).all()', worker)
+        self.assertIn('currentSessionRole==="founder"&&payloadValid', admin)
+        self.assertIn('JSON.parse(a.payload_json||"{}")', admin)
+        self.assertIn('Detalhes reservados ao Fundador.', admin)
+        self.assertIn('if(currentSessionRole!=="founder")return', admin)
+        self.assertIn('confirm((b.dataset.decision==="approved"?"Aprovar":"Rejeitar")', admin)
+        self.assertIn('return "approvals.decide"', worker)
+
 if __name__ == "__main__":
     unittest.main()
