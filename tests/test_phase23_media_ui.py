@@ -35,6 +35,22 @@ class Phase23MediaUiTests(unittest.TestCase):
         self.assertIn('type:"video_url",video_url:{url:', inspector)
         self.assertNotIn('type:"file",file:', inspector)
 
+    def test_office_and_jsonl_formats_are_accepted_for_file_url_analysis(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
+        for extension in (".docx", ".xlsx", ".pptx", ".jsonl"):
+            self.assertIn(extension, html)
+        for mime in (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/jsonl",
+        ):
+            self.assertIn(mime, library)
+        self.assertIn("FILE_URL_TYPES", inspector)
+        self.assertIn('type:"file_url"', inspector)
+
     def test_audio_is_stored_without_paid_transcription(self):
         inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
         self.assertIn("MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED", inspector)
