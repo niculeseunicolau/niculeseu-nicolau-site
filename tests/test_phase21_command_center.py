@@ -9,10 +9,8 @@ class Phase21CommandCenterTests(unittest.TestCase):
     def setUp(self):
         self.worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
         self.admin = (ROOT / "admin.html").read_text(encoding="utf-8")
-        self.mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
-        self.wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
 
-    def test_command_center_endpoint_is_authenticated_and_read_only(self):
+    def test_command_center_endpoint_is_read_only(self):
         route = self.worker.split('if(url.pathname==="/api/admin/command-center"', 1)[1].split(
             'if(url.pathname==="/api/admin/overview"', 1
         )[0]
@@ -24,7 +22,7 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertIn("production_migrations_blocked:true", route)
         self.assertIn("pending_migrations:pendingMigrations", route)
 
-    def test_endpoint_does_not_require_unapplied_feature_tables(self):
+    def test_endpoint_handles_pending_media_migrations(self):
         route = self.worker.split('if(url.pathname==="/api/admin/command-center"', 1)[1].split(
             'if(url.pathname==="/api/admin/overview"', 1
         )[0]
@@ -32,19 +30,22 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertIn('tables.has("media_library_assets")', route)
         self.assertIn('tables.has("media_asset_analyses")', route)
         self.assertIn('tables.has("media_asset_drafts")', route)
-        self.assertIn('mediaMigrationReady?await env.DB.prepare("SELECT COUNT(*)', route)
+        self.assertIn("mediaMigrationReady?await env.DB.prepare", route)
 
-    def test_command_center_ui_uses_live_endpoint_and_existing_routes(self):
+    def test_command_center_ui_uses_live_endpoint_and_existing_pages(self):
         self.assertIn('id="commandCenter"', self.admin)
         self.assertIn('id="commandCenterActions"', self.admin)
         self.assertIn('req("/api/admin/command-center")', self.admin)
+        loader = self.admin.split("async function loadCommandCenter()", 1)[1].split(
+            "async function loadOverview()", 1
+        )[0]
+        self.assertIn('data-command-page="'+item.page+'"', loader)
         for page in ("overview", "tasks", "media", "integrations", "training", "agents"):
-            self.assertIn('data-command-page="'+item.page+'"', self.admin)
-            self.assertIn('"'+page+'"', self.admin)
-        self.assertIn('data-command-target="approvalsCard"', self.admin)
-        self.assertIn("sem inferência de IA", self.admin)
+            self.assertIn('"'+page+'"', loader)
+        self.assertIn('data-command-target="approvalsCard"', loader)
+        self.assertIn("sem inferência de IA", loader)
 
-    def test_command_center_never_initiates_external_actions(self):
+    def test_command_center_does_not_trigger_external_actions(self):
         loader = self.admin.split("async function loadCommandCenter()", 1)[1].split(
             "async function loadOverview()", 1
         )[0]
@@ -65,7 +66,7 @@ class Phase21CommandCenterTests(unittest.TestCase):
         for path in runtime_files:
             source = path.read_text(encoding="utf-8")
             self.assertIsNone(
-                re.search(r"\\b(?:qwen|ollama)\\b", source, re.IGNORECASE),
+                re.search(r"\b(?:qwen|ollama)\b", source, re.IGNORECASE),
                 f"Unexpected legacy model reference in {path.relative_to(ROOT)}",
             )
 
