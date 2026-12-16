@@ -1,7 +1,7 @@
 -- Phase 11F: bounded daily provider usage aggregates; no prompts, secrets, prices or quota balances.
 CREATE TABLE IF NOT EXISTS provider_usage_daily (
  usage_date TEXT NOT NULL,
- provider TEXT NOT NULL CHECK(provider IN ('gemini','groq','workers_ai')),
+ provider TEXT NOT NULL CHECK(provider IN ('gemini','groq','zai','workers_ai')),
  model TEXT NOT NULL,
  channel TEXT NOT NULL CHECK(channel IN ('standard','advanced')),
  requests_total INTEGER NOT NULL DEFAULT 0 CHECK(requests_total>=0),

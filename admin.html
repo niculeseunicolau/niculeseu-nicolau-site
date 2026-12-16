@@ -606,6 +606,7 @@ async function loadIntegrations(){
   const cards=[
    ["Gemini","gemini",i.gemini,"Modelo: "+(i.gemini?.default_model||"não informado"),"GEMINI_API_KEY"],
    ["Groq","groq",i.groq,"Modelo: "+(i.groq?.model||"não informado"),"GROQ_API_KEY"],
+   ["Z.AI · GLM","zai",i.zai,"STANDARD: "+(i.zai?.standard_model||"glm-4.7-flash")+" · ADVANCED: "+(i.zai?.advanced_model||"glm-4.5-flash")+" · Visão: "+(i.zai?.vision_model||"glm-4.6v-flash"),"Chave Standard API guardada como Secret ZAI_API_KEY. Os modelos têm preço público Free; a activação também exige confirmar os limites da conta."],
    ["Cloudflare Workers AI","workers_ai",i.workers_ai,"Modelo avaliador: "+(i.workers_ai?.evaluator_model||"não informado"),"Binding AI"],
    ["Tavily","tavily",i.tavily,"Pesquisa web para SCOUT e RESEARCH","TAVILY_API_KEY"],
    ["WhatsApp Cloud API","",i.whatsapp,"Webhook e envio ainda não implementados","Credenciais ainda não tornam o canal operacional"],
