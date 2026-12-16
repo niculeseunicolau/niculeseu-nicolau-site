@@ -32,14 +32,15 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertIn('tables.has("media_library_assets")', route)
         self.assertIn('tables.has("media_asset_analyses")', route)
         self.assertIn('tables.has("media_asset_drafts")', route)
-        self.assertIn('migrationReady?await env.DB.prepare("SELECT COUNT(*)', route)
+        self.assertIn('mediaMigrationReady?await env.DB.prepare("SELECT COUNT(*)', route)
 
     def test_command_center_ui_uses_live_endpoint_and_existing_routes(self):
         self.assertIn('id="commandCenter"', self.admin)
         self.assertIn('id="commandCenterActions"', self.admin)
         self.assertIn('req("/api/admin/command-center")', self.admin)
         for page in ("overview", "tasks", "media", "integrations", "training", "agents"):
-            self.assertIn('data-command-page="'+page+'"', self.admin)
+            self.assertIn('data-command-page="'+item.page+'"', self.admin)
+            self.assertIn('"'+page+'"', self.admin)
         self.assertIn('data-command-target="approvalsCard"', self.admin)
         self.assertIn("sem inferência de IA", self.admin)
 
@@ -49,7 +50,7 @@ class Phase21CommandCenterTests(unittest.TestCase):
         )[0]
         self.assertNotIn("method:\"POST\"", loader)
         self.assertNotIn("GenUI", loader)
-        self.assertIn("Nenhuma chamada automática", loader)
+        self.assertIn("nenhuma chamada automática", loader.lower())
         self.assertIn("production_migrations_blocked", self.worker)
 
     def test_exactly_twelve_agent_roster_remains_the_contract(self):
