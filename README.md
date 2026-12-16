@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Armazenamento de ficheiros | R2 previsto, ainda não activado |
 | Fuso de operação | `Africa/Luanda` |
 
-Pages: produção em `https://niculeseu-nicolau-site.pages.dev`, com deploy automático a partir de `main`; os IDs de deployment são efémeros e devem ser consultados no Cloudflare. Worker: versão 178 (`be6e1add-f6d8-4606-b2ee-907008de83f2`), deployment `d604dde2-3582-46e5-82c9-21c2bd19ced2`, 100% do tráfego. O endpoint `/health` confirma D1 e migrations 0021–0027 prontas; os bloqueios de funcionalidades estão explícitos: política de quota gratuita dos fornecedores de IA e armazenamento R2 não configurado. Um deployment publicado não significa que essas funcionalidades externas estejam activas.
+Pages: produção em `https://niculeseu-nicolau-site.pages.dev`, com deploy automático a partir de `main`; os IDs de deployment são efémeros e devem ser consultados no Cloudflare. Worker: versão 179 (`46ddb632-bc37-48ce-b7e0-6619143b5888`), deployment `d1594c7e-b730-4118-8760-4210ee86334b`, 100% do tráfego. O endpoint `/health` confirma D1 e migrations 0021–0027 prontas; os bloqueios de funcionalidades estão explícitos: política de quota gratuita dos fornecedores de IA e armazenamento R2 não configurado. Um deployment publicado não significa que essas funcionalidades externas estejam activas.
 
 ## Experiência administrativa
 
