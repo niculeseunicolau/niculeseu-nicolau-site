@@ -432,7 +432,7 @@ function renderCommandGuidance(data){
  const leads=data.leads||{},tasks=data.tasks||{},leadTotal=Object.values(leads).reduce((sum,value)=>sum+Number(value||0),0);
  const activeAgents=Number(data.active_agents||0),openConversations=Number(data.open_conversations||0);
  const facts=[
-  ["12 / "+activeAgents,"Agentes activos","Estrutura esperada: 12 agentes."],
+  [String(activeAgents)+" / 12","Agentes activos","Estrutura esperada: 12 agentes."],
   [String(leadTotal),"Leads no CRM","Distribuição por estado disponível no pipeline."],
   [String(Number(tasks.ready||0)),"Tarefas prontas","Sem dependências pendentes."],
   [String(Number(tasks.in_progress||0)),"Em execução","Tarefas actualmente em processamento."],
