@@ -52,7 +52,7 @@ class Phase17MediaLibraryTests(unittest.TestCase):
         self.assertIn('MEDIA_VIDEO_EXCEEDS_GLM_LIMIT', inspector)
         self.assertIn('200*1024*1024', inspector)
         self.assertIn('type:"video_url"', inspector)
-        self.assertIn('type:"file"', inspector)
+        self.assertIn('type:"file_url"', inspector)
         self.assertIn('MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED', inspector)
 
     def test_browser_normalizes_images_without_replacing_original(self):
