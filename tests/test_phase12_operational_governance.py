@@ -103,7 +103,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         db = sqlite3.connect(":memory:")
         db.executescript("""
         CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,attempt_count INTEGER,created_at TEXT,completed_at TEXT,archived_at TEXT);
-        CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT,trigger_type TEXT);
+        CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT,finished_at TEXT,trigger_type TEXT);
         CREATE TABLE task_verifications(id INTEGER PRIMARY KEY,task_id TEXT,run_id TEXT,status TEXT,verifier_type TEXT,created_at TEXT);
         """)
         from datetime import datetime, timezone
@@ -116,15 +116,17 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
             ("failed","failed","failed",1,now,None,None),
             ("archived","completed","passed",1,now,now,now),
             ("old-created","completed","passed",1,"2000-01-01T00:00:00.000Z",now,None),
+            ("legacy-manual","completed","needs_human_review",1,now,None,None),
         ]
         db.executemany("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)", tasks)
         runs = [
-            ("run-auto","auto",now,"scheduler"),
-            ("run-manual","manual",now,"manual"),
-            ("run-human","human",now,"scheduler"),
-            ("run-review","review",now,"scheduler"),
+            ("run-auto","auto",now,now,"scheduler"),
+            ("run-manual","manual",now,now,"manual"),
+            ("run-human","human",now,now,"scheduler"),
+            ("run-review","review",now,now,"scheduler"),
+            ("run-legacy-manual","legacy-manual",now,now,"manual"),
         ]
-        db.executemany("INSERT INTO task_runs VALUES(?,?,?,?)", runs)
+        db.executemany("INSERT INTO task_runs VALUES(?,?,?,?,?)", runs)
         verifications = [
             ("auto","run-auto","passed","independent_agent",now),
             ("manual","run-manual","passed","independent_agent",now),
@@ -134,11 +136,12 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         ]
         db.executemany("INSERT INTO task_verifications(task_id,run_id,status,verifier_type,created_at) VALUES(?,?,?,?,?)", verifications)
         row = db.execute(sql).fetchone()
-        self.assertEqual(row[0], 5, "archived tasks must not inflate the active 30-day creation cohort")
-        self.assertEqual(row[1], 5, "completed cohort must use completed_at, including older tasks completed within 30 days")
+        self.assertEqual(row[0], 6, "archived tasks must not inflate the active 30-day creation cohort")
+        self.assertEqual(row[1], 6, "completion window must use completed_at or the latest run finish timestamp")
         self.assertEqual(row[6], 3, "independent verification must be tied to the latest completed run")
         self.assertEqual(row[7], 1, "only scheduler + independent pass + no human review counts as autonomous")
         self.assertIn("autonomy_definition", source)
+        self.assertIn("COALESCE(t.completed_at", source)
         self.assertIn("trigger_type='scheduler'", source)
 
 
