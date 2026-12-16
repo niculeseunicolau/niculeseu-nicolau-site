@@ -1933,6 +1933,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
   if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503);
   if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
+  const channel=provider==="tavily"?"standard":(body.channel===undefined?"advanced":normalizeExecutionChannel(body.channel));
+  if(!channel)return json({error:"Invalid execution channel"},422);
   const testStartedAt=Date.now();
   try{
    if(provider==="tavily"){
@@ -1945,12 +1947,13 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste Tavily concluído com resultado real",payload:{provider:"tavily",result_count:resultCount}});
     return json({ok:true,provider:"tavily",model:"search-basic",response:"Pesquisa real concluída; "+resultCount+" resultado(s)."});
    }
-   const result=await runModel(env,provider,getProviderModel(env,provider),"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
-   await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
-   return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
+   const model=getProviderModel(env,provider,channel==="advanced"?"complex":"fast",channel);
+   const result=await runModel(env,provider,model,"Responde apenas: ligação operacional confirmada.",{allowFallback:false,channel});
+   await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+channel+" / "+result.model,payload:{provider:result.provider,channel,model:result.model}});
+   return json({ok:true,provider:result.provider,channel,model:result.model,response:result.answer});
   }catch(e){
    if(provider==="tavily")await recordProviderHealth(env,"tavily","standard",false,Date.now()-testStartedAt,e);
-   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}}).catch(()=>{});
+   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,channel,error:String(e.message).slice(0,300)}}).catch(()=>{});
    return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502);
   }
  }
