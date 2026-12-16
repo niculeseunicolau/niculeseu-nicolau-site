@@ -29,6 +29,21 @@ class Phase17MediaLibraryTests(unittest.TestCase):
         self.assertEqual(permission, (1,))
         self.assertEqual(db.execute("SELECT migration_id FROM d1_migrations WHERE migration_id='0026_unified_media_library'").fetchone()[0], "0026_unified_media_library")
 
+    def test_media_task_retry_respects_limits_and_permanent_failures(self):
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        helper = library.split("async function requeueFailedMediaTask", 1)[1].split("async function queueWorkflow", 1)[0]
+        self.assertIn("PERMANENT:", helper)
+        self.assertIn("attempts>=maximum", helper)
+        self.assertIn("attempt_count<COALESCE(max_attempts,3)", helper)
+        self.assertNotIn("attempt_count=0", library)
+
+    def test_media_library_reports_schema_and_storage_readiness(self):
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn("migration_ready", library)
+        self.assertIn("required_migration", library)
+        self.assertIn("data.migration_ready!==true", html)
+
     def test_worker_javascript_syntax(self):
         for relative in ("worker/index.js", "worker/mothership.js", "worker/media-library.js", "worker/media-inspect.js", "worker/r2-presign.js"):
             result = subprocess.run(["node", "--check", str(ROOT / relative)], capture_output=True, text=True)
