@@ -1,4 +1,6 @@
 const RETRYABLE_STATUS=new Set([408,425,429,500,502,503,504]);
+const RETRYABLE_WRITE_STATUS=new Set([429]);
+const SAFE_METHODS=new Set(["GET","HEAD","OPTIONS","PUT","DELETE"]);
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
 function retryAfterMs(header){
  if(!header)return 0;
@@ -11,9 +13,17 @@ function transient(error){
  if(Number.isInteger(error?.status))return RETRYABLE_STATUS.has(error.status);
  return ["AbortError","TimeoutError","TypeError"].includes(error?.name);
 }
+function canRetry(method,error,options){
+ if(options.allowUnsafeRetries===true)return transient(error);
+ if(SAFE_METHODS.has(method))return transient(error);
+ // A POST may have reached the model/provider even when the client times out.
+ // Only an explicit HTTP 429 is retried: it is a provider rejection, not an
+ // ambiguous transport failure that could duplicate a completed inference.
+ return method==="POST"&&error?.status===429&&RETRYABLE_WRITE_STATUS.has(error.status);
+}
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export async function fetchWithRetry(url,init={},options={}){
- const provider=String(options.provider||"provider"),timeoutMs=clamp(Number(options.timeoutMs)||60000,1000,120000),maxAttempts=clamp(Number(options.maxAttempts)||3,1,4);
+ const provider=String(options.provider||"provider"),timeoutMs=clamp(Number(options.timeoutMs)||60000,1000,120000),maxAttempts=clamp(Number(options.maxAttempts)||3,1,4),method=String(init.method||"GET").toUpperCase();
  let lastError;
  for(let attempt=0;attempt<maxAttempts;attempt++){
   try{
@@ -26,14 +36,19 @@ export async function fetchWithRetry(url,init={},options={}){
    const error=new Error(provider+" HTTP "+response.status+": "+detail);
    error.status=response.status;
    error.retryAfterMs=retryAfterMs(response.headers.get("Retry-After"));
-   if(!transient(error)||attempt===maxAttempts-1)throw error;
+   if(!canRetry(method,error,options)||attempt===maxAttempts-1)throw error;
    lastError=error;
    const backoff=400*Math.pow(2,attempt)+Math.floor(Math.random()*250);
    await wait(Math.max(backoff,error.retryAfterMs));
   }catch(error){
    if(error?.status!==undefined)throw error;
    lastError=error;
-   if(!transient(error)||attempt===maxAttempts-1)throw new Error(provider+" network/timeout failure: "+String(error?.message||error).slice(0,240));
+   if(!canRetry(method,error,options)||attempt===maxAttempts-1){
+    const wrapped=new Error(provider+" network/timeout failure: "+String(error?.message||error).slice(0,240));
+    wrapped.code="PROVIDER_TRANSPORT_AMBIGUOUS";
+    wrapped.cause=error;
+    throw wrapped;
+   }
    await wait(400*Math.pow(2,attempt)+Math.floor(Math.random()*250));
   }
  }
