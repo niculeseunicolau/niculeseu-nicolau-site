@@ -1,6 +1,8 @@
 import { verifyTaskResult } from "./verification.js";
 import { handleMediaLibraryRequest } from "./media-library.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
+import { fetchWithRetry } from "./provider-http.js";
+import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError } from "./usage.js";
@@ -436,7 +438,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="groq"){
   if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
   const m=model||getProviderModel(env,"groq",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
-  const r=await fetch("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})});
+  const r=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:3});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
   const answer=d.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("Groq devolveu resposta vazia");
   return {provider:"groq",model:m,answer,usage:normalizeProviderUsage("groq",d)};
@@ -445,8 +447,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   if(!env.ZAI_API_KEY)throw new Error("ZAI_NOT_CONFIGURED");
   const m=model||getProviderModel(env,"zai",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
   if(!["glm-4.7-flash","glm-4.5-flash"].includes(m))throw new Error("ZAI_MODEL_NOT_ALLOWED_FOR_TEXT_CHANNEL: "+String(m));
-  const controller=typeof AbortSignal.timeout==="function"?AbortSignal.timeout(30000):undefined;
-  const r=await fetch("https://api.z.ai/api/paas/v4/chat/completions",{
+  const r=await fetchWithRetry("https://api.z.ai/api/paas/v4/chat/completions",{
    method:"POST",
    headers:{"Authorization":"Bearer "+env.ZAI_API_KEY,"Content-Type":"application/json"},
    body:JSON.stringify({
@@ -459,8 +460,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
     max_tokens:options.maxOutputTokens||3000,
     ...(options.jsonMode?{response_format:{type:"json_object"}}:{})
    }),
-   ...(controller?{signal:controller}:{})
-  });
+  },{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:3});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error("Z.AI HTTP "+r.status+": "+String(d.error?.message||d.message||"request failed").slice(0,260));
   const raw=d.choices?.[0]?.message?.content;
@@ -476,13 +476,10 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   for(let index=0;index<modelCandidates.length;index++){
    const m=modelCandidates[index];
    const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:options.maxOutputTokens||(options.jsonMode?3000:6000),...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
-   const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)});
+   let r;
+   try{r=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)},{provider:"Gemini",timeoutMs:90000,maxAttempts:3});}
+   catch(error){if(index<modelCandidates.length-1&&[404,429,503].includes(Number(error.status))){modelErrors.push(String(error.message||error));continue;}throw error;}
    const d=await r.json().catch(()=>({}));
-   if(!r.ok){
-    const detail=d.error?.message||"request failed";
-    if(index<modelCandidates.length-1&&[404,429,503].includes(r.status)){modelErrors.push(m+" HTTP "+r.status+": "+detail);continue;}
-    throw new Error("Gemini HTTP "+r.status+": "+detail);
-   }
    const candidate=d.candidates?.[0]||{};
    const answer=(candidate.content?.parts||[]).map(p=>p.text||"").join("\n").trim();
    if(!answer)throw new Error("Gemini devolveu resposta vazia");
@@ -615,14 +612,17 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    if(query.length<4)throw new Error("WEB_SEARCH_QUERY_REQUIRED");
    if(!tavilyFreeOnlyAllowed(env))throw new Error("TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED");
    if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
-   const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})});
+   if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
+   const startedAt=Date.now();let response;
+   try{response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:3});}
+   catch(error){await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);throw error;}
    const data=await response.json().catch(()=>({}));
-   if(!response.ok)throw new Error("TAVILY_HTTP_"+response.status+": "+String(data.detail||data.message||"search request failed").slice(0,220));
    const results=(Array.isArray(data.results)?data.results:[]).map(item=>{
     let url="";try{const parsed=new URL(String(item.url||""));if(["http:","https:"].includes(parsed.protocol))url=parsed.href}catch{}
     return {title:String(item.title||"").slice(0,300),url,content:String(item.content||"").slice(0,1800),published_date:item.published_date||null,score:Number(item.score)||0};
    }).filter(item=>item.url&&item.title&&item.content);
-   if(!results.length)throw new Error("TAVILY_NO_VERIFIABLE_RESULTS");
+   if(!results.length){const error=new Error("TAVILY_NO_VERIFIABLE_RESULTS");await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);throw error;}
+   await recordProviderHealth(env,"tavily","standard",true,Date.now()-startedAt);
    result={query,provider:"tavily",results};
    return await finish(result);
   }
@@ -754,12 +754,17 @@ async function runModel(env,provider,model,prompt,options={}){
    candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,policy.defaultModelClass,channel);
    if(!modelAllowedForChannel(channel,candidate,candidateModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+candidate+":"+channel);
    if(!modelFreeQuotaIsConfirmed(env,candidate,channel,candidateModel))throw new Error("MODEL_FREE_QUOTA_NOT_CONFIRMED: "+candidate+":"+candidateModel);
+   if(await providerCircuitIsOpen(env,candidate,channel))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: "+candidate+":"+channel);
    providerAttempted=true;
    const result=await callModelProvider(env,candidate,candidateModel,prompt,channelOptions);
+   await recordProviderHealth(env,candidate,channel,true,Date.now()-startedAt);
    const usageRecorded=await recordProviderUsage(env,{provider:candidate,model:result.model||candidateModel,channel,outcome:"success",input_characters:String(prompt||"").length,output_characters:String(result.answer||"").length,usage:result.usage,duration_ms:Date.now()-startedAt}).catch(()=>false);
    return {...result,usage_telemetry:usageRecorded?"recorded":"not_recorded",channel,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
   }catch(error){
-   if(providerAttempted)await recordProviderUsage(env,{provider:candidate,model:candidateModel||"unknown",channel,outcome:"failed",input_characters:String(prompt||"").length,output_characters:0,usage:null,duration_ms:Date.now()-startedAt}).catch(()=>false);
+   if(providerAttempted){
+    await recordProviderHealth(env,candidate,channel,false,Date.now()-startedAt,error);
+    await recordProviderUsage(env,{provider:candidate,model:candidateModel||"unknown",channel,outcome:"failed",input_characters:String(prompt||"").length,output_characters:0,usage:null,duration_ms:Date.now()-startedAt}).catch(()=>false);
+   }
    errors.push({provider:candidate,message:String(error.message||error).slice(0,240),category:classifyProviderError(error)});
    if(!allowFallback)throw error;
   }
@@ -822,7 +827,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId,executorP
  try{
   const model=getProviderModel(env,verifierProvider,"complex","advanced");
   const response=await Promise.race([
-   callModelProvider(env,verifierProvider,model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA,channel:"advanced",maxOutputTokens:2048}),
+   callModelProvider(env,verifierProvider,model,prompt,{jsonMode:true,jsonSchema:INDEPENDENT_VERIFIER_SCHEMA,channel:"advanced",maxOutputTokens:2048,timeoutMs:10000}),
    new Promise((_,reject)=>setTimeout(()=>reject(new Error("INDEPENDENT_VERIFIER_TIMEOUT")),12000))
   ]);
   const parsed=extractJsonObject(response.answer);
@@ -1826,13 +1831,15 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
   if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503);
   if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
+  const testStartedAt=Date.now();
   try{
    if(provider==="tavily"){
-    const response=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})});
+    if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
+    const response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:3});
     const data=await response.json().catch(()=>({}));
-    if(!response.ok)throw new Error("TAVILY_HTTP_"+response.status+": "+String(data.detail||data.message||"search request failed").slice(0,220));
     const resultCount=Array.isArray(data.results)?data.results.length:0;
     if(resultCount<1)throw new Error("TAVILY_NO_RESULTS");
+    await recordProviderHealth(env,"tavily","standard",true,Date.now()-testStartedAt);
     await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste Tavily concluído com resultado real",payload:{provider:"tavily",result_count:resultCount}});
     return json({ok:true,provider:"tavily",model:"search-basic",response:"Pesquisa real concluída; "+resultCount+" resultado(s)."});
    }
@@ -1840,6 +1847,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
    return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
   }catch(e){
+   if(provider==="tavily")await recordProviderHealth(env,"tavily","standard",false,Date.now()-testStartedAt,e);
    await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}}).catch(()=>{});
    return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502);
   }
@@ -2143,9 +2151,20 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const provider=String(payload.provider||"").toLowerCase();
    if(provider&&!latest[provider])latest[provider]={status:item.event_type==="integration.test_succeeded"?"success":"failed",tested_at:item.created_at};
   }
+  let healthStorageStatus="migration_required",healthRows={results:[]};
+  try{
+   const healthSchema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='provider_health'").first();
+   if(healthSchema?.name){
+    healthRows=await env.DB.prepare("SELECT provider,channel,consecutive_failures,successes_total,failures_total,last_attempt_at,last_success_at,last_latency_ms,last_status_code,last_error,circuit_open_until FROM provider_health ORDER BY provider,channel").all();
+    healthStorageStatus="available";
+   }
+  }catch{healthStorageStatus="unavailable"}
+  const healthByProvider={};
+  for(const row of healthRows.results||[])(healthByProvider[row.provider]??=[]).push({...row,circuit_open:Boolean(row.circuit_open_until&&Date.parse(row.circuit_open_until)>Date.now())});
+  const eligible=new Set([...eligibleProviders(env,"standard",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"fast",lane)),...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))]);
   const status=(provider,configured)=>{
-   const last=latest[provider]||null;
-   return {configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO"};
+   const last=latest[provider]||null,health=healthByProvider[provider]||[],circuitOpen=health.some(item=>item.circuit_open);
+   return {configured,execution_enabled:eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state:!configured?"NÃO CONFIGURADO":!eligible.has(provider)?"BLOQUEADO · POLÍTICA GRATUITA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO"};
   };
   return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},

@@ -614,7 +614,8 @@ async function loadIntegrations(){
  try{
   const d=await req("/api/admin/integrations"),i=d.integrations||{};
   const statusLabel=x=>x?.state||(!x?.configured?"NÃO CONFIGURADO":"CONFIGURADO · NÃO TESTADO");
-  const statusClass=x=>x?.test_status==="success"?"green":x?.test_status==="failed"?"amber":"";
+  const statusClass=x=>x?.circuit_open||x?.test_status==="failed"?"amber":x?.test_status==="success"?"green":"";
+  const healthSummary=x=>x?.health_storage_status==="migration_required"?"Circuit breaker persistente: migration 0027 pendente":x?.health_storage_status==="unavailable"?"Circuit breaker persistente: armazenamento indisponível":!x?.health?.length?"Saúde persistente: sem registos":x.health.map(h=>h.channel.toUpperCase()+": "+(h.circuit_open?"circuito aberto":"circuito fechado")+" · "+h.consecutive_failures+" falha(s) consecutiva(s) · "+(h.last_latency_ms??"—")+" ms"+(h.last_error?" · "+String(h.last_error).slice(0,100):"")).join(" | ");
   const cards=[
    ["Gemini","gemini",i.gemini,"Modelo: "+(i.gemini?.default_model||"não informado"),"GEMINI_API_KEY"],
    ["Groq","groq",i.groq,"Modelo: "+(i.groq?.model||"não informado"),"GROQ_API_KEY"],
@@ -624,7 +625,7 @@ async function loadIntegrations(){
    ["WhatsApp Cloud API","",i.whatsapp,"Webhook e envio ainda não implementados","Credenciais ainda não tornam o canal operacional"],
    ["Notion","",i.notion,"Base de conhecimento","Integração ainda não configurada"]
   ];
-  $("integrationGrid").innerHTML=cards.map(x=>'<article class="card integration"><h3>'+x[0]+'</h3><span class="pill '+statusClass(x[2])+'">'+esc(statusLabel(x[2]))+'</span><p>'+esc(x[3])+'</p><div class="muted" style="font-size:11px;line-height:1.6">'+esc(x[4])+'</div>'+(x[1]?'<button class="btn ghost" data-provider-test="'+x[1]+'" style="margin-top:12px" '+(!x[2]?.configured?"disabled":"")+'>Testar ligação</button>':"")+"</article>").join("");
+  $("integrationGrid").innerHTML=cards.map(x=>'<article class="card integration"><h3>'+x[0]+'</h3><span class="pill '+statusClass(x[2])+'">'+esc(statusLabel(x[2]))+'</span><p>'+esc(x[3])+'</p><div class="muted" style="font-size:11px;line-height:1.6">'+esc(x[4])+'</div><div class="muted" style="font-size:11px;line-height:1.5;margin-top:8px">'+esc(healthSummary(x[2]))+'</div>'+(x[1]?'<button class="btn ghost" data-provider-test="'+x[1]+'" style="margin-top:12px" '+(!x[2]?.configured||x[2]?.execution_enabled===false?"disabled":"")+'>Testar ligação</button>':"")+"</article>").join("");
   $("geminiBadge").textContent=statusLabel(i.gemini);$("geminiNotice").classList.toggle("hidden",Boolean(i.gemini?.configured));
  }catch(e){$("integrationGrid").textContent=e.message}
 }

@@ -1,0 +1,56 @@
+import pathlib
+import sqlite3
+import subprocess
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+MIGRATION = ROOT / "migrations" / "0027_provider_resilience.sql"
+
+
+class Phase18ProviderResilienceTests(unittest.TestCase):
+    def test_provider_health_migration_creates_durable_circuit_state(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("CREATE TABLE d1_migrations(migration_id TEXT PRIMARY KEY, checksum TEXT, description TEXT);")
+        db.executescript(MIGRATION.read_text(encoding="utf-8"))
+        columns = {row[1] for row in db.execute("PRAGMA table_info(provider_health)")}
+        for field in ("provider", "channel", "consecutive_failures", "failures_total", "successes_total", "last_latency_ms", "last_status_code", "last_error", "circuit_open_until"):
+            self.assertIn(field, columns)
+        db.execute("INSERT INTO provider_health(provider,channel) VALUES('zai','standard')")
+        db.execute("INSERT INTO provider_health(provider,channel) VALUES('zai','vision')")
+        db.execute("UPDATE provider_health SET consecutive_failures=4,circuit_open_until='2099-01-01 00:00:00' WHERE provider='zai' AND channel='standard'")
+        self.assertEqual(db.execute("SELECT consecutive_failures FROM provider_health WHERE provider='zai'").fetchone()[0], 4)
+
+    def test_all_external_http_providers_use_shared_retry_policy(self):
+        index = (ROOT / "worker/index.js").read_text(encoding="utf-8")
+        vision = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
+        health = (ROOT / "worker/provider-health.js").read_text(encoding="utf-8")
+        for marker in ("fetchWithRetry(", "providerCircuitIsOpen(", "recordProviderHealth("):
+            self.assertIn(marker, index)
+        self.assertIn("fetchWithRetry", vision)
+        self.assertIn("AI_PROVIDER_CIRCUIT_OPEN", index)
+        health = (ROOT / "worker/provider-health.js").read_text(encoding="utf-8")
+        self.assertIn("circuit_open_until", health)
+
+    def test_provider_http_and_worker_syntax(self):
+        for relative in ("worker/provider-http.js", "worker/index.js", "worker/media-inspect.js"):
+            result = subprocess.run(["node", "--check", str(ROOT / relative)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, f"{relative}: {result.stderr}")
+
+    def test_integrations_reports_when_provider_health_migration_is_pending(self):
+        index = (ROOT / "worker/index.js").read_text(encoding="utf-8")
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn("health_storage_status", index)
+        self.assertIn("migration_required", index)
+        self.assertIn("sqlite_master", index)
+        self.assertIn("migration 0027 pendente", html)
+        self.assertIn("armazenamento indisponível", html)
+
+    def test_integrations_ui_exposes_health_and_blocks_ineligible_provider_tests(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn("healthSummary", html)
+        self.assertIn("execution_enabled===false", html)
+        self.assertIn("circuit_open", html)
+
+
+if __name__ == "__main__":
+    unittest.main()
