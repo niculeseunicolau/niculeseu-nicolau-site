@@ -41,6 +41,20 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         self.assertNotIn('GEMINI_API_KEY:', self.worker)
         self.assertNotIn('GROQ_API_KEY:', self.worker)
 
+
+    def test_gemini_free_tier_models_are_explicitly_configured(self):
+        self.assertIn('GEMINI_STANDARD_MODEL = "gemini-3.5-flash-lite"', self.wrangler)
+        self.assertIn('GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"', self.wrangler)
+        self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "true"', self.wrangler)
+        self.assertIn('GEMINI_BILLING_MODE = "free"', self.wrangler)
+        self.assertIn('GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "true"', self.wrangler)
+        self.assertIn('GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED = "true"', self.wrangler)
+
+    def test_admin_displays_both_gemini_execution_channels(self):
+        admin = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn('STANDARD: "+(i.gemini?.fast_model||"gemini-3.5-flash-lite")', admin)
+        self.assertIn('ADVANCED: "+(i.gemini?.complex_model||"gemini-4-hydrogen")', admin)
+
     def test_worker_javascript_syntax(self):
         result = subprocess.run(
             ["node", "--check", str(WORKER)],
