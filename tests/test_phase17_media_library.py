@@ -44,6 +44,36 @@ class Phase17MediaLibraryTests(unittest.TestCase):
         self.assertIn("required_migration", library)
         self.assertIn("data.migration_ready!==true", html)
 
+    def test_glm_vision_input_contracts_are_checked_before_model_calls(self):
+        inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
+        self.assertIn('MEDIA_IMAGE_FORMAT_REQUIRES_JPEG_OR_PNG_DERIVATIVE', inspector)
+        self.assertIn('MEDIA_IMAGE_EXCEEDS_GLM_LIMIT', inspector)
+        self.assertIn('5*1024*1024', inspector)
+        self.assertIn('MEDIA_VIDEO_EXCEEDS_GLM_LIMIT', inspector)
+        self.assertIn('200*1024*1024', inspector)
+        self.assertIn('type:"video_url"', inspector)
+        self.assertIn('type:"file_url"', inspector)
+        self.assertIn('MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED', inspector)
+
+    def test_browser_normalizes_images_without_replacing_original(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        self.assertIn('createImageBitmap(file)', html)
+        self.assertIn('imageBitmap.width>6000', html)
+        self.assertIn('file.size>5*1024*1024', html)
+        self.assertIn('is_derived:true', html)
+        self.assertIn('parent_asset_id:assetId', html)
+        self.assertIn('metadata.analysis={', library)
+        self.assertIn('state:"stored_only"', library)
+
+    def test_stored_only_reason_survives_refresh_and_is_visible(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        self.assertIn('SELECT id,kind,content_type,original_filename,size_bytes,status,parent_asset_id,is_derived,metadata_json', library)
+        self.assertIn('analysis.state==="stored_only"', html)
+        self.assertIn('analysis.reason_label', html)
+        self.assertIn('analysis.state==="queued"', html)
+
     def test_worker_javascript_syntax(self):
         for relative in ("worker/index.js", "worker/mothership.js", "worker/media-library.js", "worker/media-inspect.js", "worker/r2-presign.js"):
             result = subprocess.run(["node", "--check", str(ROOT / relative)], capture_output=True, text=True)
