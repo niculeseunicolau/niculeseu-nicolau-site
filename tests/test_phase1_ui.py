@@ -49,7 +49,8 @@ class Phase1ExecutiveUiTests(unittest.TestCase):
         self.assertIn("agentAvatar(a)", html)
         self.assertIn('class="mother-avatar"', html)
         self.assertIn("Executive workspace design system", html)
-        self.assertIn('data-page="security"', html)
+        self.assertIn('data-workspace-root="system"', html)
+        self.assertIn('["security","Segurança e acessos"]', html)
         self.assertIn('id="loginForm"', html)
 
     def test_twelve_agents_have_distinct_role_specific_vector_avatars(self):
