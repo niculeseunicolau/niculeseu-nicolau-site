@@ -64,3 +64,9 @@ test("Gemini decoding retains available user-facing text when output is token-li
  const payload={candidates:[{content:{parts:[{text:"resposta parcial"}]},finishReason:"MAX_TOKENS"}]};
  assert.equal(extractGeminiText(payload),"resposta parcial");
 });
+
+test("Gemini Interactions usage envelope is accepted when usageMetadata is absent",()=>{
+ assert.deepEqual(normalizeProviderUsage("gemini",{usage:{input_tokens:3,output_tokens:4,total_tokens:7}}),{
+  input_tokens:3,output_tokens:4,total_tokens:7,usage_reported:true
+ });
+});
