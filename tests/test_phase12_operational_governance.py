@@ -192,5 +192,34 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         self.assertIn('confirm((b.dataset.decision==="approved"?"Aprovar":"Rejeitar")', admin)
         self.assertIn('return "approvals.decide"', worker)
 
+
+    def test_approval_payload_sql_exposes_payload_only_to_founder(self):
+        source = WORKER.read_text(encoding="utf-8")
+        marker = 'env.DB.prepare("SELECT h.id,h.action_type,h.title,CASE WHEN ?='
+        self.assertIn(marker, source)
+        sql_start = source.index(marker) + len('env.DB.prepare("')
+        sql_end = source.index('").bind(session.role).all()', sql_start)
+        sql = source[sql_start:sql_end]
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+        CREATE TABLE human_approvals(
+          id TEXT PRIMARY KEY,action_type TEXT,title TEXT,payload_json TEXT,status TEXT,
+          requested_by TEXT,decided_by TEXT,decision_note TEXT,created_at TEXT,decided_at TEXT
+        );
+        CREATE TABLE approval_integrity(approval_id TEXT,payload_hash TEXT,expires_at TEXT);
+        INSERT INTO human_approvals VALUES(
+          'approval-1','payment','Payment review','{"amount":100,"currency":"AOA"}',
+          'pending','founder',NULL,NULL,'2026-12-16T00:00:00.000Z',NULL
+        );
+        INSERT INTO approval_integrity VALUES(
+          'approval-1','hash','2099-12-31T23:59:59.000Z'
+        );
+        """)
+        founder = db.execute(sql, ("founder",)).fetchone()
+        auditor = db.execute(sql, ("auditor",)).fetchone()
+        self.assertEqual(founder[3], '{"amount":100,"currency":"AOA"}')
+        self.assertIsNone(auditor[3], "non-founder roles must not receive approval payloads")
+        self.assertEqual(founder[-1], "bound")
+
 if __name__ == "__main__":
     unittest.main()
