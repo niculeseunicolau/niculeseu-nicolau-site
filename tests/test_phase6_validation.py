@@ -66,7 +66,7 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("request.max_tokens=2400", workers_ai)
         self.assertIn("request.temperature=0.1", workers_ai)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
-        self.assertIn('{allowFallback:false}', worker)
+        self.assertIn('{allowFallback:false,channel}', worker)
         self.assertNotIn("Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY)", worker)
         self.assertIn("integration.test_%", worker)
         self.assertIn("architecture.initialized", worker)
