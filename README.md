@@ -75,6 +75,7 @@ A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas coluna
 - Não existe fallback pago.
 - Tavily fica bloqueado enquanto a quota gratuita e a ausência de overage não estiverem confirmadas.
 - O serviço Z.AI GLM-ASR é distinto dos modelos GLM Flash e tem tarifário próprio. A transcrição automática de áudio não está activada sob a regra de custo zero.
+- A pesquisa web integrada da Z.AI, geração de imagem e geração de vídeo também têm preços próprios; não são invocadas pelo fluxo editorial nem pelo plano de comando.
 
 ## Biblioteca multimédia e produção editorial
 
