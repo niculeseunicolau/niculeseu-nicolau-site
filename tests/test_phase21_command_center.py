@@ -19,7 +19,7 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertNotIn("INSERT INTO", route)
         self.assertNotIn("UPDATE ", route)
         self.assertNotIn("DELETE FROM", route)
-        self.assertIn("production_migrations_blocked:true", route)
+        self.assertIn("production_migrations_blocked:pendingMigrations.length>0", route)
         self.assertIn("pending_migrations:pendingMigrations", route)
         permissions = self.worker.split("function permissionFor", 1)[1].split("async function logSecurity", 1)[0]
         self.assertIn('if(m==="GET"&&path==="/api/admin/command-center")return "overview.read";', permissions)
