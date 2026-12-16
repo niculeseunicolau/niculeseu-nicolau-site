@@ -3,7 +3,7 @@ const TYPES=Object.freeze({
  "image/png":"image","image/jpeg":"image","image/webp":"image","image/gif":"image","image/avif":"image",
  "audio/mpeg":"audio","audio/wav":"audio","audio/x-wav":"audio","audio/mp4":"audio","audio/aac":"audio","audio/ogg":"audio","audio/webm":"audio","audio/flac":"audio",
  "video/mp4":"video","video/quicktime":"video","video/x-matroska":"video",
- "application/pdf":"document","text/plain":"document","text/markdown":"document","text/csv":"document"
+ "application/pdf":"document","text/plain":"document","text/markdown":"document","text/csv":"document","application/vnd.openxmlformats-officedocument.wordprocessingml.document":"document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"document","application/vnd.openxmlformats-officedocument.presentationml.presentation":"document","application/jsonl":"document","application/x-ndjson":"document"
 });
 const TARGETS=[
  {platform:"tiktok",agent:"CREATOR",label:"TikTok",goal:"vídeo vertical curto, gancho imediato, cenas, texto no ecrã, ritmo, CTA e legenda"},
@@ -33,6 +33,8 @@ function validSignature(bytes,type){
  if(type==="audio/mp4"||type==="video/mp4"||type==="video/quicktime")return starts(bytes.subarray(4),[102,116,121,112]);
  if(type==="video/x-matroska")return starts(bytes,[26,69,223,163]);
  if(type==="application/pdf")return text.startsWith("%PDF-");
+ if(["application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation"].includes(type))return starts(bytes,[80,75,3,4])||starts(bytes,[80,75,5,6])||starts(bytes,[80,75,7,8]);
+ if(type==="application/jsonl"||type==="application/x-ndjson"){try{new TextDecoder("utf-8",{fatal:true}).decode(bytes);return true}catch{return false}}
  if(type.startsWith("text/")){try{new TextDecoder("utf-8",{fatal:true}).decode(bytes);return true}catch{return false}}
  return false;
 }
@@ -128,8 +130,12 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
  if(start){
   let body;try{body=await request.json()}catch{return reply(json,{error:"INVALID_JSON"},400)}
   const type=String(body.content_type||"").toLowerCase().split(";")[0].trim(),kind=TYPES[type],size=Number(body.size_bytes),filename=fileName(body.original_filename),key=String(request.headers.get("X-Request-Id")||"").trim(),parentId=body.parent_asset_id?String(body.parent_asset_id):null,isDerived=body.is_derived===true;
-  if(!kind||!Number.isSafeInteger(size)||size<1||size>LIMITS[kind]||(kind==="document"&&type!=="application/pdf"&&size>1024*1024))return reply(json,{error:"MEDIA_TYPE_OR_SIZE_NOT_ALLOWED",limits:LIMITS},422);
+  const dimensions=body.image_dimensions&&typeof body.image_dimensions==="object"?{width:Number(body.image_dimensions.width),height:Number(body.image_dimensions.height)}:null;
+  const dimensionsValid=Boolean(dimensions&&Number.isSafeInteger(dimensions.width)&&Number.isSafeInteger(dimensions.height)&&dimensions.width>0&&dimensions.height>0&&dimensions.width<=100000&&dimensions.height<=100000);
+  if(!kind||!Number.isSafeInteger(size)||size<1||size>LIMITS[kind]||(kind==="document"&&["text/plain","text/markdown","text/csv"].includes(type)&&size>1024*1024))return reply(json,{error:"MEDIA_TYPE_OR_SIZE_NOT_ALLOWED",limits:LIMITS},422);
   if(!/^[A-Za-z0-9._:-]{8,120}$/.test(key))return reply(json,{error:"MEDIA_IDEMPOTENCY_KEY_REQUIRED"},422);
+  if(kind==="image"&&((isDerived&&!dimensionsValid)||(!isDerived&&body.defer_analysis!==true&&!dimensionsValid)))return reply(json,{error:"MEDIA_IMAGE_DIMENSIONS_REQUIRED"},422);
+  if(kind==="image"&&dimensionsValid&&(dimensions.width>6000||dimensions.height>6000)&&(isDerived||body.defer_analysis!==true))return reply(json,{error:"MEDIA_IMAGE_DIMENSIONS_EXCEED_GLM_LIMIT"},422);
   if(isDerived&&!parentId)return reply(json,{error:"MEDIA_DERIVED_PARENT_REQUIRED"},422);
   if(parentId){const parent=await getAsset(env,parentId,owner);if(!parent||parent.kind!=="image"||parent.status!=="stored"||parent.is_derived)return reply(json,{error:"MEDIA_DERIVED_PARENT_INVALID"},404)}
   const existing=await env.DB.prepare("SELECT id,status,upload_id,upload_expires_at FROM media_library_assets WHERE owner_id=? AND idempotency_key=?").bind(owner,key).first();
@@ -138,10 +144,11 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    if(existing.status==="pending_upload"&&existing.upload_id&&Date.parse(existing.upload_expires_at)>Date.now())return reply(json,{asset_id:existing.id,upload_id:existing.upload_id,part_size:MAX_PART,reused:true,expires_at:existing.upload_expires_at},200);
    return reply(json,{error:"MEDIA_IDEMPOTENCY_KEY_CONSUMED",status:existing.status},409);
   }
+  const metadata={};if(kind==="image"&&dimensionsValid)metadata.image_dimensions=dimensions;
   const id=crypto.randomUUID(),objectKey="library/"+kind+"/"+id+"/"+filename,expiresAt=new Date(Date.now()+60*60*1000).toISOString();
   let upload;try{upload=await env.MEDIA_BUCKET.createMultipartUpload(objectKey,{httpMetadata:{contentType:type,cacheControl:"private, no-store"},customMetadata:{owner_id:owner,asset_id:id,kind}})}catch(error){return reply(json,{error:"MEDIA_MULTIPART_CREATE_FAILED",detail:String(error.message||error).slice(0,160)},503)}
   try{
-   await env.DB.prepare("INSERT INTO media_library_assets(id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status,upload_expires_at,metadata_json,parent_asset_id,is_derived) VALUES(?,?,?,?,?,?,?,?,?,'pending_upload',?,'{}',?,?)").bind(id,owner,kind,objectKey,type,filename,size,key,upload.uploadId,expiresAt,parentId,isDerived?1:0).run();
+   await env.DB.prepare("INSERT INTO media_library_assets(id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status,upload_expires_at,metadata_json,parent_asset_id,is_derived) VALUES(?,?,?,?,?,?,?,?,?,'pending_upload',?,?,?,?)").bind(id,owner,kind,objectKey,type,filename,size,key,upload.uploadId,expiresAt,JSON.stringify(metadata),parentId,isDerived?1:0).run();
    await audit(logSecurity,env,session,"media.upload_started",{id},key,{kind,content_type:type,size_bytes:size});
   }catch(error){
    await env.MEDIA_BUCKET.resumeMultipartUpload(objectKey,upload.uploadId).abort().catch(()=>{});
@@ -190,7 +197,28 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    await env.DB.prepare("DELETE FROM media_library_upload_parts WHERE asset_id=?").bind(asset.id).run();
    let workflow=null,completionOptions={};
    try{completionOptions=await request.clone().json()}catch{}
-   if(!asset.is_derived&&asset.kind!=="audio"&&completionOptions.defer_analysis!==true){try{workflow=await queueWorkflow(env,{...asset,status:"stored"},enqueueTask)}catch(error){workflow={queued:false,error:String(error.message||error).slice(0,180),retry_required:true}}}else if(asset.kind==="audio")workflow={queued:false,reason:"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"};else if(completionOptions.defer_analysis===true)workflow={queued:false,reason:"ANALYSIS_DEFERRED_FOR_DERIVED_ASSET"}
+   if(!asset.is_derived&&(completionOptions.defer_analysis===true||asset.kind==="audio")){
+    const metadata=parse(asset.metadata_json,{});
+    metadata.analysis={
+     state:"stored_only",
+     reason:String(completionOptions.analysis_reason||(asset.kind==="audio"?"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED":"ANALYSIS_DEFERRED_BY_CLIENT")).slice(0,160),
+     reason_label:String(completionOptions.analysis_reason_label||(asset.kind==="audio"?"Áudio guardado; transcrição automática não está activa.":"Original guardado; a análise aguarda uma cópia compatível.")).slice(0,240),
+     updated_at:new Date().toISOString()
+    };
+    await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(JSON.stringify(metadata),asset.id,owner).run();
+   }
+   if(!asset.is_derived&&asset.kind!=="audio"&&completionOptions.defer_analysis!==true){
+    const metadata=parse(asset.metadata_json,{});
+    try{
+     workflow=await queueWorkflow(env,{...asset,status:"stored"},enqueueTask);
+     metadata.analysis={state:"queued",reason:null,reason_label:"Análise encaminhada para a fila de trabalho.",updated_at:new Date().toISOString()};
+     await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(JSON.stringify(metadata),asset.id,owner).run();
+    }catch(error){
+     metadata.analysis={state:"stored_only",reason:"MEDIA_ANALYSIS_QUEUE_FAILED",reason_label:"Ficheiro guardado; o encaminhamento para análise falhou e precisa de ser repetido.",updated_at:new Date().toISOString()};
+     await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(JSON.stringify(metadata),asset.id,owner).run().catch(()=>{});
+     workflow={queued:false,error:String(error.message||error).slice(0,180),retry_required:true};
+    }
+   }else if(asset.kind==="audio")workflow={queued:false,reason:"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"};else if(completionOptions.defer_analysis===true)workflow={queued:false,reason:"ANALYSIS_DEFERRED_FOR_NORMALIZATION"}
    return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename},workflow},201);
   }catch(error){
    const message=String(error.message||error);
@@ -237,8 +265,13 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
  }
  if(retryWorkflow){
   if(asset.status!=="stored"||asset.is_derived||asset.kind==="audio")return reply(json,{error:"MEDIA_ASSET_NOT_ANALYSABLE",reason:asset.kind==="audio"?"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED":"derived_or_unstored"},409);
-  try{return reply(json,{workflow:await queueWorkflow(env,asset,enqueueTask)},200)}
-  catch(error){return reply(json,{error:"MEDIA_WORKFLOW_QUEUE_FAILED",detail:String(error.message||error).slice(0,180)},503)}
+  try{
+   const workflow=await queueWorkflow(env,asset,enqueueTask);
+   const metadata=parse(asset.metadata_json,{});
+   metadata.analysis={state:"queued",reason:null,reason_label:"Análise encaminhada para a fila de trabalho.",updated_at:new Date().toISOString()};
+   await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(JSON.stringify(metadata),asset.id,owner).run();
+   return reply(json,{workflow},200);
+  }catch(error){return reply(json,{error:"MEDIA_WORKFLOW_QUEUE_FAILED",detail:String(error.message||error).slice(0,180)},503)}
  }
  if(getDrafts){
   const [analysis,drafts]=await Promise.all([

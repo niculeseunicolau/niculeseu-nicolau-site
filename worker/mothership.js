@@ -179,10 +179,7 @@ export function modelAllowedForChannel(channel, provider, model) {
     return value === expected || value === "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
   }
   if (provider === "zai") {
-    const allowed = channel === "standard"
-      ? ["glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"]
-      : ["glm-4.5-flash", "glm-4.7-flash", "glm-4.6v-flash"];
-    return allowed.includes(value);
+    return ["glm-4.7-flash", "glm-4.5-flash"].includes(value);
   }
   return false;
 }

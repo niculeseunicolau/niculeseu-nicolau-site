@@ -120,6 +120,7 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
  if(path.startsWith("/api/admin/media-library/"))return "media.manage";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
+ if(m==="DELETE"&&path.startsWith("/api/admin/documents/"))return "tasks.read";
  if(path==="/api/admin/media-assets"||/^\/api\/admin\/media-assets\/[0-9a-f-]{36}(?:\/content)?$/i.test(path))return "media.manage";
  if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
@@ -1627,6 +1628,18 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }catch{return json({error:"Document storage migration not applied"},503)}
  }
  const documentMatch=url.pathname.match(/^\/api\/admin\/documents\/([0-9a-f-]{36})$/i);
+ if(documentMatch&&request.method==="DELETE"){
+  if(session.role!=="founder")return json({error:"Only the Founder may delete generated document artifacts."},403);
+  try{
+   const document=await env.DB.prepare("SELECT id,title,task_id,content_hash FROM documents WHERE id=?").bind(documentMatch[1]).first();
+   if(!document)return json({error:"Document not found"},404);
+   await logSecurity(env,{type:"document.artifact_delete_requested",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"document_artifact",resource_id:document.id,request_id:request.headers.get("X-Request-Id")||request.headers.get("CF-Ray")||null,metadata:{task_id:document.task_id,title:document.title,content_hash:document.content_hash}});
+   const removed=await env.DB.prepare("DELETE FROM documents WHERE id=?").bind(document.id).run();
+   if(Number(removed.meta?.changes||0)!==1)return json({error:"DOCUMENT_DELETE_STATE_CONFLICT"},409);
+   await logSecurity(env,{type:"document.artifact_deleted",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"document_artifact",resource_id:document.id,request_id:request.headers.get("X-Request-Id")||request.headers.get("CF-Ray")||null,metadata:{task_id:document.task_id,task_history_preserved:true}});
+   return json({deleted:true,document_id:document.id,task_history_preserved:true},200);
+  }catch(error){return json({error:"DOCUMENT_DELETE_FAILED",detail:String(error.message||error).slice(0,180)},503)}
+ }
  if(documentMatch&&request.method==="GET"){
   try{
    const document=await env.DB.prepare("SELECT d.id,d.title,d.format,d.content,d.content_length,d.content_hash,d.task_id,d.agent_id,a.code AS agent_code,a.name AS agent_name,d.created_at FROM documents d LEFT JOIN agents a ON a.id=d.agent_id WHERE d.id=?").bind(documentMatch[1]).first();
@@ -1734,7 +1747,10 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const message=String(body.message||"").trim().slice(0,6000);if(message.length<1)return json({error:"Message is required"},422);
   const requestedChannel=String(body.execution_channel||"auto").trim().toLowerCase();
+  const requestedProvider=String(body.provider||"gemini").trim().toLowerCase();
   if(!["auto","standard","advanced"].includes(requestedChannel))return json({error:"Invalid execution channel"},422);
+  if(!["gemini","zai"].includes(requestedProvider))return json({error:"Invalid AI provider for chat"},422);
+  if(requestedProvider==="zai"&&session.role!=="founder")return json({error:"Only the Founder may request direct Z.AI execution."},403);
   try{
    const conversationId=await ensureConversation(env,String(body.conversation_id||""));
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,'user',?)").bind(uuid(),conversationId,message).run();
@@ -1744,7 +1760,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const chatChannel=requestedChannel==="auto"?resolveExecutionChannel({agentCode:"MOTHER",title:message}):resolveExecutionChannel({requestedChannel,agentCode:"MOTHER"});
    const prompt=buildChannelContract(chatChannel,"MOTHER")+"\n\n"+[SYSTEM_PROMPT,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+message].join("\n\n");
    validateChannelInput(chatChannel,prompt);
-   const result=await runModel(env,"gemini",getProviderModel(env,"gemini",chatChannel==="advanced"?"complex":"fast",chatChannel),prompt,{allowFallback:true,channel:chatChannel,maxOutputTokens:channelPolicy(chatChannel).maxOutputTokens});
+   const result=await runModel(env,requestedProvider,getProviderModel(env,requestedProvider,chatChannel==="advanced"?"complex":"fast",chatChannel),prompt,{allowFallback:requestedProvider==="gemini",channel:chatChannel,maxOutputTokens:channelPolicy(chatChannel).maxOutputTokens});
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content,model) VALUES(?,?,'model',?,?)").bind(uuid(),conversationId,result.answer,result.model).run();
    return json({conversation_id:conversationId,answer:result.answer,execution_channel:chatChannel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null});
   }catch(error){return json({error:"Não foi possível processar a conversa com os fornecedores disponíveis.",detail:String(error.message||error).slice(0,400)},503)}

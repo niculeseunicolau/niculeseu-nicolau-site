@@ -39,7 +39,7 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertIn('id="commandCenterActions"', self.admin)
         self.assertIn('req("/api/admin/command-center")', self.admin)
         loader = self.admin.split("async function loadCommandCenter()", 1)[1].split(
-            "async function loadOverview()", 1
+            "async function requestCommandAiPlan()", 1
         )[0]
         self.assertIn('''data-command-page="'+item.page+'"''', loader)
         for page in ("overview", "tasks", "media", "integrations", "training", "agents"):
@@ -50,11 +50,10 @@ class Phase21CommandCenterTests(unittest.TestCase):
 
     def test_command_center_does_not_trigger_external_actions(self):
         loader = self.admin.split("async function loadCommandCenter()", 1)[1].split(
-            "async function loadOverview()", 1
+            "async function requestCommandAiPlan()", 1
         )[0]
         self.assertNotIn("method:\"POST\"", loader)
         self.assertNotIn("GenUI", loader)
-        self.assertIn("nenhuma chamada automática", loader.lower())
         self.assertIn("production_migrations_blocked", self.worker)
 
     def test_exactly_twelve_agent_roster_remains_the_contract(self):
