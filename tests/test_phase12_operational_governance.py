@@ -115,6 +115,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
             ("review","completed","needs_human_review",1,now,now,None),
             ("failed","failed","failed",1,now,None,None),
             ("archived","completed","passed",1,now,now,now),
+            ("old-created","completed","passed",1,"2000-01-01T00:00:00.000Z",now,None),
         ]
         db.executemany("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)", tasks)
         runs = [
@@ -133,8 +134,8 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         ]
         db.executemany("INSERT INTO task_verifications(task_id,run_id,status,verifier_type,created_at) VALUES(?,?,?,?,?)", verifications)
         row = db.execute(sql).fetchone()
-        self.assertEqual(row[0], 5, "archived tasks must not inflate the active 30-day cohort")
-        self.assertEqual(row[1], 4, "completed cohort must use completed_at, not task creation date")
+        self.assertEqual(row[0], 6, "archived tasks must not inflate the active 30-day creation cohort")
+        self.assertEqual(row[1], 5, "completed cohort must use completed_at, including older tasks completed within 30 days")
         self.assertEqual(row[6], 3, "independent verification must be tied to the latest completed run")
         self.assertEqual(row[7], 1, "only scheduler + independent pass + no human review counts as autonomous")
         self.assertIn("autonomy_definition", source)
@@ -144,7 +145,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
     def test_overview_task_summary_excludes_archived_and_separates_blocked_waiting_from_ready(self):
         source = WORKER.read_text(encoding="utf-8")
         import re
-        match = re.search(r'const taskSummary=await env\\.DB\\.prepare\\("([^"]+)"\\)\\.first\\(\\);', source)
+        match = re.search(r'const taskSummary=await env\.DB\.prepare\("([^"]+)"\)\.first\(\);', source)
         self.assertIsNotNone(match, "overview task summary SQL must remain directly testable")
         sql = match.group(1)
         db = sqlite3.connect(":memory:")
