@@ -74,7 +74,7 @@ class Phase17MediaLibraryTests(unittest.TestCase):
         self.assertIn('analysis.reason_label', html)
         self.assertIn('analysis.state==="queued"', html)
 
-    def test_image_dimensions_are_required_for_vision_and_persisted_on_original_and_derivative(self):
+    def test_actual_image_dimensions_are_verified_from_stored_bytes_before_vision(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
         inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
@@ -83,8 +83,13 @@ class Phase17MediaLibraryTests(unittest.TestCase):
         self.assertIn("image_dimensions:options.image_dimensions||null", html)
         self.assertIn("image_dimensions:imageDimensions", html)
         self.assertIn("image_dimensions:derivativeDimensions", html)
-        self.assertIn("imageWithinVisionLimits", inspector)
+        self.assertIn("readActualImageDimensions(bytes,image.content_type)", inspector)
+        self.assertIn("readPngDimensions", inspector)
+        self.assertIn("readJpegDimensions", inspector)
         self.assertIn("MEDIA_IMAGE_DIMENSIONS_UNVERIFIED", inspector)
+        self.assertIn("MEDIA_IMAGE_DIMENSIONS_EXCEED_GLM_LIMIT", inspector)
+        self.assertNotIn("imageWithinVisionLimits", inspector)
+        self.assertNotIn("imageDimensions(asset)", inspector)
 
     def test_worker_javascript_syntax(self):
         for relative in ("worker/index.js", "worker/mothership.js", "worker/media-library.js", "worker/media-inspect.js", "worker/r2-presign.js"):
