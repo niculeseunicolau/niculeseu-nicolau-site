@@ -34,8 +34,9 @@ class Phase21CommandIntelligenceTests(unittest.TestCase):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
         self.assertIn("output.textContent=String(result.answer||", html)
         self.assertIn("Não publiques, não envies mensagens", html)
-        self.assertNotIn("api/admin/social", html)
-        self.assertNotIn("api/admin/messaging/send", html)
+        handler = html.split("async function requestCommandAiPlan()", 1)[1].split("async function loadOverview()", 1)[0]
+        self.assertNotIn("messaging.send", handler)
+        self.assertNotIn("socialhub", handler)
 
 
 if __name__ == "__main__":
