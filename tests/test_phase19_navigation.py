@@ -33,6 +33,8 @@ class Phase19NavigationTests(unittest.TestCase):
         self.assertIn('class="nav-group"', html)
         self.assertIn("@media(max-width:720px)", html)
         self.assertIn(".nav-group>summary:focus-visible", html)
+        self.assertIn('class="advanced-work-tools"', html)
+        self.assertIn("Criar tarefa manual", html)
 
 
 if __name__ == "__main__":
