@@ -294,7 +294,7 @@ td,th{padding:13px 11px}
  <h2 class="section-title">Entrada de material</h2>
  <p class="muted">Carregue um ficheiro original. Depois do armazenamento, a Pechoty encaminha a análise e prepara rascunhos para TikTok, YouTube, Instagram, Facebook e WhatsApp. Nada é publicado ou enviado automaticamente.</p>
  <form id="mediaUploadForm" class="form-grid">
-  <div style="grid-column:1/-1"><label class="muted" for="mediaFile">Ficheiro de origem</label><input id="mediaFile" class="field" type="file" required accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.pdf,.mp3,.mp4,.m4a,.wav,.ogg,.flac,.aac,.mov,.mkv,.txt,.md,.csv,image/jpeg,image/png,image/webp,image/gif,image/avif,application/pdf,audio/mpeg,audio/mp4,audio/wav,audio/ogg,audio/flac,video/mp4,video/quicktime,video/x-matroska,text/plain,text/markdown,text/csv"></div>
+  <div style="grid-column:1/-1"><label class="muted" for="mediaFile">Ficheiro de origem</label><input id="mediaFile" class="field" type="file" required accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.pdf,.docx,.xlsx,.pptx,.jsonl,.ndjson,.mp3,.mp4,.m4a,.wav,.ogg,.flac,.aac,.mov,.mkv,.txt,.md,.csv,image/jpeg,image/png,image/webp,image/gif,image/avif,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/jsonl,application/x-ndjson,audio/mpeg,audio/mp4,audio/wav,audio/ogg,audio/flac,video/mp4,video/quicktime,video/x-matroska,text/plain,text/markdown,text/csv"></div>
   <div><button id="mediaUploadButton" class="btn" type="submit" disabled>Enviar e iniciar análise</button></div>
  </form>
  <div id="mediaUploadNotice" class="muted" role="status" aria-live="polite" style="font-size:12px;margin-top:10px">A verificar o armazenamento privado…</div>
@@ -874,7 +874,7 @@ $("documentRows").addEventListener("click",async e=>{
 function mediaMime(file){
  if(file.type)return file.type;
  const ext=String(file.name||"").split(".").pop().toLowerCase();
- return ({jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif",mp3:"audio/mpeg",wav:"audio/wav",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",flac:"audio/flac",mp4:"video/mp4",mov:"video/quicktime",mkv:"video/x-matroska",pdf:"application/pdf",txt:"text/plain",md:"text/markdown",csv:"text/csv"})[ext]||"";
+ return ({jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif",mp3:"audio/mpeg",wav:"audio/wav",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",flac:"audio/flac",mp4:"video/mp4",mov:"video/quicktime",mkv:"video/x-matroska",pdf:"application/pdf",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",jsonl:"application/jsonl",ndjson:"application/x-ndjson",txt:"text/plain",md:"text/markdown",csv:"text/csv"})[ext]||"";
 }
 function mediaContentUrl(id){return API+"/api/admin/media-library/assets/"+encodeURIComponent(id)+"/content"}
 async function loadMediaAssets(){
