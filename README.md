@@ -86,7 +86,7 @@ O código da Fase 17 prepara ingestão multipart privada, validação do tipo re
 | Imagem | JPEG, PNG, WebP, GIF, AVIF | 50 MB |
 | Áudio | MP3, WAV, M4A/MP4, AAC, OGG, WebM, FLAC | 250 MB |
 | Vídeo | MP4, MOV, Matroska/MKV | 200 MB |
-| Documento | PDF | 100 MB |
+| Documento | PDF, DOCX, XLSX, PPTX, JSONL | 100 MB |
 | Texto estruturado | TXT, Markdown, CSV | 1 MB |
 
 O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
