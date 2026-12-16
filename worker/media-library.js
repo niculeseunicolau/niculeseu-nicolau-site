@@ -190,9 +190,14 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   }
  }
  if(list){
-  const rows=await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 200").bind(owner).all();
+  const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='media_library_assets'").first();
+  const migrationReady=Boolean(schema?.name);
+  const rows=migrationReady
+   ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 200").bind(owner).all()
+   :{results:[]};
   const legacy=await env.DB.prepare("SELECT id,kind,content_type,size_bytes,status,created_at FROM media_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 100").bind(owner).all().catch(()=>({results:[]}));
-  return reply(json,{assets:rows.results||[],legacy_assets:legacy.results||[],storage_ready:Boolean(env.MEDIA_BUCKET&&typeof env.MEDIA_BUCKET.createMultipartUpload==="function"&&typeof env.MEDIA_BUCKET.get==="function"&&typeof env.MEDIA_BUCKET.delete==="function"),upload_limits:LIMITS},200);
+  const storageReady=migrationReady&&Boolean(env.MEDIA_BUCKET&&typeof env.MEDIA_BUCKET.createMultipartUpload==="function"&&typeof env.MEDIA_BUCKET.get==="function"&&typeof env.MEDIA_BUCKET.delete==="function");
+  return reply(json,{assets:rows.results||[],legacy_assets:legacy.results||[],migration_ready:migrationReady,required_migration:migrationReady?null:"0026_unified_media_library",storage_ready:storageReady,upload_limits:LIMITS},200);
  }
  if(content){
   if(asset.status!=="stored")return reply(json,{error:"MEDIA_ASSET_NOT_AVAILABLE"},404);
