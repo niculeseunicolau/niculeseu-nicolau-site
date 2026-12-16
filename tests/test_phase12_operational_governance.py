@@ -102,27 +102,31 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         sql = match.group(1)
         db = sqlite3.connect(":memory:")
         db.executescript("""
-        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,attempt_count INTEGER,created_at TEXT);
-        CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT,trigger_type TEXT);
+        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,attempt_count INTEGER,created_at TEXT,completed_at TEXT,archived_at TEXT);
+        CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT,finished_at TEXT,trigger_type TEXT);
         CREATE TABLE task_verifications(id INTEGER PRIMARY KEY,task_id TEXT,run_id TEXT,status TEXT,verifier_type TEXT,created_at TEXT);
         """)
         from datetime import datetime, timezone
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         tasks = [
-            ("auto","completed","passed",1,now),
-            ("manual","completed","passed",1,now),
-            ("human","completed","passed",1,now),
-            ("review","completed","needs_human_review",1,now),
-            ("failed","failed","failed",1,now),
+            ("auto","completed","passed",1,now,now,None),
+            ("manual","completed","passed",1,now,now,None),
+            ("human","completed","passed",1,now,now,None),
+            ("review","completed","needs_human_review",1,now,now,None),
+            ("failed","failed","failed",1,now,None,None),
+            ("archived","completed","passed",1,now,now,now),
+            ("old-created","completed","passed",1,"2000-01-01T00:00:00.000Z",now,None),
+            ("legacy-manual","completed","needs_human_review",1,now,None,None),
         ]
-        db.executemany("INSERT INTO tasks VALUES(?,?,?,?,?)", tasks)
+        db.executemany("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)", tasks)
         runs = [
-            ("run-auto","auto",now,"scheduler"),
-            ("run-manual","manual",now,"manual"),
-            ("run-human","human",now,"scheduler"),
-            ("run-review","review",now,"scheduler"),
+            ("run-auto","auto",now,now,"scheduler"),
+            ("run-manual","manual",now,now,"manual"),
+            ("run-human","human",now,now,"scheduler"),
+            ("run-review","review",now,now,"scheduler"),
+            ("run-legacy-manual","legacy-manual",now,now,"manual"),
         ]
-        db.executemany("INSERT INTO task_runs VALUES(?,?,?,?)", runs)
+        db.executemany("INSERT INTO task_runs VALUES(?,?,?,?,?)", runs)
         verifications = [
             ("auto","run-auto","passed","independent_agent",now),
             ("manual","run-manual","passed","independent_agent",now),
@@ -132,12 +136,90 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         ]
         db.executemany("INSERT INTO task_verifications(task_id,run_id,status,verifier_type,created_at) VALUES(?,?,?,?,?)", verifications)
         row = db.execute(sql).fetchone()
-        self.assertEqual(row[0], 5)
-        self.assertEqual(row[1], 4)
+        self.assertEqual(row[0], 6, "archived tasks must not inflate the active 30-day creation cohort")
+        self.assertEqual(row[1], 6, "completion window must use completed_at or the latest run finish timestamp")
         self.assertEqual(row[6], 3, "independent verification must be tied to the latest completed run")
         self.assertEqual(row[7], 1, "only scheduler + independent pass + no human review counts as autonomous")
         self.assertIn("autonomy_definition", source)
+        self.assertIn("COALESCE(t.completed_at", source)
         self.assertIn("trigger_type='scheduler'", source)
+
+
+    def test_overview_task_summary_excludes_archived_and_separates_blocked_waiting_from_ready(self):
+        source = WORKER.read_text(encoding="utf-8")
+        import re
+        marker = 'const taskSummaryQuery="'
+        self.assertIn(marker, source, "overview task summary SQL must remain directly testable")
+        sql_start = source.index(marker) + len(marker)
+        sql_end = source.index('";', sql_start)
+        sql = source[sql_start:sql_end]
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,archived_at TEXT);
+        CREATE TABLE task_dependencies(id TEXT PRIMARY KEY,task_id TEXT,depends_on_task_id TEXT);
+        INSERT INTO tasks VALUES
+          ('ready','pending','pending',NULL),
+          ('blocked','pending','pending',NULL),
+          ('waiting','pending','pending',NULL),
+          ('running','in_progress','pending',NULL),
+          ('dependency-running','in_progress','pending',NULL),
+          ('done','completed','passed',NULL),
+          ('dependency-failed','failed','failed',NULL),
+          ('archived','pending','pending','2026-12-16T00:00:00.000Z');
+        INSERT INTO task_dependencies VALUES
+          ('dep-blocked','blocked','dependency-failed'),
+          ('dep-waiting','waiting','dependency-running');
+        """)
+        row = db.execute(sql).fetchone()
+        self.assertEqual(row[0], 3, "only non-archived pending tasks belong in the active queue")
+        self.assertEqual(row[1], 2)
+        self.assertEqual(row[2], 1)
+        self.assertEqual(row[3], 1)
+        self.assertEqual(row[5], 1, "failed prerequisite must classify the task as blocked")
+        self.assertEqual(row[6], 1, "unfinished prerequisite must classify the task as waiting")
+        self.assertEqual(max(0, row[0] - row[5] - row[6]), 1, "only dependency-ready tasks count as ready")
+
+
+    def test_approval_payload_is_founder_only_and_ui_requires_review_before_decision(self):
+        worker = WORKER.read_text(encoding="utf-8")
+        admin = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn("CASE WHEN ?='founder' THEN h.payload_json ELSE NULL END AS payload_json", worker)
+        self.assertIn('.bind(session.role).all()', worker)
+        self.assertIn('currentSessionRole==="founder"&&payloadValid', admin)
+        self.assertIn('JSON.parse(a.payload_json||"{}")', admin)
+        self.assertIn('Detalhes reservados ao Fundador.', admin)
+        self.assertIn('if(currentSessionRole!=="founder")return', admin)
+        self.assertIn('confirm((b.dataset.decision==="approved"?"Aprovar":"Rejeitar")', admin)
+        self.assertIn('return "approvals.decide"', worker)
+
+
+    def test_approval_payload_sql_exposes_payload_only_to_founder(self):
+        source = WORKER.read_text(encoding="utf-8")
+        marker = 'env.DB.prepare("SELECT h.id,h.action_type,h.title,CASE WHEN ?='
+        self.assertIn(marker, source)
+        sql_start = source.index(marker) + len('env.DB.prepare("')
+        sql_end = source.index('").bind(session.role).all()', sql_start)
+        sql = source[sql_start:sql_end]
+        db = sqlite3.connect(":memory:")
+        db.executescript("""
+        CREATE TABLE human_approvals(
+          id TEXT PRIMARY KEY,action_type TEXT,title TEXT,payload_json TEXT,status TEXT,
+          requested_by TEXT,decided_by TEXT,decision_note TEXT,created_at TEXT,decided_at TEXT
+        );
+        CREATE TABLE approval_integrity(approval_id TEXT,payload_hash TEXT,expires_at TEXT);
+        INSERT INTO human_approvals VALUES(
+          'approval-1','payment','Payment review','{"amount":100,"currency":"AOA"}',
+          'pending','founder',NULL,NULL,'2026-12-16T00:00:00.000Z',NULL
+        );
+        INSERT INTO approval_integrity VALUES(
+          'approval-1','hash','2099-12-31T23:59:59.000Z'
+        );
+        """)
+        founder = db.execute(sql, ("founder",)).fetchone()
+        auditor = db.execute(sql, ("auditor",)).fetchone()
+        self.assertEqual(founder[3], '{"amount":100,"currency":"AOA"}')
+        self.assertIsNone(auditor[3], "non-founder roles must not receive approval payloads")
+        self.assertEqual(founder[-1], "bound")
 
 if __name__ == "__main__":
     unittest.main()
