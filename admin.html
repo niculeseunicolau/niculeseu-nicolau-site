@@ -922,10 +922,11 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
  if(!mediaStorageReady){notice.textContent="Armazenamento privado indisponível.";return}
  const originalRequestId=mediaUploadRequestId||crypto.randomUUID();mediaUploadRequestId=originalRequestId;
  button.disabled=true;fileInput.disabled=true;
+ let imageBitmap=null;
  try{
   notice.textContent="A iniciar envio seguro…";
   const mime=mediaMime(file),isImage=mime.startsWith("image/"),isAudio=mime.startsWith("audio/");
-  let needsDerivative=false,imageDimensions=null,imageBitmap=null;
+  let needsDerivative=false,imageDimensions=null;
   if(isImage){
    try{if(typeof createImageBitmap!=="function")throw new Error("IMAGE_DECODER_UNAVAILABLE");imageBitmap=await createImageBitmap(file);imageDimensions={width:imageBitmap.width,height:imageBitmap.height};needsDerivative=!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024||imageBitmap.width>6000||imageBitmap.height>6000;}
    catch{needsDerivative=true;}
