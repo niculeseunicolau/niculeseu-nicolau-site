@@ -872,9 +872,9 @@ $("documentRows").addEventListener("click",async e=>{
 });
 
 function mediaMime(file){
- if(file.type)return file.type;
+ if(file.type&&file.type!=="application/octet-stream")return file.type;
  const ext=String(file.name||"").split(".").pop().toLowerCase();
- return ({jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif",mp3:"audio/mpeg",wav:"audio/wav",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",flac:"audio/flac",mp4:"video/mp4",mov:"video/quicktime",mkv:"video/x-matroska",pdf:"application/pdf",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",jsonl:"application/jsonl",ndjson:"application/x-ndjson",txt:"text/plain",md:"text/markdown",csv:"text/csv"})[ext]||"";
+ return ({jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif",mp3:"audio/mpeg",wav:"audio/wav",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",flac:"audio/flac",mp4:"video/mp4",mov:"video/quicktime",mkv:"video/x-matroska",pdf:"application/pdf",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",jsonl:"application/jsonl",ndjson:"application/x-ndjson",txt:"text/plain",md:"text/markdown",csv:"text/csv"})[ext]||file.type||"";
 }
 function mediaContentUrl(id){return API+"/api/admin/media-library/assets/"+encodeURIComponent(id)+"/content"}
 async function loadMediaAssets(){
