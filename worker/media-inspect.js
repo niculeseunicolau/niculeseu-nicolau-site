@@ -49,7 +49,7 @@ async function callZai(env,content){
  if(await providerCircuitIsOpen(env,"zai","vision"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: zai:vision");
  const startedAt=Date.now();
  try{
-  const response=await fetchWithRetry("https://api.z.ai/api/paas/v4/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.ZAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"glm-4.6v-flash",messages:[{role:"user",content}],temperature:0.2,max_tokens:4096})},{provider:"Z.AI Vision",timeoutMs:120000,maxAttempts:3});
+  const response=await fetchWithRetry("https://api.z.ai/api/paas/v4/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.ZAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"glm-4.6v-flash",messages:[{role:"user",content}],temperature:0.2,max_tokens:4096})},{provider:"Z.AI Vision",timeoutMs:120000,maxAttempts:1});
   const data=await response.json().catch(()=>({}));
   const raw=data.choices?.[0]?.message?.content,analysis=typeof raw==="string"?raw.trim():Array.isArray(raw)?raw.map(x=>x?.text||"").join("\n").trim():"";
   if(!analysis)throw new Error("ZAI_VISION_EMPTY_RESPONSE");
