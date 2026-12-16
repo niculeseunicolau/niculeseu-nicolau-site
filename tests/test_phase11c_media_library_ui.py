@@ -26,7 +26,7 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
         self.assertIn('id="mediaUploadButton" class="btn" type="submit" disabled', ADMIN)
         self.assertIn('mediaStorageReady=data.storage_ready===true;button.disabled=!mediaStorageReady', ADMIN)
         self.assertIn('catch(error){\n  mediaStorageReady=false;button.disabled=true', ADMIN)
-        self.assertIn('MEDIA_STORAGE_NOT_CONFIGURED', ADMIN)
+        self.assertIn('MEDIA_STORAGE_NOT_CONFIGURED', (ROOT / "worker/media-library.js").read_text(encoding="utf-8"))
 
     def test_same_file_retry_reuses_idempotency_key(self):
         self.assertIn('mediaUploadRequestId=""', ADMIN)
@@ -38,7 +38,7 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
     def test_private_previews_use_authenticated_content_route(self):
         self.assertIn('alt="Pré-visualização privada"', ADMIN)
         self.assertIn('<audio controls preload="none"', ADMIN)
-        self.assertIn('/api/admin/media-library/assets/"+encodeURIComponent(x.id)+"/content', ADMIN)
+        self.assertIn('function mediaContentUrl(id){return API+"/api/admin/media-library/assets/"+encodeURIComponent(id)+"/content"}', ADMIN)
 
     def test_delete_requires_confirmation_and_supports_retry(self):
         self.assertIn('confirm("Apagar definitivamente este ficheiro e os respectivos metadados?")', ADMIN)
