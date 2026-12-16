@@ -19,8 +19,8 @@ class Phase16ZaiProviderTests(unittest.TestCase):
         self.assertIn('zai: "glm-4.7-flash"', mother)
         self.assertIn('zai: "glm-4.5-flash"', mother)
         self.assertIn('ZAI_VISION_MODEL = "glm-4.6v-flash"', wrangler)
-        self.assertIn('ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "false"', wrangler)
-        self.assertIn('ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "false"', wrangler)
+        self.assertIn('ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "true"', wrangler)
+        self.assertIn('ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "true"', wrangler)
 
     def test_zai_requests_use_bearer_secret_and_official_api_endpoint(self):
         worker = WORKER.read_text(encoding="utf-8")

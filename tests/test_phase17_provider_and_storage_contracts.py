@@ -1,0 +1,43 @@
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+
+class Phase17ProviderAndStorageContracts(unittest.TestCase):
+    def test_selected_zai_flash_models_are_the_only_confirmed_free_api_models(self):
+        wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
+        for flag in (
+            'ZAI_FREE_QUOTA_CONFIRMED = "true"',
+            'ZAI_BILLING_MODE = "free"',
+            'ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "true"',
+            'ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "true"',
+            'ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED = "true"',
+        ):
+            self.assertIn(flag, wrangler)
+        self.assertIn('GROQ_FREE_QUOTA_CONFIRMED = "false"', wrangler)
+        self.assertIn('TAVILY_FREE_QUOTA_CONFIRMED = "false"', wrangler)
+
+    def test_audio_transcription_is_not_silently_sent_to_paid_provider(self):
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
+        self.assertIn('asset.kind!=="audio"', library)
+        self.assertIn('AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED', library)
+        self.assertIn('MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED', inspector)
+        self.assertNotIn('whisper-large-v3-turbo', library + inspector)
+
+    def test_media_storage_is_private_and_not_enabled_without_binding(self):
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        docs = (ROOT / "docs/operating-model/phase-17-media-production.md").read_text(encoding="utf-8")
+        self.assertIn('FOUNDER_SESSION_REQUIRED', library)
+        self.assertIn('MEDIA_STORAGE_NOT_CONFIGURED', library)
+        self.assertIn('"Cache-Control":"private, no-store"', library)
+        self.assertIn('R2 ainda não está activo', docs)
+
+    def test_qwen_is_not_registered_in_worker_runtime(self):
+        for path in (ROOT / "worker").glob("*.js"):
+            self.assertNotIn("qwen", path.read_text(encoding="utf-8").lower(), str(path))
+
+
+if __name__ == "__main__":
+    unittest.main()

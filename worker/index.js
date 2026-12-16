@@ -1,4 +1,6 @@
 import { verifyTaskResult } from "./verification.js";
+import { handleMediaLibraryRequest } from "./media-library.js";
+import { inspectLinkedMedia } from "./media-inspect.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError } from "./usage.js";
@@ -113,6 +115,7 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/pipelines")return "pipelines.create";
  if(m==="POST"&&/^\/api\/admin\/pipelines\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path))return "pipelines.review";
  if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
+ if(path.startsWith("/api/admin/media-library/"))return "media.manage";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
  if(path==="/api/admin/media-assets"||/^\/api\/admin\/media-assets\/[0-9a-f-]{36}(?:\/content)?$/i.test(path))return "media.manage";
  if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
@@ -623,6 +626,13 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    result={query,provider:"tavily",results};
    return await finish(result);
   }
+   if(toolKey==="media.inspect"){
+    if(String(agent.code||"").toUpperCase()!=="PRODUCER")throw new Error("MEDIA_INSPECT_PRODUCER_ONLY");
+    const assetId=String(args.asset_id||"").trim(),objective=String(args.objective||"").trim().slice(0,800);
+    if(!/^[0-9a-f-]{36}$/i.test(assetId)||objective.length<3)throw new Error("MEDIA_INSPECT_ARGUMENTS_INVALID");
+    result=await inspectLinkedMedia(env,{assetId,taskId:task.id,objective});
+    return await finish(result);
+   }
   if(toolKey==="crm.lead.create"){
    const name=String(args.name||"").trim().slice(0,160),email=String(args.email||"").trim().toLowerCase().slice(0,254);
    const company=String(args.company||"").trim().slice(0,160),service=String(args.service||"").trim().slice(0,160),message=String(args.message||"").trim().slice(0,4000);
@@ -830,6 +840,24 @@ async function verifyIndependently(env,task,criteria,deliverable,runId,executorP
   return result;
  }
 }
+async function persistMediaTaskOutcome(env,taskId,agent,plan,toolResults,verification,provider,model){
+ const link=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
+ if(!link)return;
+ const inspection=toolResults.find(item=>item.tool==="media.inspect")?.result||null;
+ if(link.analysis_id){
+  const payload={deliverable:plan.deliverable,inspection,provider,model,verification_status:verification.status,notes:plan.notes};
+  await env.DB.prepare("UPDATE media_asset_analyses SET status=?,analysis_json=?,summary_text=?,provider=?,model_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+   .bind(verification.status==="failed"?"failed":"needs_review",JSON.stringify(payload),String(plan.deliverable||"").slice(0,16000),inspection?.provider||provider,inspection?.model||model,link.analysis_id).run();
+ }
+ if(link.draft_id){
+  let parsed={};try{parsed=JSON.parse(plan.deliverable)}catch{parsed={post_text:plan.deliverable,script_text:plan.deliverable}}
+  const title=String(parsed.title||parsed.headline||"").trim().slice(0,240),post=String(parsed.post_text||parsed.caption||parsed.description||parsed.copy||"").trim().slice(0,12000),script=String(parsed.script_text||parsed.script||parsed.scene_plan||"").trim().slice(0,12000),visual=String(parsed.visual_direction||parsed.visual||parsed.thumbnail_direction||"").trim().slice(0,4000);
+  const tags=Array.isArray(parsed.hashtags)?parsed.hashtags.map(x=>String(x).replace(/^#/,"").trim().slice(0,60)).filter(Boolean).slice(0,40):[];
+  const metadata={...parsed,agent_code:agent.code,provider,model,verification_status:verification.status,notes:plan.notes};
+  await env.DB.prepare("UPDATE media_asset_drafts SET title=?,post_text=?,script_text=?,visual_direction=?,hashtags_json=?,metadata_json=?,status=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
+   .bind(title,post,script,visual,JSON.stringify(tags),JSON.stringify(metadata),verification.status==="failed"?"failed":"needs_review",link.draft_id).run();
+ }
+}
 async function executeTask(env,taskId,triggerType="manual"){
  let runId=null,claimed=false;
  try{
@@ -878,6 +906,7 @@ async function executeTask(env,taskId,triggerType="manual"){
    else if(independent.status==="passed"&&deterministicVerification.status!=="failed")verification={...independent,deterministic:deterministicVerification};
    else verification={status:"needs_human_review",reason:independent.reason||"INDEPENDENT_REVIEW_REQUIRED",deterministic:deterministicVerification,independent};
   }
+   await persistMediaTaskOutcome(env,taskId,agent,plan,toolResults,verification,result.provider,result.model);
   await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,outputText,runId).run();
   await env.DB.prepare("UPDATE tasks SET status=?,verification_status=?,result=?,result_json=?,completed_at=CASE WHEN ?='failed' THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,last_error=CASE WHEN ?='failed' THEN 'Deterministic verification failed; revise deliverable and retry.' ELSE NULL END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(verification.status==="failed"?"failed":"completed",verification.status,outputText,resultJson,verification.status,verification.status,taskId).run();
   await logEvent(env,{department:agent.department,type:"task.verification_"+verification.status,actor_type:"system",actor_id:"deterministic-verifier",entity_type:"task",entity_id:taskId,message:"Verificação "+verification.status+" para: "+task.title,payload:{run_id:runId,verifier_version:"1.0.0",checks:verification.checks,reason:verification.reason}});
@@ -891,6 +920,9 @@ async function executeTask(env,taskId,triggerType="manual"){
    await env.DB.prepare("UPDATE tasks SET status='failed',last_error=CASE WHEN ?=1 THEN 'PERMANENT: '||? ELSE ? END,available_at=CASE WHEN ?=1 THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,(1 << attempt_count))||' minutes') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(permanent?1:0,message,message,permanent?1:0,taskId).run().catch(()=>{});
   }
   if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(message,runId).run().catch(()=>{});
+   const mediaLink=await env.DB.prepare("SELECT analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
+   if(mediaLink?.analysis_id)await env.DB.prepare("UPDATE media_asset_analyses SET status='failed',review_note=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,1000),mediaLink.analysis_id).run().catch(()=>{});
+   if(mediaLink?.draft_id)await env.DB.prepare("UPDATE media_asset_drafts SET status='failed',metadata_json=json_set(metadata_json,'$.execution_error',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,500),mediaLink.draft_id).run().catch(()=>{});
   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message.slice(0,300),trigger:triggerType}}).catch(()=>{});
   const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
   if(failedTask&&failedTask.code&&failedTask.code!=="MOTHER"){
@@ -1229,7 +1261,9 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   await logSecurity(env,{type:"auth.permission_denied",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"denied",reason:requiredPermission||"route_not_registered",resource_type:"route",resource_id:request.method+" "+url.pathname,request_id:request.headers.get("CF-Ray")||null}).catch(()=>{});
   return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);
  }
- const mediaResponse=await handleMediaAssetRequest({env,request,url,session,json,logSecurity:logSecurity.bind(null,env)});
+ const mediaLibraryResponse=await handleMediaLibraryRequest({env,request,url,session,json,logSecurity,enqueueTask:(agentCode,details)=>enqueueEventTask(env,agentCode,details)});
+ if(mediaLibraryResponse)return mediaLibraryResponse;
+ const mediaResponse=await handleMediaAssetRequest({env,request,url,session,json,logSecurity});
  if(mediaResponse)return mediaResponse;
  const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
  if(pipelineResponse)return pipelineResponse;

@@ -239,9 +239,21 @@ td,th{padding:13px 11px}
 <div class="card" style="margin-bottom:16px"><h2 class="section-title">Currículos profissionais</h2><div class="table-wrap"><table><thead><tr><th>Agente</th><th>Área</th><th>Estado do currículo</th><th>Nota mínima</th><th>Última avaliação</th><th>Acção</th></tr></thead><tbody id="trainingRows"><tr><td colspan="6">A carregar...</td></tr></tbody></table></div></div>
 <div class="card"><h2 class="section-title">Resultado do treino</h2><div id="trainingResult" class="muted" style="font-size:13px;line-height:1.7">Seleccione um agente e inicie uma simulação.</div></div></section>
 <section id="page-documents" class="page hidden"><div class="page-head"><div><h1>Documentos gerados</h1><p>Entregáveis Markdown guardados na base D1 pelos agentes.</p></div><button class="btn secondary" id="refreshDocuments">Actualizar</button></div><div class="card"><div id="documentRows" class="list"><div class="empty">A carregar documentos...</div></div></div><div id="documentPreview" class="card hidden" style="margin-top:16px"><div class="page-head"><h2 id="documentPreviewTitle">Documento</h2><button class="btn ghost" id="closeDocumentPreview">Fechar</button></div><pre id="documentPreviewContent" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto"></pre></div></section>
-<section id="page-media" class="page hidden"><div class="page-head"><div><h1>Biblioteca multimédia</h1><p>Ficheiros privados da Pechoty, com acesso autenticado e propriedade do fundador.</p></div><button class="btn secondary" id="refreshMediaAssets">Actualizar</button></div>
-<div class="card" style="margin-bottom:16px"><h2 class="section-title">Adicionar ficheiro</h2><p class="muted">Imagens PNG, JPEG ou WebP até 10 MB; áudio WAV, MP3, MP4, OGG ou WebM até 25 MB. Os ficheiros não são publicados nem partilhados publicamente.</p><form id="mediaUploadForm" class="form-grid"><div><label class="muted" for="mediaKind">Tipo de ficheiro</label><select id="mediaKind" class="field"><option value="image">Imagem</option><option value="audio">Áudio</option></select></div><div><label class="muted" for="mediaFile">Ficheiro</label><input id="mediaFile" class="field" type="file" required accept="image/png,image/jpeg,image/webp,audio/wav,audio/mpeg,audio/mp4,audio/ogg,audio/webm"></div><div><button id="mediaUploadButton" class="btn" type="submit" disabled>Enviar ficheiro</button></div></form><div id="mediaUploadNotice" class="muted" role="status" aria-live="polite" style="font-size:12px;margin-top:10px">O envio depende da migração 0025 e da configuração do armazenamento privado R2.</div></div>
-<div class="card"><h2 class="section-title">Ficheiros guardados</h2><div id="mediaAssetRows" class="list"><div class="empty">A carregar biblioteca...</div></div></div></section>
+<section id="page-media" class="page hidden">
+<div class="page-head"><div><h1>Estúdio multimédia</h1><p>Um único espaço para receber ficheiros, analisar o material e preparar conteúdos específicos para cada canal.</p></div><button class="btn secondary" id="refreshMediaAssets" type="button">Actualizar</button></div>
+<div class="card" style="margin-bottom:16px">
+ <h2 class="section-title">Entrada de material</h2>
+ <p class="muted">Carregue um ficheiro original. Depois do armazenamento, a Pechoty encaminha a análise e prepara rascunhos para TikTok, YouTube, Instagram, Facebook e WhatsApp. Nada é publicado ou enviado automaticamente.</p>
+ <form id="mediaUploadForm" class="form-grid">
+  <div style="grid-column:1/-1"><label class="muted" for="mediaFile">Ficheiro de origem</label><input id="mediaFile" class="field" type="file" required accept=".jpg,.jpeg,.png,.webp,.gif,.avif,.pdf,.mp3,.mp4,.m4a,.wav,.ogg,.flac,.aac,.mov,.mkv,.txt,.md,.csv,image/jpeg,image/png,image/webp,image/gif,image/avif,application/pdf,audio/mpeg,audio/mp4,audio/wav,audio/ogg,audio/flac,video/mp4,video/quicktime,video/x-matroska,text/plain,text/markdown,text/csv"></div>
+  <div><button id="mediaUploadButton" class="btn" type="submit" disabled>Enviar e iniciar análise</button></div>
+ </form>
+ <div id="mediaUploadNotice" class="muted" role="status" aria-live="polite" style="font-size:12px;margin-top:10px">A verificar o armazenamento privado…</div>
+ <p class="muted" style="font-size:11px;margin-top:8px">Limites actuais: imagem 50 MB · áudio 250 MB · vídeo 200 MB · PDF/documentos 100 MB. A transcrição automática de áudio aguarda um fornecedor sem custos confirmados; os ficheiros de áudio podem ser guardados, mas não serão apresentados como analisados sem transcrição real.</p>
+</div>
+<div class="card"><h2 class="section-title">Biblioteca de origem</h2><div id="mediaAssetRows" class="list"><div class="empty">A carregar biblioteca…</div></div></div>
+<div id="mediaAssetDetails" class="card hidden" style="margin-top:16px"><div class="empty">Seleccione um ficheiro para consultar análise e conteúdos.</div></div>
+</section>
 <section id="page-customers" class="page hidden"><div class="page-head"><div><h1>Atendimento e marcações</h1><p>Configuração de negócios, serviços e pedidos de marcação. As marcações são criadas como pedidos, não como confirmações automáticas.</p></div><button id="refreshCustomers" class="btn secondary">Actualizar</button></div>
 <div class="grid two" style="margin-bottom:16px"><div class="card"><h2 class="section-title">Registar negócio cliente</h2><form id="workspaceForm"><label class="muted">Nome do negócio</label><input id="workspaceName" class="field" required maxlength="120"><label class="muted">Identificador (slug)</label><input id="workspaceSlug" class="field" required maxlength="80" placeholder="clinica-exemplo"><label class="muted">Tipo de negócio</label><input id="workspaceType" class="field" required maxlength="80" placeholder="Clínica, loja, salão..."><button class="btn">Criar espaço do cliente</button></form><div id="workspaceNotice" class="muted" style="font-size:12px;margin-top:10px"></div></div>
 <div class="card"><h2 class="section-title">Negócios configurados</h2><div id="workspaceRows" class="list"><div class="empty">A carregar...</div></div></div></div>
@@ -680,47 +692,139 @@ $("documentRows").addEventListener("click",async e=>{
  catch(err){alert(err.message)}finally{b.disabled=false}
 });
 
+function mediaMime(file){
+ if(file.type)return file.type;
+ const ext=String(file.name||"").split(".").pop().toLowerCase();
+ return ({jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif",mp3:"audio/mpeg",wav:"audio/wav",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",flac:"audio/flac",mp4:"video/mp4",mov:"video/quicktime",mkv:"video/x-matroska",pdf:"application/pdf",txt:"text/plain",md:"text/markdown",csv:"text/csv"})[ext]||"";
+}
+function mediaContentUrl(id){return API+"/api/admin/media-library/assets/"+encodeURIComponent(id)+"/content"}
 async function loadMediaAssets(){
- const rows=$("mediaAssetRows"),uploadButton=$("mediaUploadButton"),notice=$("mediaUploadNotice");
- mediaStorageReady=false;uploadButton.disabled=true;rows.innerHTML='<div class="empty">A carregar...</div>';
+ const rows=$("mediaAssetRows"),button=$("mediaUploadButton"),notice=$("mediaUploadNotice");
+ mediaStorageReady=false;button.disabled=true;rows.innerHTML='<div class="empty">A carregar…</div>';
  try{
-  const d=await req("/api/admin/media-assets"),assets=d.assets||[];
-  mediaStorageReady=d.storage_ready===true;
-  uploadButton.disabled=!mediaStorageReady;
-  notice.textContent=mediaStorageReady?"Armazenamento privado activo. Upload, reprodução e remoção disponíveis.":"BIBLIOTECA BLOQUEADA: o armazenamento R2 privado não está configurado. Upload e remoção estão desactivados.";
-  rows.innerHTML=assets.map(x=>'<div class="list-row"><div><strong>'+esc(x.kind==="image"?"Imagem":"Áudio")+' · '+esc(x.content_type)+'</strong><div class="muted">'+esc(x.size_bytes)+' bytes · '+esc(x.status==="stored"?"Disponível":x.status==="quarantined"?"A remover":"Removido")+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+(mediaStorageReady&&x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:10px;border-radius:8px">':'<audio controls preload="none" src="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" style="display:block;max-width:100%;margin-top:10px">O navegador não suporta a reprodução deste áudio.</audio>'):'')+'</div>'+(mediaStorageReady&&(x.status==="stored"||x.status==="quarantined")?'<div>'+(x.status==="stored"?'<a class="btn ghost" href="'+API+'/api/admin/media-assets/'+encodeURIComponent(x.id)+'/content" download>Transferir</a> ':'')+'<button class="btn danger" type="button" data-media-delete="'+esc(x.id)+'">'+(x.status==="quarantined"?"Repetir remoção":"Remover")+'</button></div>':'<span class="muted">'+(mediaStorageReady?"Sem ficheiro activo":"Armazenamento indisponível")+'</span>')+'</div>').join("")||'<div class="empty">Ainda não existem ficheiros multimédia.</div>';
- }catch(e){mediaStorageReady=false;uploadButton.disabled=true;notice.textContent="BIBLIOTECA BLOQUEADA: confirme a migração 0025, a permissão media.manage e o binding R2 privado.";rows.innerHTML='<div class="error">'+esc(e.message)+'</div>'}
+  const data=await req("/api/admin/media-library/assets"),assets=data.assets||[],legacy=data.legacy_assets||[];
+  mediaStorageReady=data.storage_ready===true;button.disabled=!mediaStorageReady;
+  notice.textContent=data.migration_ready!==true?"Biblioteca legada em consulta. A migration 0026 ainda não foi aplicada; os novos uploads aguardam a estrutura da biblioteca.":mediaStorageReady?"Armazenamento privado disponível. Os ficheiros são analisados por tarefas e os rascunhos aguardam aprovação humana.":"Estrutura da biblioteca pronta. O armazenamento privado R2 ainda não está activo; uploads, pré-visualização e remoção aguardam a ligação segura do bucket.";
+  const cards=assets.map(x=>{
+   const url=mediaContentUrl(x.id),preview=x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização privada" src="'+url+'" style="display:block;max-width:240px;max-height:180px;object-fit:contain;margin-top:10px;border-radius:8px">':x.kind==="video"?'<video controls preload="none" src="'+url+'" style="display:block;max-width:360px;max-height:220px;margin-top:10px"></video>':x.kind==="audio"?'<audio controls preload="none" src="'+url+'" style="display:block;max-width:360px;margin-top:10px"></audio>':'<a class="btn ghost" href="'+url+'" download>Transferir documento</a>'):"";
+   return '<div class="list-row"><div style="min-width:0"><strong>'+esc(x.original_filename)+'</strong><div class="muted">'+esc(x.kind.toUpperCase())+' · '+esc(x.content_type)+' · '+esc((Number(x.size_bytes)/1048576).toFixed(2))+' MB · '+esc(x.status)+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+preview+'</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">'+(x.status==="stored"?'<button class="btn ghost" type="button" data-media-details="'+esc(x.id)+'">Análise e publicações</button>':'')+(mediaStorageReady&&(x.status==="stored"||x.status==="pending_upload"||x.status==="quarantined")?'<button class="btn danger" type="button" data-media-delete="'+esc(x.id)+'">Apagar</button>':'')+'</div></div>';
+  });
+  const old=legacy.map(x=>{const legacyUrl=API+"/api/admin/media-assets/"+encodeURIComponent(x.id)+"/content",preview=x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+legacyUrl+'" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:8px">':x.kind==="audio"?'<audio controls preload="none" src="'+legacyUrl+'"></audio>':""):"";return '<div class="list-row"><div><strong>'+esc(x.original_filename||("Arquivo legado · "+x.kind))+'</strong><div class="muted">'+esc(x.content_type)+' · '+esc(x.size_bytes)+' bytes · '+esc(x.status)+'</div>'+preview+'</div><div><button class="btn danger" type="button" data-legacy-delete="'+esc(x.id)+'" '+(!mediaStorageReady?'disabled':'')+'>Apagar</button></div></div>'});
+  rows.innerHTML=[...cards,...old].join("")||'<div class="empty">Ainda não existem ficheiros na biblioteca.</div>';
+ }catch(error){
+  mediaStorageReady=false;button.disabled=true;notice.textContent="Biblioteca bloqueada: confirme a migration 0026, a permissão media.manage e o binding R2 privado.";
+  rows.innerHTML='<div class="error">'+esc(error.message)+'</div>';
+ }
+}
+async function uploadMediaFile(file,options={}){
+ const mime=mediaMime(file);
+ const requestId=options.requestId||mediaUploadRequestId||crypto.randomUUID();if(!options.requestId)mediaUploadRequestId=requestId;
+ const start=await req("/api/admin/media-library/uploads",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({original_filename:file.name,content_type:mime,size_bytes:file.size,parent_asset_id:options.parent_asset_id||null,is_derived:options.is_derived===true})});
+ if(start.reused&&start.status==="stored")return {reused:true,asset_id:start.asset_id};
+ const chunkSize=Number(start.part_size)||10*1024*1024,total=Math.ceil(file.size/chunkSize);
+ for(let index=0;index<total;index++){
+  const chunk=file.slice(index*chunkSize,Math.min(file.size,(index+1)*chunkSize));
+  const response=await fetch(API+"/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/parts/"+(index+1),{method:"PUT",credentials:"same-origin",headers:{"X-Request-Id":requestId},body:chunk});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error((data.error||"Falha no envio da parte")+" · HTTP "+response.status);
+  $("mediaUploadNotice").textContent="A carregar "+Math.round((index+1)/total*100)+"% · parte "+(index+1)+" de "+total;
+ }
+ const completed=await req("/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/complete",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({defer_analysis:options.defer_analysis===true})});
+ return {reused:false,...completed};
 }
 $("refreshMediaAssets").addEventListener("click",loadMediaAssets);
-$("mediaAssetRows").addEventListener("click",async e=>{
- const button=e.target.closest("[data-media-delete]");if(!button)return;
- const id=button.dataset.mediaDelete;
- if(!confirm("Remover este ficheiro privado? Esta acção não pode ser desfeita."))return;
- button.disabled=true;
- try{await req("/api/admin/media-assets/"+encodeURIComponent(id),{method:"DELETE",headers:{"X-Request-Id":crypto.randomUUID()}});$("mediaUploadNotice").textContent="Ficheiro removido e operação registada.";$("mediaFile").value="";mediaUploadRequestId="";await loadMediaAssets()}
- catch(error){$("mediaUploadNotice").textContent=error.message+" · Se a remoção ficou em recuperação, use Repetir remoção."}
+$("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=$("mediaFile").files?.[0]?crypto.randomUUID():""});
+$("mediaUploadForm").addEventListener("submit",async event=>{
+ event.preventDefault();
+ const fileInput=$("mediaFile"),file=fileInput.files?.[0],button=$("mediaUploadButton"),notice=$("mediaUploadNotice");
+ if(!file){notice.textContent="Seleccione um ficheiro.";return}
+ if(!mediaStorageReady){notice.textContent="Armazenamento privado indisponível.";return}
+ const originalRequestId=mediaUploadRequestId||crypto.randomUUID();mediaUploadRequestId=originalRequestId;
+ button.disabled=true;fileInput.disabled=true;
+ try{
+  notice.textContent="A iniciar envio seguro…";
+  const mime=mediaMime(file),isImage=mime.startsWith("image/"),isAudio=mime.startsWith("audio/"),needsDerivative=isImage&&(!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024);
+  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative});
+  const assetId=result.asset?.id||result.asset_id;
+  if(needsDerivative){
+   notice.textContent="A preparar uma cópia JPEG optimizada para análise visual…";
+   const bitmap=await createImageBitmap(file);let derivative=null;
+   for(const maxDimension of [6000,4500,3500,2500,1600,1000]){
+    const scale=Math.min(1,maxDimension/Math.max(bitmap.width,bitmap.height));
+    const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const context=canvas.getContext("2d",{alpha:false});context.fillStyle="#ffffff";context.fillRect(0,0,canvas.width,canvas.height);context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    for(const quality of [0.9,0.82,0.74,0.66,0.58]){
+     derivative=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));
+     if(derivative&&derivative.size<=5*1024*1024)break;
+    }
+    if(derivative&&derivative.size<=5*1024*1024)break;
+   }
+   bitmap.close?.();
+   if(!derivative||derivative.size>5*1024*1024)throw new Error("Não foi possível criar uma imagem de análise até 5 MB.");
+   const derivedFile=new File([derivative],file.name.replace(/\\.[^.]+$/,"")+"_analise.jpg",{type:"image/jpeg"});
+   await uploadMediaFile(derivedFile,{parent_asset_id:assetId,is_derived:true,requestId:originalRequestId+":derived"});
+   const retried=await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/analyze/retry",{method:"POST",body:JSON.stringify({})});
+   result.workflow=retried.workflow;
+  }else if(!isAudio&&!result.workflow?.analysis_task_id){
+   const retried=await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/analyze/retry",{method:"POST",body:JSON.stringify({})});
+   result.workflow=retried.workflow;
+  }
+  notice.textContent=result.workflow?.error?"Ficheiro guardado; o encaminhamento para análise precisa de ser repetido.":result.workflow?.analysis_task_id?"Ficheiro guardado. Análise e cinco tarefas editoriais encaminhadas.":result.workflow?.reason==="AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"?"Áudio guardado. A transcrição automática aguarda um fornecedor gratuito confirmado.":"Ficheiro guardado.";
+  fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();if(assetId)await loadMediaDrafts(assetId);
+ }catch(error){notice.textContent=error.message+" · O envio pode ser retomado usando a mesma sessão enquanto não expirar."}
+ finally{fileInput.disabled=false;button.disabled=!mediaStorageReady}
+});
+$("mediaAssetRows").addEventListener("click",async event=>{
+ const deleteButton=event.target.closest("[data-media-delete]"),legacyButton=event.target.closest("[data-legacy-delete]"),detailsButton=event.target.closest("[data-media-details]");
+ if(detailsButton){await loadMediaDrafts(detailsButton.dataset.mediaDetails);return}
+ if(!deleteButton&&!legacyButton)return;
+ const legacy=Boolean(legacyButton),id=(legacy?legacyButton:deleteButton).dataset[legacy?"legacyDelete":"mediaDelete"];
+ if(!confirm("Apagar definitivamente este ficheiro e os respectivos metadados?"))return;
+ const button=legacy?legacyButton:deleteButton;button.disabled=true;
+ try{
+  await req((legacy?"/api/admin/media-assets/":"/api/admin/media-library/assets/")+encodeURIComponent(id),{method:"DELETE",headers:{"X-Request-Id":crypto.randomUUID()}});
+  $("mediaUploadNotice").textContent="Ficheiro apagado e operação registada.";await loadMediaAssets();$("mediaAssetDetails").classList.add("hidden");
+ }catch(error){$("mediaUploadNotice").textContent=error.message+" · Se ficou em quarentena, repita a remoção."}
  finally{button.disabled=false}
 });
-$("mediaKind").addEventListener("change",()=>{$("mediaFile").value="";mediaUploadRequestId="";$("mediaFile").accept=$("mediaKind").value==="image"?"image/png,image/jpeg,image/webp":"audio/wav,audio/mpeg,audio/mp4,audio/ogg,audio/webm"});
-$("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=$("mediaFile").files?.[0]?crypto.randomUUID():""});
-$("mediaUploadForm").addEventListener("submit",async e=>{
- e.preventDefault();
- const file=$("mediaFile").files?.[0],kind=$("mediaKind").value,button=$("mediaUploadButton"),notice=$("mediaUploadNotice");
- if(!mediaStorageReady){notice.textContent="Biblioteca bloqueada: o armazenamento privado não está disponível.";return}
- if(!file){notice.textContent="Seleccione um ficheiro.";return}
- const allowed=kind==="image"?["image/png","image/jpeg","image/webp"]:["audio/wav","audio/mpeg","audio/mp4","audio/ogg","audio/webm"];
- const max=kind==="image"?10*1024*1024:25*1024*1024;
- if(!allowed.includes(file.type)||file.size<1||file.size>max){notice.textContent="Formato ou tamanho não permitido.";return}
- button.disabled=true;notice.textContent="A validar e enviar ficheiro...";
- if(!mediaUploadRequestId)mediaUploadRequestId=crypto.randomUUID();
+async function loadMediaDrafts(assetId){
+ const panel=$("mediaAssetDetails");panel.dataset.assetId=assetId;panel.classList.remove("hidden");panel.innerHTML='<div class="empty">A carregar análise e rascunhos…</div>';
  try{
-  const response=await fetch(API+"/api/admin/media-assets",{method:"POST",credentials:"same-origin",headers:{"X-Media-Kind":kind,"X-Request-Id":mediaUploadRequestId},body:file});
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error([data.error||"Falha no envio","HTTP "+response.status].join(" — "));
-  notice.textContent=data.reused?"Ficheiro já existente; registo reutilizado.":"Ficheiro guardado com sucesso.";
-  $("mediaFile").value="";mediaUploadRequestId="";await loadMediaAssets();
- }catch(error){notice.textContent=error.message+" · A configuração de produção pode ainda estar bloqueada.";await loadMediaAssets()}
- finally{button.disabled=!mediaStorageReady}
+  const data=await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/drafts");
+  const analysis=data.analysis, drafts=data.drafts||[];
+  const summary=analysis?.summary_text||"A análise ainda está na fila de execução.";
+  panel.innerHTML='<div class="page-head"><div><h2 class="section-title">Análise e conteúdos preparados</h2><p class="muted">Estado da análise: '+esc(analysis?.status||"por iniciar")+' · '+esc(analysis?.model_id||"modelo por confirmar")+'</p></div><button class="btn ghost" type="button" data-media-retry="'+esc(assetId)+'">Repetir análise</button></div><div class="card" style="margin-bottom:14px"><h3>Resultado da análise</h3><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto">'+esc(summary)+'</pre></div><h3>Rascunhos por plataforma</h3>'+drafts.map(d=>{
+   const tags=(()=>{try{return JSON.parse(d.hashtags_json||"[]").join(", ")}catch{return ""}})();const editable=["draft","needs_review","rejected"].includes(d.status);
+   return '<form class="card media-draft-form" data-draft-id="'+esc(d.id)+'" style="margin:10px 0"><div class="page-head"><div><strong>'+esc(d.platform.toUpperCase())+'</strong><span class="muted"> · '+esc(d.status)+' · v'+esc(d.version)+'</span></div></div><label>Título<input class="field" name="title" value="'+esc(d.title||"")+'"></label><label>Texto da publicação<textarea class="field" name="post_text" rows="4">'+esc(d.post_text||"")+'</textarea></label><label>Guião / sequência<textarea class="field" name="script_text" rows="4">'+esc(d.script_text||"")+'</textarea></label><label>Hashtags<input class="field" name="hashtags" value="'+esc(tags)+'"></label><label>Direcção visual<textarea class="field" name="visual_direction" rows="3">'+esc(d.visual_direction||"")+'</textarea></label><label>Nota de revisão<input class="field" name="review_note" placeholder="Obrigatória se rejeitar"></label><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn secondary" type="button" data-media-save="'+esc(d.id)+'" '+(editable?"":"disabled")+'>Guardar edição</button><button class="btn" type="button" data-media-review="approved" data-draft-id="'+esc(d.id)+'" '+(editable?"":"disabled")+'>Aprovar rascunho</button><button class="btn danger" type="button" data-media-review="rejected" data-draft-id="'+esc(d.id)+'" '+(editable?"":"disabled")+'>Rejeitar</button></div><p class="muted">A aprovação é interna. Não publica, agenda nem envia para a plataforma.</p></form>';
+  }).join("")||'<div class="empty">Os rascunhos ainda não foram produzidos. A análise precisa de terminar primeiro.</div>';
+ }catch(error){panel.innerHTML='<div class="error">'+esc(error.message)+'</div>'}
+}
+$("mediaAssetDetails").addEventListener("click",async event=>{
+ const retry=event.target.closest("[data-media-retry]"),save=event.target.closest("[data-media-save]"),review=event.target.closest("[data-media-review]");
+ if(retry){
+  const id=retry.dataset.mediaRetry;retry.disabled=true;
+  try{await req("/api/admin/media-library/assets/"+encodeURIComponent(id)+"/analyze/retry",{method:"POST",body:JSON.stringify({})});await loadMediaDrafts(id)}
+  catch(error){$("mediaAssetDetails").insertAdjacentHTML("afterbegin",'<div class="error">'+esc(error.message)+'</div>')}
+  return;
+ }
+ if(save){
+  const form=save.closest("form"),id=save.dataset.mediaSave,formData=new FormData(form);
+  save.disabled=true;
+  try{
+   await req("/api/admin/media-library/drafts/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify({title:formData.get("title"),post_text:formData.get("post_text"),script_text:formData.get("script_text"),hashtags:String(formData.get("hashtags")||"").split(",").map(x=>x.trim()).filter(Boolean),visual_direction:formData.get("visual_direction")})});
+   await loadMediaDrafts($("mediaAssetDetails").dataset.assetId||"");
+  }catch(error){alert(error.message)}
+  finally{save.disabled=false}
+  return;
+ }
+ if(review){
+  const form=review.closest("form"),id=review.dataset.draftId,decision=review.dataset.mediaReview,note=String(new FormData(form).get("review_note")||"").trim();
+  if(!confirm(decision==="approved"?"Aprovar este rascunho para validação final? A publicação continuará bloqueada.":"Rejeitar este rascunho?"))return;
+  review.disabled=true;
+  try{await req("/api/admin/media-library/drafts/"+encodeURIComponent(id)+"/review",{method:"POST",body:JSON.stringify({decision,note})});await loadMediaDrafts($("mediaAssetDetails").dataset.assetId||"")}
+  catch(error){alert(error.message)}
+  finally{review.disabled=false}
+ }
 });
 async function loadTraining(){
  try{
