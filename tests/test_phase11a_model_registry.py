@@ -55,6 +55,15 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         self.assertIn('STANDARD: "+(i.gemini?.fast_model||"gemini-3.5-flash-lite")', admin)
         self.assertIn('ADVANCED: "+(i.gemini?.complex_model||"gemini-4-hydrogen")', admin)
 
+    def test_agent_cards_use_effective_channel_models_not_legacy_assignments(self):
+        self.assertIn("effective_model_channel:executionChannel", self.worker)
+        self.assertIn("effective_model:effectiveModel||agent.model_id", self.worker)
+        self.assertIn("effective_model_ready:eligible", self.worker)
+        admin = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn('a.effective_model_channel||"standard"', admin)
+        self.assertIn("a.effective_model||a.model_id", admin)
+        self.assertNotIn('esc(a.model_id||"gemini-3.8-flash")', admin)
+
     def test_worker_javascript_syntax(self):
         result = subprocess.run(
             ["node", "--check", str(WORKER)],
