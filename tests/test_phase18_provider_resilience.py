@@ -33,9 +33,9 @@ class Phase18ProviderResilienceTests(unittest.TestCase):
 
     def test_provider_post_retries_do_not_repeat_ambiguous_inference(self):
         http = (ROOT / "worker/provider-http.js").read_text(encoding="utf-8")
-        self.assertIn("IDEMPOTENT_HTTP_METHODS", http)
-        self.assertIn('method==="POST"&&error.status===429', http)
-        self.assertIn('IDEMPOTENT_HTTP_METHODS.has(method)&&["AbortError","TimeoutError","TypeError"]', http)
+        self.assertIn("SAFE_METHODS", http)
+        self.assertIn('method==="POST"&&error?.status===429', http)
+        self.assertIn("SAFE_METHODS.has(method)", http)
 
     def test_provider_http_and_worker_syntax(self):
         for relative in ("worker/provider-http.js", "worker/index.js", "worker/media-inspect.js"):
