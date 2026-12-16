@@ -213,6 +213,15 @@ export function eligibleProviders(env, channel, registry, modelResolver) {
   });
 }
 
+export function providerFallbackOrder(requested) {
+  const provider = String(requested || "").trim().toLowerCase();
+  if (provider === "groq") return ["gemini", "zai", "workers_ai", "openrouter"];
+  if (provider === "gemini") return ["zai", "workers_ai", "groq", "openrouter"];
+  if (provider === "zai") return ["gemini", "workers_ai", "groq", "openrouter"];
+  if (provider === "openrouter") return ["gemini", "zai", "workers_ai", "groq"];
+  return ["zai", "gemini", "groq", "openrouter"];
+}
+
 export function filterChannelTools(tools, agentCode, channel, env) {
   const code = String(agentCode || "").trim().toUpperCase();
   const normalized = normalizeExecutionChannel(channel);
