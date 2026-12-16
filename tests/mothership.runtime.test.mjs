@@ -18,5 +18,5 @@ test("OpenRouter is restricted to the free router on both execution channels",()
 
 test("Gemini Hydrogen is allowed for advanced execution",()=>{
  assert.equal(modelAllowedForChannel("advanced","gemini","gemini-4-hydrogen"),true);
- assert.equal(modelAllowedForChannel("standard","gemini","gemini-4-hydrogen"),true);
+ assert.equal(modelAllowedForChannel("standard","gemini","gemini-4-hydrogen"),false);
 });
