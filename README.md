@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Armazenamento de ficheiros | R2 previsto, ainda não activado |
 | Fuso de operação | `Africa/Luanda` |
 
-O último deploy de Pages verificado em 16-12-2026 foi o deployment `cbc4c52e-35e5-4086-94ba-3f650f5a1119`, com estado `success`, a partir do commit `d587d9781e01895cb3218023d90c24aedbafd8ec`. O Worker estava na versão `d5a069d9-8a9e-4c91-98e7-bcad58e54fdc`, com 100% do tráfego. Um deploy automático não significa que todas as integrações externas estejam activas.
+O último deploy de produção de Pages verificado em 16-12-2026 foi `95936a4f-1183-4ab2-915a-98befa5c036c`, estado `success`, a partir do commit `c999526bdabe92f34369f48795457bb3e03bbbe7`. O Worker estava na versão `96bafd59-7556-48ba-a58b-d3b321946869`, com 100% do tráfego. Um deploy automático não significa que todas as integrações externas estejam activas.
 
 ## Experiência administrativa
 
@@ -32,7 +32,7 @@ A navegação foi consolidada em sete espaços, preservando as 16 secções func
 | **Estúdio de conteúdo** | Biblioteca multimédia, Campanhas editoriais, Publicação social |
 | **Sistema** | Integrações, Segurança e acessos |
 
-As secções mantêm os seus IDs, permissões, carregadores e contratos de API; a unificação é de navegação e contexto, não de dados ou endpoints diferentes. O Centro de Comando apresenta indicadores consultados na D1 e na configuração do Worker e encaminha para a próxima acção. Não usa uma chamada de IA para inventar prioridades.
+As secções mantêm os seus IDs, permissões, carregadores e contratos de API; a unificação é de navegação e contexto, não de dados ou endpoints diferentes. O Centro de Comando apresenta indicadores consultados na D1 e na configuração do Worker e encaminha para a próxima acção. O plano da IA Mãe é opcional, gerado apenas a pedido, com snapshot factual e fornecedor Z.AI elegível; não executa as recomendações nem substitui as prioridades determinísticas.
 
 ## Equipa oficial — 12 agentes
 
@@ -74,7 +74,7 @@ A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas coluna
 - Gemini, Groq e Cloudflare Workers AI permanecem sujeitos a flags próprias de elegibilidade e política de custo. Não são fallback automático enquanto a gratuitidade aplicável à conta e ao modelo exacto não estiver confirmada.
 - Não existe fallback pago.
 - Tavily fica bloqueado enquanto a quota gratuita e a ausência de overage não estiverem confirmadas.
-- Não existe fornecedor Qwen/Ollama configurado no runtime da Pechoty.
+- Qwen não faz parte do runtime da Pechoty. Ollama permanece fora do runtime de produção.
 - O serviço Z.AI GLM-ASR é distinto dos modelos GLM Flash e tem tarifário próprio. A transcrição automática de áudio não está activada sob a regra de custo zero.
 
 ## Biblioteca multimédia e produção editorial
@@ -89,7 +89,7 @@ O código da Fase 17 prepara ingestão multipart privada, validação do tipo re
 | Documento | PDF | 100 MB |
 | Texto estruturado | TXT, Markdown, CSV | 1 MB |
 
-O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal.
+O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
 
 **Estado de produção:** uploads novos, pré-visualização e remoção da nova biblioteca permanecem bloqueados porque a migration `0026_unified_media_library` ainda não está aplicada e não existe binding `MEDIA_BUCKET`. R2 está desactivado na conta. Não se deve activar R2 enquanto não existir um caminho verificável de custo zero, pois os limites incluídos não garantem ausência de cobranças por overage. Os registos antigos não são apagados pela nova migration.
 
@@ -97,7 +97,7 @@ O fluxo previsto é: upload do Fundador → validação → armazenamento privad
 
 Nenhum rascunho é publicado automaticamente. A aprovação interna, a autorização externa e a prova de publicação são estados distintos. Os adaptadores de publicação directa para TikTok, YouTube, Meta/Instagram e WhatsApp não estão activos no Worker.
 
-## Operação, segurança e custos
+## Limpeza de documentos gerados\n\nO Fundador pode apagar um artefacto Markdown individual. A operação é auditada e preserva a tarefa, o task run, as verificações e o histórico do agente. Não existe eliminação em massa nem limpeza automática.\n\n## Operação, segurança e custos
 
 - A IA Mãe pode decompor um objectivo em tarefas e atribuí-las aos agentes existentes.
 - Tarefas respeitam dependências, tentativas máximas, leases e verificação independente quando configurada.
