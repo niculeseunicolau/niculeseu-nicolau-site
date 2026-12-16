@@ -50,6 +50,15 @@ async function readPart(request,expected){
  if(size!==expected)throw new Error("MEDIA_PART_SIZE_MISMATCH");
  const out=new Uint8Array(size);let offset=0;for(const chunk of chunks){out.set(chunk,offset);offset+=chunk.byteLength}return out;
 }
+async function requeueFailedMediaTask(env,taskId,label){
+ const task=await env.DB.prepare("SELECT status,attempt_count,max_attempts,last_error FROM tasks WHERE id=?").bind(taskId).first();
+ if(task?.status!=="failed")return;
+ if(String(task.last_error||"").startsWith("PERMANENT:"))throw new Error("MEDIA_"+label+"_PERMANENT_FAILURE");
+ const attempts=Math.max(0,Number(task.attempt_count)||0),maximum=Math.max(1,Number(task.max_attempts)||3);
+ if(attempts>=maximum)throw new Error("MEDIA_"+label+"_RETRY_LIMIT_REACHED");
+ const changed=await env.DB.prepare("UPDATE tasks SET status='pending',available_at=NULL,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='failed' AND attempt_count<COALESCE(max_attempts,3) AND COALESCE(last_error,'') NOT LIKE 'PERMANENT:%'").bind(taskId).run();
+ if(Number(changed.meta?.changes||0)!==1)throw new Error("MEDIA_"+label+"_RETRY_STATE_CONFLICT");
+}
 async function queueWorkflow(env,asset,enqueueTask){
  let analysis=await env.DB.prepare("SELECT id,task_id,status FROM media_asset_analyses WHERE asset_id=?").bind(asset.id).first();
  if(!analysis){
@@ -66,10 +75,10 @@ async function queueWorkflow(env,asset,enqueueTask){
   analysis=await env.DB.prepare("SELECT id,task_id,status FROM media_asset_analyses WHERE asset_id=?").bind(asset.id).first();
  }
  if(!analysis?.task_id)throw new Error("MEDIA_ANALYSIS_TASK_MISSING");
+ await requeueFailedMediaTask(env,analysis.task_id,"ANALYSIS");
  const analysisTask=await env.DB.prepare("SELECT status FROM tasks WHERE id=?").bind(analysis.task_id).first();
- if(analysisTask?.status==="failed"){
-  await env.DB.prepare("UPDATE tasks SET status='pending',attempt_count=0,available_at=NULL,last_error=NULL,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='failed'").bind(analysis.task_id).run();
-  await env.DB.prepare("UPDATE media_asset_analyses SET status='queued',review_note=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(analysis.id).run();
+ if(analysisTask?.status==="pending"){
+  await env.DB.prepare("UPDATE media_asset_analyses SET status='queued',review_note=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='failed'").bind(analysis.id).run();
  }
  await env.DB.prepare("INSERT OR IGNORE INTO media_task_links(task_id,asset_id,analysis_id,draft_id) VALUES(?,?,?,NULL)").bind(analysis.task_id,asset.id,analysis.id).run();
  const drafts=[];
@@ -89,10 +98,10 @@ async function queueWorkflow(env,asset,enqueueTask){
    draft=await env.DB.prepare("SELECT id,task_id FROM media_asset_drafts WHERE asset_id=? AND platform=?").bind(asset.id,target.platform).first();
   }
   if(!draft?.task_id)throw new Error("MEDIA_DRAFT_TASK_MISSING:"+target.platform);
+  await requeueFailedMediaTask(env,draft.task_id,"DRAFT");
   const draftTask=await env.DB.prepare("SELECT status FROM tasks WHERE id=?").bind(draft.task_id).first();
-  if(draftTask?.status==="failed"){
-   await env.DB.prepare("UPDATE tasks SET status='pending',attempt_count=0,available_at=NULL,last_error=NULL,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='failed'").bind(draft.task_id).run();
-   await env.DB.prepare("UPDATE media_asset_drafts SET status='queued',review_note=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(draft.id).run();
+  if(draftTask?.status==="pending"){
+   await env.DB.prepare("UPDATE media_asset_drafts SET status='queued',review_note=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='failed'").bind(draft.id).run();
   }
   await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,'media_pipeline')").bind(crypto.randomUUID(),draft.task_id,analysis.task_id).run();
   await env.DB.prepare("INSERT OR IGNORE INTO media_task_links(task_id,asset_id,analysis_id,draft_id) VALUES(?,?,NULL,?)").bind(draft.task_id,asset.id,draft.id).run();
