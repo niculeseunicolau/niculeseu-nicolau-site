@@ -31,7 +31,7 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         docs = (ROOT / "docs/operating-model/phase-17-media-production.md").read_text(encoding="utf-8")
         self.assertIn('FOUNDER_SESSION_REQUIRED', library)
         self.assertIn('MEDIA_STORAGE_NOT_CONFIGURED', library)
-        self.assertIn('Cache-Control:"private, no-store"', library)
+        self.assertIn('"Cache-Control":"private, no-store"', library)
         self.assertIn('R2 ainda não está activo', docs)
 
     def test_qwen_is_not_registered_in_worker_runtime(self):
