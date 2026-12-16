@@ -178,7 +178,7 @@ export function modelAllowedForChannel(channel, provider, model) {
   const value = String(model || "").trim();
   if (!expected || !value) return false;
   if (provider === "gemini") {
-    return value === expected || value === "gemini-3.8-flash" || value === "gemini-3.5-flash-lite" || value === "gemini-4-hydrogen";
+    return value === expected || value === "gemini-3.8-flash" || value === "gemini-3.5-flash-lite" || (lane === "advanced" && value === "gemini-4-hydrogen");
   }
   if (provider === "groq") return value === expected;
   if (provider === "workers_ai") {
