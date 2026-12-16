@@ -20,7 +20,7 @@ A aplicação privada possui **16 páginas internas** numa única shell administ
 |---|---|---|
 | Branch principal | `main`, commit `f9b26f61e83b3f79ea88bdae0439efd01e474b77` | Confirmado |
 | GitHub Actions | PR #73 run `49878327351`, PR #74 run `49878890947` e PR #76 run `49879659813`, conclusão `success` | Confirmado |
-| Worker | `niculeseu-company-api`, versão 178, ID `be6e1add-f6d8-4606-b2ee-907008de83f2`, deployment `d604dde2-3582-46e5-82c9-21c2bd19ced2`, 100% do tráfego | Confirmado |
+| Worker | `niculeseu-company-api`, versão 179, ID `46ddb632-bc37-48ce-b7e0-6619143b5888`, deployment `d1594c7e-b730-4118-8760-4210ee86334b`, 100% do tráfego | Confirmado |
 | Pages | Projecto `niculeseu-nicolau-site`, deploy automático da branch `main`; último deploy verificado concluiu `success` | Confirmado |
 | D1 | `niculeseu-company-crm`, ID `fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77`, 60 tabelas | Confirmado |
 | Agentes | 12 registos activos e 12 códigos distintos | Confirmado |
@@ -236,7 +236,7 @@ A existência de uma franquia gratuita não é garantia de custo máximo zero se
 - Nenhum secret foi lido ou exposto; os bindings foram preservados durante os uploads do Worker.
 - Nenhuma chamada de inferência Gemini, Groq, Z.AI ou Workers AI foi efectuada.
 - O endpoint `/health` foi consultado e confirmou as fases 21–27 prontas, com bloqueios explícitos de IA e R2.
-- O código de descodificação de respostas, readiness das fases 21–27 e teste de integração com canal ADVANCED por defeito foram publicados no Worker; Pages foi publicado automaticamente pela integração GitHub.
+- O código de descodificação de respostas, readiness das fases 21–27 e teste de integração com canal ADVANCED por defeito estão no Worker versão 179, publicado pelo GitHub integration; o health endpoint foi consultado e devolveu `status=ok`.
 - Nenhuma consulta Tavily, mensagem WhatsApp/email, contacto de lead, publicação social, pagamento ou compromisso comercial foi executado.
 - A exportação SQL foi gerada, mas ainda não foi descarregada/restaurada; backup não certificado para recuperação.
 
