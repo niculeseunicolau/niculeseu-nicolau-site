@@ -419,7 +419,8 @@ async function loadCommandCenter(){
  actions.setAttribute("aria-busy","true");
  actions.innerHTML='<div class="command-empty">A actualizar o estado real da operação…</div>';
  try{
-  const data=await req("/api/admin/command-center");
+  const [data,integrationData]=await Promise.all([req("/api/admin/command-center"),req("/api/admin/integrations").catch(()=>null)]);
+  const zai=integrationData?.integrations?.zai||data.providers?.zai||{};
   const items=[];
   const add=(title,detail,area,page,kind="warning",tag="ACÇÃO",target="")=>items.push({title,detail,area,page,kind,tag,target});
   const n=(value)=>Number(value||0);
@@ -430,9 +431,9 @@ async function loadCommandCenter(){
 
 
 
-  if(data.providers?.zai?.configured!==true)add("Ligar o fornecedor Z.AI", "A chave ZAI_API_KEY ainda não está detectada no Worker. Guardar apenas como Secret no Cloudflare; nunca inserir no HTML, GitHub ou D1.","SISTEMA","integrations","warning","CONFIGURAÇÃO");
-  else if(data.providers?.zai?.execution_enabled!==true)add("Validar elegibilidade Z.AI","A chave existe, mas o encaminhamento ainda não está elegível. Confirmar a conta, limites e flags do modelo antes de permitir chamadas.","SISTEMA","integrations","warning","VALIDAÇÃO");
-  else if(data.providers?.zai?.test_status!=="success")add("Testar a ligação Z.AI","O fornecedor está elegível pela configuração, mas ainda não existe teste de ligação bem-sucedido registado. Executar o teste manual na área Integrações; nenhuma chamada automática é iniciada pelo Centro de Comando.","SISTEMA","integrations","warning","TESTE");
+  if(zai.configured!==true)add("Ligar o fornecedor Z.AI", "A chave ZAI_API_KEY ainda não está detectada no Worker. Guardar apenas como Secret no Cloudflare; nunca inserir no HTML, GitHub ou D1.","SISTEMA","integrations","warning","CONFIGURAÇÃO");
+  else if(zai.execution_enabled!==true)add("Validar elegibilidade Z.AI","A chave existe, mas o encaminhamento ainda não está elegível. Confirmar a conta, limites e flags do modelo antes de permitir chamadas.","SISTEMA","integrations","warning","VALIDAÇÃO");
+  else if(zai.test_status!=="success")add("Testar a ligação Z.AI","O fornecedor está elegível pela configuração, mas ainda não existe teste de ligação bem-sucedido registado. Executar o teste manual na área Integrações; nenhuma chamada automática é iniciada pelo Centro de Comando.","SISTEMA","integrations","warning","TESTE");
   if(data.media?.migration_ready!==true)add("Preparar a Biblioteca multimédia","A estrutura 0026 ainda não está aplicada na D1 de produção. Upload e análise continuam protegidos até existir cópia de segurança descarregada e testada.","ESTÚDIO","media","danger","BLOQUEADO");
   else if(data.media?.storage_ready!==true)add("Ligar armazenamento multimédia privado","A estrutura existe, mas o binding privado MEDIA_BUCKET não está pronto. Não activar armazenamento sem confirmar o custo total e a protecção contra cobranças.","ESTÚDIO","media","warning","ARMAZENAMENTO");
   const pendingMigrationCount=Array.isArray(data.database?.pending_migrations)?data.database.pending_migrations.length:0;
