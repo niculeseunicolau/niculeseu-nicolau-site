@@ -6,7 +6,7 @@ function nonNegativeInteger(value){
 export function normalizeProviderUsage(provider,payload){
  const key=String(provider||"").toLowerCase();
  let usage={};
- if(key==="gemini")usage=payload?.usageMetadata||{};
+ if(key==="gemini")usage=payload?.usageMetadata||payload?.usage||{};
  else if(key==="groq")usage=payload?.usage||{};
  else if(key==="workers_ai")usage=payload?.usage||payload?.result?.usage||payload?.usageMetadata||{};
  else if(key==="zai")usage=payload?.usage||{};
