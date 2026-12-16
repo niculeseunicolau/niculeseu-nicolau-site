@@ -7,13 +7,17 @@ function retryAfterMs(header){
  const date=Date.parse(header);
  return Number.isFinite(date)?clamp(date-Date.now(),0,30000):0;
 }
-function transient(error){
- if(Number.isInteger(error?.status))return RETRYABLE_STATUS.has(error.status);
- return ["AbortError","TimeoutError","TypeError"].includes(error?.name);
+const IDEMPOTENT_HTTP_METHODS=new Set(["GET","HEAD","OPTIONS","PUT","DELETE"]);
+function transient(error,method){
+ if(Number.isInteger(error?.status)){
+  if(IDEMPOTENT_HTTP_METHODS.has(method))return RETRYABLE_STATUS.has(error.status);
+  return method==="POST"&&error.status===429;
+ }
+ return IDEMPOTENT_HTTP_METHODS.has(method)&&["AbortError","TimeoutError","TypeError"].includes(error?.name);
 }
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export async function fetchWithRetry(url,init={},options={}){
- const provider=String(options.provider||"provider"),timeoutMs=clamp(Number(options.timeoutMs)||60000,1000,120000),maxAttempts=clamp(Number(options.maxAttempts)||3,1,4);
+ const provider=String(options.provider||"provider"),method=String(init.method||"GET").toUpperCase(),timeoutMs=clamp(Number(options.timeoutMs)||60000,1000,120000),maxAttempts=clamp(Number(options.maxAttempts)||3,1,4);
  let lastError;
  for(let attempt=0;attempt<maxAttempts;attempt++){
   try{
@@ -26,14 +30,14 @@ export async function fetchWithRetry(url,init={},options={}){
    const error=new Error(provider+" HTTP "+response.status+": "+detail);
    error.status=response.status;
    error.retryAfterMs=retryAfterMs(response.headers.get("Retry-After"));
-   if(!transient(error)||attempt===maxAttempts-1)throw error;
+   if(!transient(error,method)||attempt===maxAttempts-1)throw error;
    lastError=error;
    const backoff=400*Math.pow(2,attempt)+Math.floor(Math.random()*250);
    await wait(Math.max(backoff,error.retryAfterMs));
   }catch(error){
    if(error?.status!==undefined)throw error;
    lastError=error;
-   if(!transient(error)||attempt===maxAttempts-1)throw new Error(provider+" network/timeout failure: "+String(error?.message||error).slice(0,240));
+   if(!transient(error,method)||attempt===maxAttempts-1)throw new Error(provider+" network/timeout failure: "+String(error?.message||error).slice(0,240));
    await wait(400*Math.pow(2,attempt)+Math.floor(Math.random()*250));
   }
  }
