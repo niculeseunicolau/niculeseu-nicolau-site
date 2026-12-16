@@ -70,3 +70,8 @@ test("Gemini Interactions usage envelope is accepted when usageMetadata is absen
   input_tokens:3,output_tokens:4,total_tokens:7,usage_reported:true
  });
 });
+
+test("OpenRouter usage is normalized through the OpenAI-compatible usage shape",()=>{
+ const usage=normalizeProviderUsage("openrouter",{usage:{prompt_tokens:12,completion_tokens:8,total_tokens:20}});
+ assert.deepEqual(usage,{input_tokens:12,output_tokens:8,total_tokens:20,usage_reported:true});
+});
