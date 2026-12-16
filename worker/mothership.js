@@ -174,6 +174,7 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
 }
 
 export function modelAllowedForChannel(channel, provider, model) {
+  const lane = normalizeExecutionChannel(channel);
   const expected = channelModel(channel, provider);
   const value = String(model || "").trim();
   if (!expected || !value) return false;
