@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Armazenamento de ficheiros | R2 previsto, ainda não activado |
 | Fuso de operação | `Africa/Luanda` |
 
-O deploy de produção de Pages correspondente ao commit `f25fa7271ff4450e91ac970f91697f3afb123276` foi verificado em 16-12-2026 com estado `success`. O identificador do deployment mais recente deve ser consultado no histórico do projecto Cloudflare Pages, para evitar manter um ID obsoleto neste documento. O Worker `niculeseu-company-api` está na versão `16b08759-7197-4126-bfa2-cd80839c6f21`, com 100% do tráfego no deployment `18a065f0-46e6-4c1a-81f1-a4cc3be37418`. Um deploy automático não significa que todas as integrações externas estejam activas.
+O deployment de produção do Pages `c404cfb2-dfd8-41bf-b8b6-4394a0a67cf3` foi concluído com estado `success`, associado ao commit `0810e90d763efdc1b1924394f971a193fa11fefd`. O Worker `niculeseu-company-api` está na versão `0c2de81a-2bde-4da2-aed2-4813ef443104`, com 100% do tráfego no deployment `752775f8-e563-49f1-afc9-0dbdd89ca0d9`. Um deploy automático não significa que todas as integrações externas estejam activas.
 
 ## Experiência administrativa
 
@@ -67,7 +67,7 @@ A integração de código usa a API de Chat Completions da Z.AI:
 
 A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas colunas de entrada, entrada em cache, armazenamento em cache e saída. Gratuito não significa ilimitado: a conta continua sujeita a quotas, concorrência, limites de ficheiro e políticas de utilização. A documentação de GLM-4.6V anuncia entrada multimodal para imagem, vídeo, texto e ficheiros, com contexto de 128K. Fontes oficiais: [preços Z.AI](https://docs.z.ai/guides/overview/pricing), [Chat Completions](https://docs.z.ai/api-reference/llm/chat-completion) e [GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v).
 
-**Credencial:** guardar `ZAI_API_KEY` como Secret no Worker `niculeseu-company-api`. Nunca guardar o valor em código, HTML, `wrangler.toml`, GitHub, D1 ou no navegador. A presença da chave, por si só, não prova uma chamada bem-sucedida nem a quota disponível.
+**Credencial:** guardar `ZAI_API_KEY` como Secret no Worker `niculeseu-company-api`. Nunca guardar o valor em código, HTML, `wrangler.toml`, GitHub, D1 ou no navegador. A configuração de produção foi consultada: `ZAI_API_KEY` ainda não existe como Secret, pelo que as chamadas directas Z.AI permanecem bloqueadas até à configuração da chave Standard Model API. A presença da chave, por si só, não prova uma chamada bem-sucedida nem a quota disponível.
 
 ### Outros fornecedores
 
@@ -91,7 +91,7 @@ O código da Fase 17 prepara ingestão multipart privada, validação do tipo re
 
 O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
 
-**Estado de produção:** uploads novos, pré-visualização e remoção da nova biblioteca permanecem bloqueados porque a migration `0026_unified_media_library` ainda não está aplicada e não existe binding `MEDIA_BUCKET`. R2 está desactivado na conta. Não se deve activar R2 enquanto não existir um caminho verificável de custo zero, pois os limites incluídos não garantem ausência de cobranças por overage. Os registos antigos não são apagados pela nova migration.
+**Estado de produção:** a migration `0026_unified_media_library` está aplicada e a estrutura da biblioteca existe. Uploads novos, pré-visualização e remoção continuam bloqueados porque não existe binding `MEDIA_BUCKET` e R2 está desactivado na conta. Não activar R2 enquanto não existir um caminho verificável de custo zero, pois os limites incluídos não garantem ausência de cobranças por overage. Os registos antigos não são apagados pela nova migration.
 
 Áudio pode ser recebido e guardado quando o armazenamento estiver disponível, mas não é apresentado como transcrito/analisado sem um fornecedor ASR efectivamente gratuito. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
 
@@ -114,7 +114,7 @@ O Fundador pode apagar um artefacto Markdown individual. A operação é auditad
 
 ## Estado da D1 de produção e migrações
 
-A última leitura directa da D1 de produção em 16-12-2026 confirmou o ledger até `0021_event_driven_read_tools`. Também confirmou 12 agentes activos. As consultas foram exclusivamente de leitura.
+A D1 de produção foi actualizada em 16-12-2026 até `0027_provider_resilience`. Antes da aplicação, um snapshot foi restaurado numa D1 isolada (`niculeseu-company-crm-restore-20261216`); as 48 tabelas e 355 registos do snapshot coincidiram nas contagens com a origem. As migrações `0022`–`0027` foram primeiro testadas nessa cópia e depois aplicadas em produção. Permanecem exactamente 12 agentes activos.
 
 | Migração | Objectivo | Estado em produção |
 |---|---|---|
@@ -130,16 +130,16 @@ A última leitura directa da D1 de produção em 16-12-2026 confirmou o ledger a
 | `0019_operational_archive_editorial_and_retry_recovery.sql` | Arquivo operacional, pacotes editoriais, recuperação de tentativas | Applied and verified |
 | `0020_social_hub_dispatch.sql` | Outbox e ledger de entrega do Social Hub | Applied and verified |
 | `0021_event_driven_read_tools.sql` | Ferramentas de leitura de eventos e dados autorizados | Aplicada |
-| `0022_public_repository_read_tool` | Ferramenta segura de leitura de repositório | Pendente |
-| `0023_provider_usage_daily_telemetry` | Telemetria diária de utilização dos fornecedores | Pendente |
-| `0024_reusable_production_pipelines` | Modelos e execuções de pipelines | Pendente |
-| `0025_owned_media_assets` | Propriedade e gestão dos assets multimédia | Pendente |
-| `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Pendente |
-| `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Pendente |
+| `0022_public_repository_read_tool` | Ferramenta segura de leitura de repositório | Aplicada e verificada |
+| `0023_provider_usage_daily_telemetry` | Telemetria diária de utilização dos fornecedores | Aplicada e verificada |
+| `0024_reusable_production_pipelines` | Modelos e execuções de pipelines | Aplicada e verificada |
+| `0025_owned_media_assets` | Propriedade e gestão dos assets multimédia | Aplicada e verificada |
+| `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Aplicada e verificada |
+| `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Aplicada e verificada |
 
-Existem ficheiros de migração no repositório que ainda não correspondem ao esquema de produção. A D1 de teste configurada em `wrangler.toml` não é uma cópia limpa: contém dados e não deve ser tratada como destino vazio nem como prova de restauro.
+A D1 antiga de teste criada em 12-12 continua a ser uma cópia desactualizada e não deve ser usada como backup. A cópia isolada de 16-12 contém o snapshot de produção e as migrações `0022`–`0027` testadas; permanece separada da base operacional.
 
-**Regra de recuperação:** não aplicar migrações pendentes nem substituir dados até o export SQL ser efectivamente descarregado, preservado fora do serviço de origem e restaurado numa D1 isolada com comparação de tabelas e contagens. Um bookmark de Time Travel ou um URL temporário de exportação não substitui um ficheiro de backup recuperável.
+**Regra de recuperação:** a cópia isolada de 16-12 é a referência de restauro actual e foi validada por comparação das 48 tabelas e 355 registos. Está no mesmo fornecedor Cloudflare, não é uma cópia off-site. Antes de alterações destrutivas futuras, manter uma exportação SQL descarregada e preservada fora do serviço de origem, além da cópia D1 isolada; não confundir bookmark ou URL temporário com ficheiro de backup.
 
 
 O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restringe a execução dos agentes à janela operacional e valida as dependências de cada tarefa.
@@ -148,7 +148,7 @@ O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restr
 
 A Fase 18 adiciona um cliente HTTP partilhado com timeout, retry limitado, backoff exponencial, jitter e respeito por `Retry-After`. Erros de autenticação, autorização, modelo inexistente e payload inválido não são repetidos. Pedidos POST ambíguos não são repetidos automaticamente para evitar duplicação de execução ou consumo; o comportamento é conservador para não produzir custos inesperados.
 
-O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`. Até a migration ser aplicada, a interface deve indicar que a persistência de saúde está pendente; não declarar circuit breaker persistente activo em produção.
+O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`, agora aplicada. A tabela está criada; os contadores serão preenchidos quando houver chamadas elegíveis aos fornecedores. Z.AI continua sem chamadas em produção enquanto `ZAI_API_KEY` não estiver configurada.
 
 ## Validação e desenvolvimento
 
@@ -173,10 +173,13 @@ The Pechoty company profile seeded as a draft for Founder review remains governe
 
 ## Fases recentes
 
-- **17 — Biblioteca multimédia:** fluxo privado e rascunhos por canal implementados no código; D1/R2 ainda bloqueiam a utilização em produção.
-- **18 — Resiliência de fornecedores:** retry seguro, timeout e circuit breaker implementados; a persistência D1 depende da migration 0027.
+- **17 — Biblioteca multimédia:** estrutura D1 e rascunhos por canal implementados; upload e pré-visualização aguardam R2.
+- **18 — Resiliência de fornecedores:** retry seguro, timeout e circuit breaker persistente implementados; migration 0027 aplicada.
 - **19 — Navegação por áreas:** navegação agrupada em espaços de trabalho.
 - **20 — Espaços unificados:** sete áreas principais e separadores contextuais, mantendo as 16 secções.
-- **21 — Centro de Comando:** prioridades operacionais derivadas de indicadores reais da D1 e configuração do Worker, encaminhando o Fundador para a acção correcta.
+- **21 — Centro de Comando:** prioridades operacionais e plano opcional da IA Mãe, com rota Z.AI exclusiva e sem fallback pago.
+- **22 — Normalização multimédia:** validação real dos bytes, dimensões e formatos antes da análise.
+- **23 — Consolidação:** navegação, limpeza de documentos auditada e preparação multimédia por canal.
+- **24 — Esquema operacional:** migrações `0022`–`0027` aplicadas após restauro isolado.
 
 A plataforma é liderada pelo Fundador. Uma funcionalidade só é considerada operacional quando o seu caminho completo — interface, API, permissões, persistência, auditoria, recuperação e validação — estiver comprovado.
