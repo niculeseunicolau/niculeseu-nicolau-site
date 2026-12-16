@@ -4,7 +4,7 @@
 Separar o ficheiro original, a cópia preparada para análise e a chamada ao modelo. A Biblioteca conserva o original e indica claramente quando a análise foi encaminhada ou quando o ficheiro ficou apenas armazenado.
 
 ## Limites de visão aplicados
-- Imagens enviadas ao GLM-4.6V-Flash: JPEG/JPG ou PNG, até 5 MB por imagem e até 6000 × 6000 píxeis. As dimensões são registadas nos metadados e verificadas pelo Worker antes da chamada; um cliente que não forneça dimensões não consegue iniciar análise automática.
+- Imagens enviadas ao GLM-4.6V-Flash: JPEG/JPG ou PNG, até 5 MB por imagem e até 6000 × 6000 píxeis. O browser fornece dimensões auxiliares, mas o Worker mede novamente os bytes armazenados (JPEG SOF ou PNG IHDR) imediatamente antes da chamada. Os metadados enviados pelo cliente nunca substituem esta verificação; dimensões ausentes, inválidas ou acima do limite bloqueiam a inferência.
 - WebP, GIF, AVIF, JPEG/PNG grandes ou acima da dimensão indicada são preservados no formato original. O navegador prepara uma cópia JPEG até 5 MB e 6000 px; a cópia é ligada ao original como derivado.
 - GIF é analisado como imagem fixa do primeiro quadro; o original animado é preservado.
 - Vídeo: MP4, MOV ou MKV, até 200 MB, enviado ao modelo por URL assinada. O Worker não converte nem recompõe o vídeo.
