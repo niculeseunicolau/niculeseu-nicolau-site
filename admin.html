@@ -124,6 +124,25 @@ td,th{padding:13px 11px}
 .advanced-work-tools-body{padding:16px}
 .advanced-work-tools-body>.card{box-shadow:none;margin-bottom:14px!important}
 .advanced-work-tools-body>.card:last-child{margin-bottom:0!important}
+
+/* Phase 21 — command intelligence */
+.command-guidance{align-items:stretch;margin-bottom:18px}
+.command-guidance>.card{min-width:0}
+.command-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:12px}
+.command-card-head p{font-size:10px;margin:5px 0 0}
+.command-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.command-fact{border:1px solid #edf1f6;background:#fbfcfe;border-radius:10px;padding:11px}
+.command-fact strong{display:block;color:#172b49;font-size:18px;letter-spacing:-.4px}
+.command-fact span{display:block;margin-top:4px;color:#718096;font-size:10px;line-height:1.45}
+.command-action{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #edf1f6}
+.command-action:last-child{border-bottom:0}
+.command-action strong{display:block;font-size:11px;color:#263750}
+.command-action p{margin:4px 0 0;font-size:10px;line-height:1.5;color:#718096}
+.command-action .btn{flex:0 0 auto;padding:7px 10px;font-size:10px}
+.command-ai-plan{border-top:1px solid #edf1f6;margin-top:14px;padding-top:13px}
+.command-ai-plan>p{font-size:10px;line-height:1.5;margin:8px 0 0}
+.command-ai-output{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border:1px solid #e6ebf2;border-radius:10px;padding:13px;font-size:11px;line-height:1.65;color:#334155;margin:12px 0 0}
+@media(max-width:720px){.command-facts{grid-template-columns:1fr 1fr}.command-card-head{gap:8px}.command-ai-plan .btn{width:100%}}
 </style></head><body>
 <section id="loginView" class="login-wrap"><div class="login"><div class="logo">pechoty<span>.</span> <small>AI OFFICE</small></div><h1 style="font-size:24px;margin:30px 0 8px">Escritório Virtual</h1><p class="muted" style="font-size:13px;line-height:1.7">Acesso privado. O fundador mantém o acesso legado; contas individuais exigem palavra-passe e MFA.</p><form id="loginForm"><label style="font-size:12px;font-weight:700">Email da conta (deixe vazio para o fundador)</label><input id="loginEmail" class="field" type="email" autocomplete="username" placeholder="nome@empresa.com"><label style="font-size:12px;font-weight:700">Palavra-passe</label><input id="password" class="field" type="password" autocomplete="current-password" required placeholder="Palavra-passe"><label style="font-size:12px;font-weight:700">Código MFA ou código de recuperação</label><input id="loginCode" class="field" inputmode="numeric" autocomplete="one-time-code" placeholder="123456"><button class="btn" style="width:100%">Entrar no escritório</button></form><div id="loginError" class="error"></div>
 <div id="inviteView" class="hidden" style="margin-top:22px"><h2>Activar conta</h2><form id="invitePasswordForm"><input id="inviteEmail" class="field" type="email" required placeholder="Email do convite"><input id="inviteToken" class="field" required placeholder="Token do convite"><input id="invitePassword" class="field" type="password" minlength="12" required placeholder="Criar palavra-passe (mínimo 12 caracteres)"><button class="btn" style="width:100%">Preparar MFA</button></form><div id="inviteSetup" class="hidden"><p class="muted">Registe esta chave numa aplicação autenticadora e introduza o código gerado.</p><pre id="inviteSecret" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><form id="inviteActivateForm"><input id="inviteCode" class="field" required inputmode="numeric" placeholder="Código de 6 dígitos"><button class="btn" style="width:100%">Activar conta e MFA</button></form></div><div id="inviteNotice" class="error"></div></div>
@@ -147,7 +166,23 @@ td,th{padding:13px 11px}
 <section class="main"><a class="skip-link" href="#main-content">Saltar para o conteúdo principal</a><header class="topbar"><div style="display:flex;align-items:center;gap:12px"><button type="button" id="mobileMenu" class="btn ghost mobile-menu" aria-controls="sidebar" aria-expanded="false" aria-label="Abrir menu de navegação">☰</button><div><strong id="topTitle">Visão geral</strong><br><small>PECHOTY ENTERTAINMENT</small></div></div><span id="sessionRoleBadge" class="pill blue">A verificar</span></header>
 <nav id="workspaceSubnav" class="workspace-subnav hidden" aria-label="Navegação do espaço" hidden></nav>
 <main id="main-content" class="content" tabindex="-1">
-<section id="page-overview" class="page"><div class="page-head"><div><h1>Centro de comando</h1><p>Estado operacional do escritório virtual.</p></div><button class="btn secondary" id="refreshOverview">Actualizar</button></div><div id="migrationNotice" class="notice hidden">Não foi possível confirmar o estado operacional da base de dados. Verifique a ligação e as migrações do sistema.</div><div class="grid stats"><div class="card"><div class="stat-label">Leads registados</div><div class="stat-value" id="statLeads">—</div><div class="stat-foot">Contactos no CRM</div></div><div class="card"><div class="stat-label">Agentes activos</div><div class="stat-value" id="statAgents">—</div><div class="stat-foot">Estrutura configurada</div></div><div class="card"><div class="stat-label">Tarefas prontas</div><div class="stat-value" id="statTasks">—</div><div class="stat-foot">Disponíveis para execução</div></div><div class="card"><div class="stat-label">Conversas internas</div><div class="stat-value" id="statChats">—</div><div class="stat-foot">Sessões abertas</div></div><div class="card"><div class="stat-label">Execução autónoma verificada · 30 dias</div><div class="stat-value" id="statAutonomy">—</div><div class="stat-foot" id="statRecovery">Recuperação: —</div></div></div><div class="grid two"><div class="card"><h2 class="section-title">Pipeline comercial</h2><div id="pipeline" class="list"><div class="empty">A carregar indicadores...</div></div></div><div class="card"><h2 class="section-title">Princípios de operação</h2><div class="list"><div class="list-row"><span>Direcção estratégica</span><span class="pill blue">Fundador</span></div><div class="list-row"><span>Coordenação</span><span class="pill">IA Mãe</span></div><div class="list-row"><span>Pesquisa e conhecimento</span><span class="pill">Investigação e análise</span></div><div class="list-row"><span>Criação e execução</span><span class="pill">Execução especializada</span></div><div class="list-row"><span>Publicação, contratos e pagamentos</span><span class="pill amber">Aprovação humana</span></div></div></div></div><div class="card" style="margin-top:16px"><h2 class="section-title">Actividade de trabalho</h2><div id="eventFeed" class="list"><div class="empty">A carregar eventos...</div></div></div><div class="card" style="margin-top:16px"><h2 class="section-title">Aprovações do fundador</h2><div id="approvalsFeed" class="list"><div class="empty">A carregar aprovações...</div></div></div></section>
+<section id="page-overview" class="page"><div class="page-head"><div><h1>Centro de comando</h1><p>Estado operacional do escritório virtual.</p></div><button class="btn secondary" id="refreshOverview">Actualizar</button></div><div id="migrationNotice" class="notice hidden">Não foi possível confirmar o estado operacional da base de dados. Verifique a ligação e as migrações do sistema.</div><div class="grid stats"><div class="card"><div class="stat-label">Leads registados</div><div class="stat-value" id="statLeads">—</div><div class="stat-foot">Contactos no CRM</div></div><div class="card"><div class="stat-label">Agentes activos</div><div class="stat-value" id="statAgents">—</div><div class="stat-foot">Estrutura configurada</div></div><div class="card"><div class="stat-label">Tarefas prontas</div><div class="stat-value" id="statTasks">—</div><div class="stat-foot">Disponíveis para execução</div></div><div class="card"><div class="stat-label">Conversas internas</div><div class="stat-value" id="statChats">—</div><div class="stat-foot">Sessões abertas</div></div><div class="card"><div class="stat-label">Execução autónoma verificada · 30 dias</div><div class="stat-value" id="statAutonomy">—</div><div class="stat-foot" id="statRecovery">Recuperação: —</div></div></div>
+<div class="grid two command-guidance" style="margin-top:8px">
+ <section class="card" aria-labelledby="commandRealityTitle">
+  <div class="command-card-head"><div><h2 class="section-title" id="commandRealityTitle">Estado operacional actual</h2><p class="muted">Indicadores consultados directamente no escritório.</p></div><span class="pill blue">Dados reais</span></div>
+  <div id="commandReality" class="command-facts" aria-live="polite"><div class="empty">A consultar os dados operacionais…</div></div>
+ </section>
+ <section class="card" aria-labelledby="commandRecommendationsTitle">
+  <div class="command-card-head"><div><h2 class="section-title" id="commandRecommendationsTitle">Próximas acções</h2><p class="muted">Prioridades derivadas da fila e do CRM.</p></div><span class="pill">Orientação</span></div>
+  <div id="commandRecommendations" class="list"><div class="empty">A calcular prioridades…</div></div>
+  <div class="command-ai-plan">
+   <button type="button" class="btn secondary" id="commandAiPlan">Pedir plano à IA Mãe</button>
+   <p class="muted" id="commandAiPlanStatus" role="status">A análise da IA só é solicitada quando carregar no botão.</p>
+   <pre id="commandAiPlanOutput" class="command-ai-output hidden" aria-live="polite"></pre>
+  </div>
+ </section>
+</div>
+<div class="grid two"><div class="card"><h2 class="section-title">Pipeline comercial</h2><div id="pipeline" class="list"><div class="empty">A carregar indicadores...</div></div></div><div class="card"><h2 class="section-title">Princípios de operação</h2><div class="list"><div class="list-row"><span>Direcção estratégica</span><span class="pill blue">Fundador</span></div><div class="list-row"><span>Coordenação</span><span class="pill">IA Mãe</span></div><div class="list-row"><span>Pesquisa e conhecimento</span><span class="pill">Investigação e análise</span></div><div class="list-row"><span>Criação e execução</span><span class="pill">Execução especializada</span></div><div class="list-row"><span>Publicação, contratos e pagamentos</span><span class="pill amber">Aprovação humana</span></div></div></div></div><div class="card" style="margin-top:16px"><h2 class="section-title">Actividade de trabalho</h2><div id="eventFeed" class="list"><div class="empty">A carregar eventos...</div></div></div><div class="card" style="margin-top:16px"><h2 class="section-title">Aprovações do fundador</h2><div id="approvalsFeed" class="list"><div class="empty">A carregar aprovações...</div></div></div></section>
 <section id="page-mothership" class="page hidden">
 <div class="page-head"><div><h1>Nave-mãe Pechoty</h1><p>Uma base operacional partilhada com dois canais de execução especializados.</p></div><button class="btn secondary" id="refreshMothership">Actualizar estado</button></div>
 <div class="notice">STANDARD e ADVANCED são canais lógicos da mesma arquitectura e da mesma base D1. Não são duas bases de dados nem dois escritórios independentes. A elegibilidade de um modelo não prova uma execução bem-sucedida.</div>
@@ -392,6 +427,45 @@ $("recoverForm").addEventListener("submit",async e=>{
 });
 async function restoreSession(){const q=new URLSearchParams(location.search);if(q.has("invite")||q.has("recover"))return;try{const session=await req("/api/auth/session");applySessionRole(session.role);$("loginView").classList.add("hidden");$("appView").classList.remove("hidden");showPage("overview")}catch{}}
 $("loginForm").addEventListener("submit",e=>{e.preventDefault();login()});$("logout").addEventListener("click",logout);$("mobileMenu").addEventListener("click",()=>setSidebarOpen(!$("sidebar").classList.contains("open")));document.querySelectorAll("[data-workspace-root]").forEach(b=>b.addEventListener("click",()=>{const requested=b.dataset.defaultPage;showPage(requested==="media"&&currentSessionRole!=="founder"?"editorial":requested)}));$("workspaceSubnav").addEventListener("click",event=>{const button=event.target.closest("[data-workspace-page]");if(button)showPage(button.dataset.workspacePage)});
+let commandOverviewSnapshot=null;
+function renderCommandGuidance(data){
+ const leads=data.leads||{},tasks=data.tasks||{},leadTotal=Object.values(leads).reduce((sum,value)=>sum+Number(value||0),0);
+ const activeAgents=Number(data.active_agents||0),openConversations=Number(data.open_conversations||0);
+ const facts=[
+  ["12 / "+activeAgents,"Agentes activos","Estrutura esperada: 12 agentes."],
+  [String(leadTotal),"Leads no CRM","Distribuição por estado disponível no pipeline."],
+  [String(Number(tasks.ready||0)),"Tarefas prontas","Sem dependências pendentes."],
+  [String(Number(tasks.in_progress||0)),"Em execução","Tarefas actualmente em processamento."],
+  [String(Number(tasks.blocked||0)),"Bloqueadas","Dependências com falha ou cancelamento."],
+  [String(openConversations),"Conversas abertas","Atendimento interno registado."]
+ ];
+ $("commandReality").innerHTML=facts.map(([value,label,detail])=>'<div class="command-fact"><strong>'+esc(value)+'</strong><span>'+esc(label)+' · '+esc(detail)+'</span></div>').join("");
+ const actions=[];
+ const add=(page,title,detail,cta)=>actions.push({page,title,detail,cta});
+ if(Number(tasks.failed||0)>0)add("tasks","Investigar tarefas falhadas",Number(tasks.failed)+ " falha(s) registadas. Rever o erro e a verificação antes de repetir.","Abrir tarefas");
+ if(Number(tasks.blocked||0)>0)add("tasks","Desbloquear dependências",Number(tasks.blocked)+" tarefa(s) bloqueada(s) dependem de uma correcção anterior.","Ver bloqueios");
+ if(Number(tasks.waiting||0)>0)add("tasks","Acompanhar pré-requisitos",Number(tasks.waiting)+" tarefa(s) aguardam tarefas anteriores.","Ver fila");
+ if(Number(tasks.ready||0)>0)add("tasks","Rever trabalho pronto",Number(tasks.ready)+" tarefa(s) estão elegíveis para execução; confirmar prioridade e critérios.","Rever fila");
+ if(Number(tasks.in_progress||0)>0)add("tasks","Acompanhar execução",Number(tasks.in_progress)+" tarefa(s) estão em curso.","Acompanhar");
+ if(openConversations>0)add("customers","Tratar atendimento pendente",openConversations+" conversa(s) abertas estão disponíveis para triagem.","Abrir atendimento");
+ if(leadTotal===0)add("leads","Iniciar captação comercial","O CRM ainda não apresenta leads registados. Preparar a primeira lista de potenciais clientes.","Abrir CRM");
+ if(activeAgents!==12)add("agents","Rever a equipa de agentes","O indicador apresenta "+activeAgents+" agentes activos; a estrutura definida contém 12.","Ver agentes");
+ $("commandRecommendations").innerHTML=actions.length?actions.slice(0,6).map(item=>'<div class="command-action"><div><strong>'+esc(item.title)+'</strong><p>'+esc(item.detail)+'</p></div><button type="button" class="btn ghost" data-command-page="'+esc(item.page)+'">'+esc(item.cta)+'</button></div>').join(""):'<div class="empty">Não há prioridades adicionais identificadas pelos indicadores actuais.</div>';
+}
+async function requestCommandAiPlan(){
+ const button=$("commandAiPlan"),status=$("commandAiPlanStatus"),output=$("commandAiPlanOutput");
+ if(!commandOverviewSnapshot){status.textContent="Actualize os indicadores antes de pedir um plano.";return}
+ button.disabled=true;status.textContent="A IA Mãe está a analisar os indicadores…";output.classList.add("hidden");
+ const d=commandOverviewSnapshot,summary={leads:d.leads||{},tasks:d.tasks||{},active_agents:d.active_agents,open_conversations:d.open_conversations};
+ const message="Produz um plano operacional curto para a Pechoty Entertainment com base exclusivamente nestes indicadores reais: "+JSON.stringify(summary)+". Separa o que já existe, o que está pendente, bloqueios e as três próximas acções por prioridade. Não inventes dados, não declares execuções concluídas, não publiques, não envies mensagens, não assumas compromissos financeiros ou contratuais. Quando um indicador não permitir concluir algo, assinala como desconhecido. Responde em português claro e com passos accionáveis.";
+ try{
+  const result=await req("/api/admin/ai/chat",{method:"POST",body:JSON.stringify({message,conversation_id:"",execution_channel:"standard"})});
+  if(String(result.provider||"").toLowerCase()!=="zai")throw new Error("A IA Mãe não confirmou o fornecedor Z.AI gratuito; resposta não apresentada. Verifique a política de fornecedores antes de repetir.");
+  output.textContent=String(result.answer||"Sem resposta textual.")+"\n\nFornecedor: "+result.provider+" · Modelo: "+result.model+" · Canal: "+String(result.execution_channel||"standard").toUpperCase();
+  output.classList.remove("hidden");status.textContent="Plano gerado pela IA Mãe a partir do snapshot actual. Não executa acções externas.";
+ }catch(error){status.textContent=error.message||"Não foi possível gerar o plano."}
+ finally{button.disabled=false}
+}
 async function loadOverview(){
  const refresh=$("refreshOverview");if(refresh)refresh.disabled=true;
  try{
@@ -405,7 +479,7 @@ async function loadOverview(){
    $("statAutonomy").textContent=m.autonomy_rate===null?"Não mensurável":Number(m.autonomy_rate).toFixed(2)+"%";
    $("statRecovery").textContent="Execução autónoma: "+(m.autonomous_completed??0)+"/"+(m.completed??0)+" · Verificação independente: "+(m.independently_verified??0)+" · Recuperação: "+(m.recovery_rate===null?"sem base":Number(m.recovery_rate).toFixed(2)+"%");
   }
-  const l=d.leads||{},t=d.tasks||{};
+  const l=d.leads||{},t=d.tasks||{};commandOverviewSnapshot=d;renderCommandGuidance(d);
   $("statLeads").textContent=Object.values(l).reduce((a,b)=>a+Number(b||0),0);
   $("statAgents").textContent=Number(d.active_agents??0);
   $("statTasks").textContent=Number(t.ready??0);
@@ -418,6 +492,7 @@ async function loadOverview(){
   $("pipeline").innerHTML='<div class="empty">'+esc(e.message)+'</div>';
   $("statLeads").textContent="—";$("statAgents").textContent="—";$("statTasks").textContent="—";$("statChats").textContent="—";
   $("statAutonomy").textContent="Indisponível";$("statRecovery").textContent="Não foi possível consultar os indicadores.";
+  commandOverviewSnapshot=null;$("commandReality").innerHTML='<div class="empty">Os indicadores não estão disponíveis.</div>';$("commandRecommendations").innerHTML='<div class="empty">Não é possível recomendar acções sem dados actuais.</div>';
  }finally{if(refresh)refresh.disabled=false}
 }
 
@@ -527,7 +602,7 @@ $("taskRows").addEventListener("click",async e=>{
  catch(err){alert(err.message);await loadTasks()}
  finally{b.disabled=false;b.textContent="Executar"}
 });
-$("taskRows").addEventListener("change",async e=>{const el=e.target;if(!el.dataset.task)return;el.disabled=true;try{await req("/api/admin/tasks/"+el.dataset.task,{method:"PATCH",body:JSON.stringify({status:el.value})})}catch(err){alert(err.message);await loadTasks()}finally{el.disabled=false}});$("toggleArchivedTasks").addEventListener("click",()=>{showArchivedTasks=!showArchivedTasks;loadTasks()});$("refreshTasks").addEventListener("click",loadTasks);$("refreshAgents").addEventListener("click",loadAgents);$("refreshOverview").addEventListener("click",loadOverview);
+$("taskRows").addEventListener("change",async e=>{const el=e.target;if(!el.dataset.task)return;el.disabled=true;try{await req("/api/admin/tasks/"+el.dataset.task,{method:"PATCH",body:JSON.stringify({status:el.value})})}catch(err){alert(err.message);await loadTasks()}finally{el.disabled=false}});$("toggleArchivedTasks").addEventListener("click",()=>{showArchivedTasks=!showArchivedTasks;loadTasks()});$("refreshTasks").addEventListener("click",loadTasks);$("refreshAgents").addEventListener("click",loadAgents);$("refreshOverview").addEventListener("click",loadOverview);$("commandRecommendations").addEventListener("click",event=>{const button=event.target.closest("[data-command-page]");if(button)showPage(button.dataset.commandPage)});$("commandAiPlan").addEventListener("click",requestCommandAiPlan);
 let socialHubJobs=[],socialApprovedPackages=[];
 const socialChannelLabels={youtube:"YouTube",instagram:"Instagram",tiktok:"TikTok",facebook:"Facebook",pinterest:"Pinterest"};
 const socialJobLabels={awaiting_founder_authorization:"A aguardar autorização do Fundador",authorized_manual_handoff:"Autorizado para execução manual",partially_scheduled:"Parcialmente agendado",scheduled:"Agendado",partially_published:"Parcialmente publicado",published:"Publicado",failed:"Falhado",cancelled:"Cancelado"};
