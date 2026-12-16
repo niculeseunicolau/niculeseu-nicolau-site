@@ -205,7 +205,18 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
     };
     await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(JSON.stringify(metadata),asset.id,owner).run();
    }
-   if(!asset.is_derived&&asset.kind!=="audio"&&completionOptions.defer_analysis!==true){try{workflow=await queueWorkflow(env,{...asset,status:"stored"},enqueueTask)}catch(error){workflow={queued:false,error:String(error.message||error).slice(0,180),retry_required:true}}}else if(asset.kind==="audio")workflow={queued:false,reason:"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"};else if(completionOptions.defer_analysis===true)workflow={queued:false,reason:"ANALYSIS_DEFERRED_FOR_NORMALIZATION"}
+   if(!asset.is_derived&&asset.kind!=="audio"&&completionOptions.defer_analysis!==true){
+    const metadata=parse(asset.metadata_json,{});
+    try{
+     workflow=await queueWorkflow(env,{...asset,status:"stored"},enqueueTask);
+     metadata.analysis={state:"queued",reason:null,reason_label:"Análise encaminhada para a fila de trabalho.",updated_at:new Date().toISOString()};
+     await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(JSON.stringify(metadata),asset.id,owner).run();
+    }catch(error){
+     metadata.analysis={state:"stored_only",reason:"MEDIA_ANALYSIS_QUEUE_FAILED",reason_label:"Ficheiro guardado; o encaminhamento para análise falhou e precisa de ser repetido.",updated_at:new Date().toISOString()};
+     await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(JSON.stringify(metadata),asset.id,owner).run().catch(()=>{});
+     workflow={queued:false,error:String(error.message||error).slice(0,180),retry_required:true};
+    }
+   }else if(asset.kind==="audio")workflow={queued:false,reason:"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"};else if(completionOptions.defer_analysis===true)workflow={queued:false,reason:"ANALYSIS_DEFERRED_FOR_NORMALIZATION"}
    return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename},workflow},201);
   }catch(error){
    const message=String(error.message||error);
