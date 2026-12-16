@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Armazenamento de ficheiros | R2 previsto, ainda não activado |
 | Fuso de operação | `Africa/Luanda` |
 
-O deploy de produção de Pages correspondente ao commit `f25fa7271ff4450e91ac970f91697f3afb123276` foi verificado em 16-12-2026 com estado `success`. O identificador do deployment mais recente deve ser consultado no histórico do projecto Cloudflare Pages, para evitar manter um ID obsoleto neste documento. O Worker `niculeseu-company-api` está na versão `16b08759-7197-4126-bfa2-cd80839c6f21`, com 100% do tráfego no deployment `18a065f0-46e6-4c1a-81f1-a4cc3be37418`. Um deploy automático não significa que todas as integrações externas estejam activas.
+Pages: deployment `099bd2ec-89a1-4904-979d-9639e3588054`, estado `success`, commit `f9b26f61e83b3f79ea88bdae0439efd01e474b77`. Worker: versão 177 (`33a3c5f4-0ee2-4226-a37c-258ad3bd2b82`), deployment `2bab2db7-2ad8-457c-9c7f-8a8e562c2cea`, 100% do tráfego. O endpoint `/health` confirma D1 e migrations 0021–0027 prontas; os bloqueios de funcionalidades estão explícitos: política de quota gratuita dos fornecedores de IA e armazenamento R2 não configurado. Um deployment publicado não significa que essas funcionalidades externas estejam activas.
 
 ## Experiência administrativa
 
@@ -55,9 +55,11 @@ A criação de agentes adicionais está bloqueada. Perfis de trabalho presentes 
 
 ## Modelos e integrações de IA
 
-### Z.AI — fornecedor principal previsto
+### Ordem de fornecedores e canais
 
-A integração de código usa a API de Chat Completions da Z.AI:
+A direcção operacional definida é Gemini como IA Mãe, Groq como segundo fornecedor e Z.AI como terceiro fornecedor. Workers AI permanece como rota de reserva adicional no código; a última IA suplente dedicada ainda não está configurada. A ordem de fallback só pode operar quando credencial, modelo exacto, quota gratuita e política de custo estiverem confirmados.
+
+A integração Z.AI usa a API de Chat Completions:
 
 | Canal / finalidade | Modelo |
 |---|---|
@@ -67,11 +69,11 @@ A integração de código usa a API de Chat Completions da Z.AI:
 
 A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas colunas de entrada, entrada em cache, armazenamento em cache e saída. Gratuito não significa ilimitado: a conta continua sujeita a quotas, concorrência, limites de ficheiro e políticas de utilização. A documentação de GLM-4.6V anuncia entrada multimodal para imagem, vídeo, texto e ficheiros, com contexto de 128K. Fontes oficiais: [preços Z.AI](https://docs.z.ai/guides/overview/pricing), [Chat Completions](https://docs.z.ai/api-reference/llm/chat-completion) e [GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v).
 
-**Credencial:** guardar `ZAI_API_KEY` como Secret no Worker `niculeseu-company-api`. Nunca guardar o valor em código, HTML, `wrangler.toml`, GitHub, D1 ou no navegador. A presença da chave, por si só, não prova uma chamada bem-sucedida nem a quota disponível.
+**Estado da credencial:** `ZAI_API_KEY` ainda não existe nos bindings do Worker. Quando for disponibilizada, deve ser adicionada como Secret no Worker `niculeseu-company-api`, nunca em código, HTML, `wrangler.toml`, GitHub, D1 ou navegador. As flags de quota gratuita Z.AI estão configuradas, mas não existe chamada real validada sem a chave.
 
 ### Outros fornecedores
 
-- Gemini, Groq e Cloudflare Workers AI permanecem sujeitos a flags próprias de elegibilidade e política de custo. Não são fallback automático enquanto a gratuitidade aplicável à conta e ao modelo exacto não estiver confirmada.
+- Gemini e Groq têm secret bindings presentes, mas billing/quota continuam `unknown` e as flags de gratuitidade estão `false`; a política de dados da Gemini também não foi aceite. Workers AI tem binding `AI`, mas quota gratuita e ausência de overage não estão confirmadas. Nenhum dos três é elegível para execução neste momento.
 - Não existe fallback pago.
 - Tavily fica bloqueado enquanto a quota gratuita e a ausência de overage não estiverem confirmadas.
 - O serviço Z.AI GLM-ASR é distinto dos modelos GLM Flash e tem tarifário próprio. A transcrição automática de áudio não está activada sob a regra de custo zero.
@@ -91,7 +93,7 @@ O código da Fase 17 prepara ingestão multipart privada, validação do tipo re
 
 O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
 
-**Estado de produção:** uploads novos, pré-visualização e remoção da nova biblioteca permanecem bloqueados porque a migration `0026_unified_media_library` ainda não está aplicada e não existe binding `MEDIA_BUCKET`. R2 está desactivado na conta. Não se deve activar R2 enquanto não existir um caminho verificável de custo zero, pois os limites incluídos não garantem ausência de cobranças por overage. Os registos antigos não são apagados pela nova migration.
+**Estado de produção:** as migrations `0025` e `0026` e as tabelas de assets/biblioteca estão aplicadas em D1. Upload, pré-visualização e remoção continuam bloqueados porque R2 está desactivado na conta e não existe binding `MEDIA_BUCKET`. Não activar R2 sem aprovação financeira expressa e controlo verificável de overage; os limites incluídos não garantem custo máximo zero. Os registos antigos são preservados.
 
 Áudio pode ser recebido e guardado quando o armazenamento estiver disponível, mas não é apresentado como transcrito/analisado sem um fornecedor ASR efectivamente gratuito. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
 
@@ -130,16 +132,16 @@ A última leitura directa da D1 de produção em 16-12-2026 confirmou o ledger a
 | `0019_operational_archive_editorial_and_retry_recovery.sql` | Arquivo operacional, pacotes editoriais, recuperação de tentativas | Applied and verified |
 | `0020_social_hub_dispatch.sql` | Outbox e ledger de entrega do Social Hub | Applied and verified |
 | `0021_event_driven_read_tools.sql` | Ferramentas de leitura de eventos e dados autorizados | Aplicada |
-| `0022_public_repository_read_tool` | Ferramenta segura de leitura de repositório | Pendente |
-| `0023_provider_usage_daily_telemetry` | Telemetria diária de utilização dos fornecedores | Pendente |
-| `0024_reusable_production_pipelines` | Modelos e execuções de pipelines | Pendente |
-| `0025_owned_media_assets` | Propriedade e gestão dos assets multimédia | Pendente |
-| `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Pendente |
-| `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Pendente |
+| `0022_public_repository_read_tool` | Ferramenta segura de leitura de repositório; 6 grants activos | Aplicada e verificada |
+| `0023_provider_usage_daily_telemetry` | Telemetria diária de utilização dos fornecedores | Aplicada; 0 registos de uso até agora |
+| `0024_reusable_production_pipelines` | Modelos e execuções de pipelines; 5 templates activos | Aplicada e verificada |
+| `0025_owned_media_assets` | Propriedade e gestão dos assets multimédia | Aplicada; 0 assets registados |
+| `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Aplicada e verificada |
+| `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Aplicada; sem eventos de saúde registados |
 
-Existem ficheiros de migração no repositório que ainda não correspondem ao esquema de produção. A D1 de teste configurada em `wrangler.toml` não é uma cópia limpa: contém dados e não deve ser tratada como destino vazio nem como prova de restauro.
+**Estado actual do esquema:** o ledger de produção confirma as migrations `0022` a `0027` aplicadas em 16-12-2026. A D1 de produção contém 60 tabelas, 12 agentes activos, 15 tarefas e 5 templates de pipeline. A D1 de preview/restore-test não é uma cópia restaurada de produção e não deve ser tratada como backup.
 
-**Regra de recuperação:** não aplicar migrações pendentes nem substituir dados até o export SQL ser efectivamente descarregado, preservado fora do serviço de origem e restaurado numa D1 isolada com comparação de tabelas e contagens. Um bookmark de Time Travel ou um URL temporário de exportação não substitui um ficheiro de backup recuperável.
+**Backup:** a exportação SQL da D1 foi concluída pela Cloudflare depois da aplicação das migrations, mas o ficheiro não foi descarregado nem restaurado numa D1 isolada. O URL assinado temporário não constitui, por si só, prova de recuperação. Não fazer alterações destrutivas ou reestruturações de dados até conservar o export e validar um restauro.
 
 
 O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restringe a execução dos agentes à janela operacional e valida as dependências de cada tarefa.
@@ -148,7 +150,7 @@ O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restr
 
 A Fase 18 adiciona um cliente HTTP partilhado com timeout, retry limitado, backoff exponencial, jitter e respeito por `Retry-After`. Erros de autenticação, autorização, modelo inexistente e payload inválido não são repetidos. Pedidos POST ambíguos não são repetidos automaticamente para evitar duplicação de execução ou consumo; o comportamento é conservador para não produzir custos inesperados.
 
-O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`. Até a migration ser aplicada, a interface deve indicar que a persistência de saúde está pendente; não declarar circuit breaker persistente activo em produção.
+O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`, já aplicada em produção. A tabela está vazia porque ainda não houve chamadas elegíveis aos fornecedores; isso não prova funcionamento sob falha real.
 
 ## Validação e desenvolvimento
 
@@ -173,8 +175,10 @@ The Pechoty company profile seeded as a draft for Founder review remains governe
 
 ## Fases recentes
 
-- **17 — Biblioteca multimédia:** fluxo privado e rascunhos por canal implementados no código; D1/R2 ainda bloqueiam a utilização em produção.
-- **18 — Resiliência de fornecedores:** retry seguro, timeout e circuit breaker implementados; a persistência D1 depende da migration 0027.
+- **17 — Biblioteca multimédia:** migrations D1 0025/0026 aplicadas; utilização de ficheiros bloqueada até R2 ser activado com política de custo aprovada.
+- **18 — Resiliência de fornecedores:** retry, timeout e circuit breaker persistente implementados; migration 0027 aplicada. Falta validar falhas reais de fornecedores elegíveis.
+- **22–27 — Fecho de persistência:** ledger e tabelas confirmados em produção; health endpoint agora verifica migrations, tabelas, grants e templates.
+- **Descodificação de APIs:** parsers Gemini, Groq, Z.AI e Workers AI endurecidos; Gemini `thought` parts são excluídas e os formatos de usage são normalizados.
 - **19 — Navegação por áreas:** navegação agrupada em espaços de trabalho.
 - **20 — Espaços unificados:** sete áreas principais e separadores contextuais, mantendo as 16 secções.
 - **21 — Centro de Comando:** prioridades operacionais derivadas de indicadores reais da D1 e configuração do Worker, encaminhando o Fundador para a acção correcta.
