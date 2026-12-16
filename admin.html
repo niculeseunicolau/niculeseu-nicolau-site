@@ -143,7 +143,7 @@ td,th{padding:13px 11px}
 .command-ai-plan>p{font-size:10px;line-height:1.5;margin:8px 0 0}
 .command-ai-output{max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;border:1px solid #e6ebf2;border-radius:10px;padding:13px;font-size:11px;line-height:1.65;color:#334155;margin:12px 0 0}
 @media(max-width:720px){.command-facts{grid-template-columns:1fr 1fr}.command-card-head{gap:8px}.command-ai-plan .btn{width:100%}}
-</style></head><body>
+.media-analysis-state{margin-top:7px;padding:7px 9px;border-radius:8px;background:#fff7ed;color:#92400e;font-size:10px;line-height:1.45;border:1px solid #fed7aa}.media-analysis-state.queued{background:#eff6ff;color:#1d4ed8;border-color:#dbeafe}</style></head><body>
 <section id="loginView" class="login-wrap"><div class="login"><div class="logo">pechoty<span>.</span> <small>AI OFFICE</small></div><h1 style="font-size:24px;margin:30px 0 8px">Escritório Virtual</h1><p class="muted" style="font-size:13px;line-height:1.7">Acesso privado. O fundador mantém o acesso legado; contas individuais exigem palavra-passe e MFA.</p><form id="loginForm"><label style="font-size:12px;font-weight:700">Email da conta (deixe vazio para o fundador)</label><input id="loginEmail" class="field" type="email" autocomplete="username" placeholder="nome@empresa.com"><label style="font-size:12px;font-weight:700">Palavra-passe</label><input id="password" class="field" type="password" autocomplete="current-password" required placeholder="Palavra-passe"><label style="font-size:12px;font-weight:700">Código MFA ou código de recuperação</label><input id="loginCode" class="field" inputmode="numeric" autocomplete="one-time-code" placeholder="123456"><button class="btn" style="width:100%">Entrar no escritório</button></form><div id="loginError" class="error"></div>
 <div id="inviteView" class="hidden" style="margin-top:22px"><h2>Activar conta</h2><form id="invitePasswordForm"><input id="inviteEmail" class="field" type="email" required placeholder="Email do convite"><input id="inviteToken" class="field" required placeholder="Token do convite"><input id="invitePassword" class="field" type="password" minlength="12" required placeholder="Criar palavra-passe (mínimo 12 caracteres)"><button class="btn" style="width:100%">Preparar MFA</button></form><div id="inviteSetup" class="hidden"><p class="muted">Registe esta chave numa aplicação autenticadora e introduza o código gerado.</p><pre id="inviteSecret" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre><form id="inviteActivateForm"><input id="inviteCode" class="field" required inputmode="numeric" placeholder="Código de 6 dígitos"><button class="btn" style="width:100%">Activar conta e MFA</button></form></div><div id="inviteNotice" class="error"></div></div>
 <div id="recoverView" class="hidden" style="margin-top:22px"><h2>Recuperar palavra-passe</h2><form id="recoverForm"><input id="recoverToken" class="field" required placeholder="Token de recuperação"><input id="recoverPassword" class="field" type="password" minlength="12" required placeholder="Nova palavra-passe"><button class="btn" style="width:100%">Alterar palavra-passe</button></form><div id="recoverNotice" class="error"></div></div></div></section>
@@ -863,7 +863,9 @@ async function loadMediaAssets(){
   notice.textContent=data.migration_ready!==true?"Biblioteca legada em consulta. A migration 0026 ainda não foi aplicada; os novos uploads aguardam a estrutura da biblioteca.":mediaStorageReady?"Armazenamento privado disponível. Os ficheiros são analisados por tarefas e os rascunhos aguardam aprovação humana.":"Estrutura da biblioteca pronta. O armazenamento privado R2 ainda não está activo; uploads, pré-visualização e remoção aguardam a ligação segura do bucket.";
   const cards=assets.map(x=>{
    const url=mediaContentUrl(x.id),preview=x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização privada" src="'+url+'" style="display:block;max-width:240px;max-height:180px;object-fit:contain;margin-top:10px;border-radius:8px">':x.kind==="video"?'<video controls preload="none" src="'+url+'" style="display:block;max-width:360px;max-height:220px;margin-top:10px"></video>':x.kind==="audio"?'<audio controls preload="none" src="'+url+'" style="display:block;max-width:360px;margin-top:10px"></audio>':'<a class="btn ghost" href="'+url+'" download>Transferir documento</a>'):"";
-   return '<div class="list-row"><div style="min-width:0"><strong>'+esc(x.original_filename)+'</strong><div class="muted">'+esc(x.kind.toUpperCase())+' · '+esc(x.content_type)+' · '+esc((Number(x.size_bytes)/1048576).toFixed(2))+' MB · '+esc(x.status)+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+preview+'</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">'+(x.status==="stored"?'<button class="btn ghost" type="button" data-media-details="'+esc(x.id)+'">Análise e publicações</button>':'')+(mediaStorageReady&&(x.status==="stored"||x.status==="pending_upload"||x.status==="quarantined")?'<button class="btn danger" type="button" data-media-delete="'+esc(x.id)+'">Apagar</button>':'')+'</div></div>';
+   let metadata={};try{metadata=JSON.parse(x.metadata_json||"{}")}catch{}
+   const analysis=metadata.analysis||{},analysisNote=analysis.state==="stored_only"?'<div class="media-analysis-state">Guardado sem análise automática: '+esc(analysis.reason_label||analysis.reason||"normalização necessária")+'</div>':analysis.state==="queued"?'<div class="media-analysis-state queued">Análise encaminhada para a fila.</div>':"";
+   return '<div class="list-row"><div style="min-width:0"><strong>'+esc(x.original_filename)+'</strong><div class="muted">'+esc(x.kind.toUpperCase())+' · '+esc(x.content_type)+' · '+esc((Number(x.size_bytes)/1048576).toFixed(2))+' MB · '+esc(x.status)+' · '+esc(new Date(x.created_at).toLocaleString("pt-PT"))+'</div>'+analysisNote+preview+'</div><div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">'+(x.status==="stored"?'<button class="btn ghost" type="button" data-media-details="'+esc(x.id)+'">Análise e publicações</button>':'')+(mediaStorageReady&&(x.status==="stored"||x.status==="pending_upload"||x.status==="quarantined")?'<button class="btn danger" type="button" data-media-delete="'+esc(x.id)+'">Apagar</button>':'')+'</div></div>';
   });
   const old=legacy.map(x=>{const legacyUrl=API+"/api/admin/media-assets/"+encodeURIComponent(x.id)+"/content",preview=x.status==="stored"?(x.kind==="image"?'<img loading="lazy" alt="Pré-visualização do ficheiro privado" src="'+legacyUrl+'" style="display:block;max-width:220px;max-height:160px;object-fit:contain;margin-top:8px">':x.kind==="audio"?'<audio controls preload="none" src="'+legacyUrl+'"></audio>':""):"";return '<div class="list-row"><div><strong>'+esc(x.original_filename||("Arquivo legado · "+x.kind))+'</strong><div class="muted">'+esc(x.content_type)+' · '+esc(x.size_bytes)+' bytes · '+esc(x.status)+'</div>'+preview+'</div><div><button class="btn danger" type="button" data-legacy-delete="'+esc(x.id)+'" '+(!mediaStorageReady?'disabled':'')+'>Apagar</button></div></div>'});
   rows.innerHTML=[...cards,...old].join("")||'<div class="empty">Ainda não existem ficheiros na biblioteca.</div>';
@@ -885,7 +887,7 @@ async function uploadMediaFile(file,options={}){
   if(!response.ok)throw new Error((data.error||"Falha no envio da parte")+" · HTTP "+response.status);
   $("mediaUploadNotice").textContent="A carregar "+Math.round((index+1)/total*100)+"% · parte "+(index+1)+" de "+total;
  }
- const completed=await req("/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/complete",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({defer_analysis:options.defer_analysis===true})});
+ const completed=await req("/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/complete",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({defer_analysis:options.defer_analysis===true,analysis_reason:options.analysis_reason||null,analysis_reason_label:options.analysis_reason_label||null})});
  return {reused:false,...completed};
 }
 $("refreshMediaAssets").addEventListener("click",loadMediaAssets);
@@ -897,14 +899,21 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
  if(!mediaStorageReady){notice.textContent="Armazenamento privado indisponível.";return}
  const originalRequestId=mediaUploadRequestId||crypto.randomUUID();mediaUploadRequestId=originalRequestId;
  button.disabled=true;fileInput.disabled=true;
+ let imageBitmap=null;
  try{
   notice.textContent="A iniciar envio seguro…";
-  const mime=mediaMime(file),isImage=mime.startsWith("image/"),isAudio=mime.startsWith("audio/"),needsDerivative=isImage&&(!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024);
-  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative});
+  const mime=mediaMime(file),isImage=mime.startsWith("image/"),isAudio=mime.startsWith("audio/");
+  let needsDerivative=false;
+  if(isImage){
+   try{if(typeof createImageBitmap!=="function")throw new Error("IMAGE_DECODER_UNAVAILABLE");imageBitmap=await createImageBitmap(file);needsDerivative=!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024||imageBitmap.width>6000||imageBitmap.height>6000;}
+   catch{needsDerivative=true;}
+  }
+  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative||isAudio,analysis_reason:needsDerivative?"IMAGE_NORMALIZATION_REQUIRED":isAudio?"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED":null,analysis_reason_label:needsDerivative?"Original preservado; aguardando normalização JPEG para análise.":isAudio?"Áudio guardado; transcrição automática não está activa para manter o custo em 0 USD.":null});
   const assetId=result.asset?.id||result.asset_id;
   if(needsDerivative){
    notice.textContent="A preparar uma cópia JPEG optimizada para análise visual…";
-   const bitmap=await createImageBitmap(file);let derivative=null;
+   if(!imageBitmap){notice.textContent="Ficheiro original guardado sem análise: o navegador não conseguiu descodificar a imagem para a normalizar.";fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();return;}
+   const bitmap=imageBitmap;let derivative=null;
    for(const maxDimension of [6000,4500,3500,2500,1600,1000]){
     const scale=Math.min(1,maxDimension/Math.max(bitmap.width,bitmap.height));
     const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
@@ -915,8 +924,7 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
     }
     if(derivative&&derivative.size<=5*1024*1024)break;
    }
-   bitmap.close?.();
-   if(!derivative||derivative.size>5*1024*1024)throw new Error("Não foi possível criar uma imagem de análise até 5 MB.");
+   if(!derivative||derivative.size>5*1024*1024){notice.textContent="Ficheiro original guardado sem análise: não foi possível criar uma cópia JPEG até 5 MB.";fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();return;}
    const derivedFile=new File([derivative],file.name.replace(/\\.[^.]+$/,"")+"_analise.jpg",{type:"image/jpeg"});
    await uploadMediaFile(derivedFile,{parent_asset_id:assetId,is_derived:true,requestId:originalRequestId+":derived"});
    const retried=await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/analyze/retry",{method:"POST",body:JSON.stringify({})});
@@ -928,7 +936,7 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
   notice.textContent=result.workflow?.error?"Ficheiro guardado; o encaminhamento para análise precisa de ser repetido.":result.workflow?.analysis_task_id?"Ficheiro guardado. Análise e cinco tarefas editoriais encaminhadas.":result.workflow?.reason==="AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"?"Áudio guardado. A transcrição automática aguarda um fornecedor gratuito confirmado.":"Ficheiro guardado.";
   fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();if(assetId)await loadMediaDrafts(assetId);
  }catch(error){notice.textContent=error.message+" · O envio pode ser retomado usando a mesma sessão enquanto não expirar."}
- finally{fileInput.disabled=false;button.disabled=!mediaStorageReady}
+ finally{if(imageBitmap)imageBitmap.close?.();fileInput.disabled=false;button.disabled=!mediaStorageReady}
 });
 $("mediaAssetRows").addEventListener("click",async event=>{
  const deleteButton=event.target.closest("[data-media-delete]"),legacyButton=event.target.closest("[data-legacy-delete]"),detailsButton=event.target.closest("[data-media-details]");
