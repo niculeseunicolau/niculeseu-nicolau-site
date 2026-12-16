@@ -3,6 +3,45 @@ import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.j
 import { r2ReadUrl } from "./r2-presign.js";
 const on=value=>String(value??"").trim().toLowerCase()==="true";
 function base64(bytes){let binary="";for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));return btoa(binary)}
+const JPEG_SOF_MARKERS=new Set([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf]);
+function readPngDimensions(bytes){
+ const signature=[137,80,78,71,13,10,26,10];
+ if(bytes.length<24||!signature.every((value,index)=>bytes[index]===value))return null;
+ if(bytes[8]!==0||bytes[9]!==0||bytes[10]!==0||bytes[11]!==13)return null;
+ if(bytes[12]!==73||bytes[13]!==72||bytes[14]!==68||bytes[15]!==82)return null;
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ const width=view.getUint32(16,false),height=view.getUint32(20,false);
+ return width>0&&height>0?{width,height}:null;
+}
+function readJpegDimensions(bytes){
+ if(bytes.length<4||bytes[0]!==0xff||bytes[1]!==0xd8)return null;
+ const scanLimit=Math.min(bytes.length,1024*1024);
+ let offset=2;
+ while(offset<scanLimit){
+  if(bytes[offset]!==0xff){offset++;continue}
+  while(offset<scanLimit&&bytes[offset]===0xff)offset++;
+  if(offset>=scanLimit)return null;
+  const marker=bytes[offset++];
+  if(marker===0xd9||marker===0xda)return null;
+  if(marker===0x01||(marker>=0xd0&&marker<=0xd7))continue;
+  if(offset+2>scanLimit)return null;
+  const length=(bytes[offset]<<8)|bytes[offset+1];
+  if(length<2||offset+length>scanLimit)return null;
+  if(JPEG_SOF_MARKERS.has(marker)){
+   if(length<8)return null;
+   const height=(bytes[offset+3]<<8)|bytes[offset+4];
+   const width=(bytes[offset+5]<<8)|bytes[offset+6];
+   return width>0&&height>0?{width,height}:null;
+  }
+  offset+=length;
+ }
+ return null;
+}
+function readActualImageDimensions(bytes,contentType){
+ if(contentType==="image/png")return readPngDimensions(bytes);
+ if(contentType==="image/jpeg")return readJpegDimensions(bytes);
+ return null;
+}
 async function callZai(env,content){
  if(!env.ZAI_API_KEY||!on(env.ZAI_FREE_QUOTA_CONFIRMED)||env.ZAI_BILLING_MODE!=="free"||!on(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED))
   throw new Error("MEDIA_VISION_MODEL_FREE_QUOTA_NOT_CONFIRMED");
@@ -23,7 +62,7 @@ async function callZai(env,content){
 export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
  const asset=await env.DB.prepare("SELECT a.id,a.kind,a.object_key,a.content_type,a.original_filename,a.size_bytes,a.metadata_json FROM media_library_assets a JOIN media_task_links l ON l.asset_id=a.id WHERE a.id=? AND l.task_id=? AND a.status='stored' AND a.is_derived=0").bind(String(assetId||""),String(taskId||"")).first();
  if(!asset)throw new Error("MEDIA_ASSET_NOT_LINKED_TO_TASK");
- const children=await env.DB.prepare("SELECT id,kind,object_key,content_type,original_filename,size_bytes FROM media_library_assets WHERE parent_asset_id=? AND is_derived=1 AND status='stored' ORDER BY created_at LIMIT 50").bind(asset.id).all();
+ const children=await env.DB.prepare("SELECT id,kind,object_key,content_type,original_filename,size_bytes,metadata_json FROM media_library_assets WHERE parent_asset_id=? AND is_derived=1 AND status='stored' ORDER BY created_at DESC LIMIT 1").bind(asset.id).all();
  const content=[{type:"text",text:[
   "Analisa este ficheiro recebido pela Pechoty Entertainment.",
   "Objectivo: "+String(objective||"análise editorial").slice(0,800),
@@ -34,14 +73,21 @@ export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
  ].join("\n")}];
  if(asset.kind==="audio")throw new Error("MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED: áudio guardado; transcrição automática aguarda um modelo ASR gratuito confirmado.");
  if(asset.kind==="image"){
-  const derived=(children.results||[]).filter(x=>x.kind==="image"&&["image/jpeg","image/png"].includes(x.content_type)&&Number(x.size_bytes)<=5*1024*1024);
-  const candidates=derived.length?derived:[asset];
+  const derived=(children.results||[]).filter(x=>x.kind==="image"&&["image/jpeg","image/png"].includes(x.content_type)&&Number(x.size_bytes)>0&&Number(x.size_bytes)<=5*1024*1024);
+  const originalAllowed=["image/jpeg","image/png"].includes(asset.content_type)&&Number(asset.size_bytes)>0&&Number(asset.size_bytes)<=5*1024*1024;
+  const candidates=derived.length?derived:(originalAllowed?[asset]:[]);
+  if(!candidates.length){
+   if(!["image/jpeg","image/png"].includes(asset.content_type))throw new Error("MEDIA_IMAGE_FORMAT_REQUIRES_JPEG_OR_PNG_DERIVATIVE");
+   if(Number(asset.size_bytes)>5*1024*1024)throw new Error("MEDIA_IMAGE_EXCEEDS_GLM_LIMIT");
+   throw new Error("MEDIA_IMAGE_DERIVATIVE_NOT_AVAILABLE");
+  }
   for(const image of candidates){
-   if(!["image/jpeg","image/png"].includes(image.content_type))throw new Error("MEDIA_IMAGE_FORMAT_REQUIRES_JPEG_OR_PNG_DERIVATIVE");
-   if(Number(image.size_bytes)>5*1024*1024)throw new Error("MEDIA_IMAGE_EXCEEDS_GLM_LIMIT");
    const object=await env.MEDIA_BUCKET.get(image.object_key);
    if(!object)throw new Error("MEDIA_IMAGE_OBJECT_MISSING");
    const bytes=new Uint8Array(await object.arrayBuffer());
+   const dimensions=readActualImageDimensions(bytes,image.content_type);
+   if(!dimensions)throw new Error("MEDIA_IMAGE_DIMENSIONS_UNVERIFIED");
+   if(dimensions.width>6000||dimensions.height>6000)throw new Error("MEDIA_IMAGE_DIMENSIONS_EXCEED_GLM_LIMIT");
    content.push({type:"image_url",image_url:{url:"data:"+image.content_type+";base64,"+base64(bytes)}});
   }
  }else if(asset.kind==="video"){
@@ -49,7 +95,7 @@ export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
   if(Number(asset.size_bytes)>200*1024*1024)throw new Error("MEDIA_VIDEO_EXCEEDS_GLM_LIMIT");
   content.push({type:"video_url",video_url:{url:await r2ReadUrl(env,asset.object_key,600)}});
  }else if(asset.kind==="document"){
-  if(asset.content_type==="application/pdf")content.push({type:"file_url",file_url:{url:await r2ReadUrl(env,asset.object_key,600)}});
+  if(asset.content_type==="application/pdf")content.push({type:"file",file:{filename:asset.original_filename,file_url:await r2ReadUrl(env,asset.object_key,600)}});
   else{
    const object=await env.MEDIA_BUCKET.get(asset.object_key);
    if(!object)throw new Error("MEDIA_DOCUMENT_OBJECT_MISSING");
