@@ -426,15 +426,19 @@ async function loadCommandCenter(){
   if(n(data.approvals?.pending)>0)add("Rever aprovações do Fundador",n(data.approvals.pending)+" pedido(s) aguardam decisão. Abra o conteúdo, confirme o hash e decida individualmente.","COMANDO","overview","danger","DECISÃO HUMANA","approvalsCard");
   if(n(data.tasks?.review_queue)>0)add("Validar entregas concluídas",n(data.tasks.review_queue)+" tarefa(s) concluída(s) aguardam verificação humana. Confirme os critérios e a evidência antes de certificar.","TRABALHO","tasks","danger","REVISÃO");
   if(n(data.tasks?.failed)>0)add("Tratar tarefas com falha",n(data.tasks.failed)+" tarefa(s) falharam. Consulte o erro, corrija a causa e só depois reabra, preservando o histórico.","TRABALHO","tasks","danger","FALHAS");
-  if(n(data.tasks?.pending)>0&&n(data.tasks?.unassigned)>0)add("Atribuir trabalho sem responsável",n(data.tasks.unassigned)+" tarefa(s) pendentes não têm agente atribuído. A IA Mãe pode redistribuir objectivos; confirme dependências e capacidade.","TRABALHO","tasks","warning","ATRIBUIÇÃO");
-  if(n(data.agents?.active)!==12||n(data.agents?.total)!==12)add("Rever a equipa oficial",n(data.agents?.active)+" de 12 agentes activos. A estrutura oficial permanece fixa em 12; rever pausas e estados sem criar agentes duplicados.","EQUIPA","agents","warning","ESTRUTURA");
-  if(n(data.training?.draft)>0||n(data.training?.failed_runs)>0)add("Concluir formação e avaliação",n(data.training?.draft)+" módulo(s) continuam em rascunho e "+n(data.training?.failed_runs)+" avaliação(ões) falharam. Validar currículos e avaliações antes de certificar prontidão.","EQUIPA","training","warning","FORMAÇÃO");
+  if(n(data.tasks?.blocked)>0||n(data.tasks?.waiting)>0)add("Resolver dependências da fila",n(data.tasks.blocked)+" tarefa(s) bloqueadas por pré-requisitos falhados e "+n(data.tasks.waiting)+" à espera de dependências. Corrija primeiro a tarefa anterior.","TRABALHO","tasks","warning","DEPENDÊNCIAS");
+
+
+
   if(data.providers?.zai?.configured!==true)add("Ligar o fornecedor Z.AI", "A chave ZAI_API_KEY ainda não está detectada no Worker. Guardar apenas como Secret no Cloudflare; nunca inserir no HTML, GitHub ou D1.","SISTEMA","integrations","warning","CONFIGURAÇÃO");
   else if(data.providers?.zai?.execution_enabled!==true)add("Validar elegibilidade Z.AI","A chave existe, mas o encaminhamento ainda não está elegível. Confirmar a conta, limites e flags do modelo antes de permitir chamadas.","SISTEMA","integrations","warning","VALIDAÇÃO");
   if(data.media?.migration_ready!==true)add("Preparar a Biblioteca multimédia","A estrutura 0026 ainda não está aplicada na D1 de produção. Upload e análise continuam protegidos até existir cópia de segurança descarregada e testada.","ESTÚDIO","media","danger","BLOQUEADO");
   else if(data.media?.storage_ready!==true)add("Ligar armazenamento multimédia privado","A estrutura existe, mas o binding privado MEDIA_BUCKET não está pronto. Não activar armazenamento sem confirmar o custo total e a protecção contra cobranças.","ESTÚDIO","media","warning","ARMAZENAMENTO");
   if(n(data.database?.pending_migrations)>0)add("Proteger as migrações pendentes","Há "+n(data.database.pending_migrations)+" migração(ões) de produção pendentes. Não executar até exportar a D1, guardar o ficheiro fora da Cloudflare e validar um restauro isolado.","SISTEMA","integrations","danger","BACKUP");
-  const selected=items.slice(0,7);
+  if(n(data.tasks?.pending)>0&&n(data.tasks?.unassigned)>0)add("Atribuir trabalho sem responsável",n(data.tasks.unassigned)+" tarefa(s) pendentes não têm agente atribuído. A IA Mãe pode redistribuir objectivos; confirme dependências e capacidade.","TRABALHO","tasks","warning","ATRIBUIÇÃO");
+  if(n(data.training?.draft)>0||n(data.training?.failed_runs)>0)add("Concluir formação e avaliação",n(data.training?.draft)+" módulo(s) continuam em rascunho e "+n(data.training?.failed_runs)+" avaliação(ões) falharam. Validar currículos e avaliações antes de certificar prontidão.","EQUIPA","training","warning","FORMAÇÃO");
+  if(n(data.agents?.active)!==12||n(data.agents?.total)!==12)add("Rever a equipa oficial",n(data.agents?.active)+" de 12 agentes activos. A estrutura oficial permanece fixa em 12; rever pausas e estados sem criar agentes duplicados.","EQUIPA","agents","warning","ESTRUTURA");
+  const selected=items.slice(0,8);
   const sourceTime=data.generated_at?new Date(data.generated_at).toLocaleString("pt-PT"):"agora";
   summary.textContent="Estado consultado em "+sourceTime+" · "+n(data.agents?.active)+"/12 agentes activos · "+n(data.tasks?.pending)+" tarefas pendentes · "+n(data.tasks?.failed)+" falhas · "+n(data.approvals?.pending)+" aprovações pendentes. Dados de D1 e configuração; sem inferência de IA.";
   actions.innerHTML=selected.length?selected.map(item=>'<article class="command-action '+item.kind+'"><div class="command-action-main"><div class="command-action-top"><span class="command-tag">'+item.tag+'</span><span class="muted" style="font-size:9px;font-weight:700">'+item.area+'</span></div><h3>'+esc(item.title)+'</h3><p>'+esc(item.detail)+'</p></div><button type="button" class="btn secondary" data-command-page="'+item.page+'" '+(item.target?'data-command-target="'+item.target+'"':'')+'>Abrir</button></article>').join(""):'<div class="command-empty">Não há prioridades identificadas neste momento. A operação está sem alertas nos indicadores consultados. Mantêm-se as regras de aprovação humana para qualquer acção externa.</div>';
@@ -456,7 +460,8 @@ async function loadOverview(){
    $("statAutonomy").textContent=m.autonomy_rate===null?"Não mensurável":Number(m.autonomy_rate).toFixed(2)+"%";
    $("statRecovery").textContent="Execução autónoma: "+(m.autonomous_completed??0)+"/"+(m.completed??0)+" · Verificação independente: "+(m.independently_verified??0)+" · Recuperação: "+(m.recovery_rate===null?"sem base":Number(m.recovery_rate).toFixed(2)+"%");
   }
-  await loadCommandCenter();\n  const l=d.leads||{},t=d.tasks||{};
+  await loadCommandCenter();
+  const l=d.leads||{},t=d.tasks||{};
   $("statLeads").textContent=Object.values(l).reduce((a,b)=>a+Number(b||0),0);
   $("statAgents").textContent=Number(d.active_agents??0);
   $("statTasks").textContent=Number(t.ready??0);
