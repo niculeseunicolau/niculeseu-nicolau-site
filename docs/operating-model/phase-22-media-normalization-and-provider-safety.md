@@ -4,11 +4,11 @@
 Separar o ficheiro original, a cópia preparada para análise e a chamada ao modelo. A Biblioteca conserva o original e indica claramente quando a análise foi encaminhada ou quando o ficheiro ficou apenas armazenado.
 
 ## Limites de visão aplicados
-- Imagens enviadas ao GLM-4.6V-Flash: JPEG/JPG ou PNG, até 5 MB por imagem e até 6000 × 6000 píxeis.
+- Imagens enviadas ao GLM-4.6V-Flash: JPEG/JPG ou PNG, até 5 MB por imagem e até 6000 × 6000 píxeis. As dimensões são registadas nos metadados e verificadas pelo Worker antes da chamada; um cliente que não forneça dimensões não consegue iniciar análise automática.
 - WebP, GIF, AVIF, JPEG/PNG grandes ou acima da dimensão indicada são preservados no formato original. O navegador prepara uma cópia JPEG até 5 MB e 6000 px; a cópia é ligada ao original como derivado.
 - GIF é analisado como imagem fixa do primeiro quadro; o original animado é preservado.
 - Vídeo: MP4, MOV ou MKV, até 200 MB, enviado ao modelo por URL assinada. O Worker não converte nem recompõe o vídeo.
-- PDF: transmitido por URL assinada, sem misturar `file_url` com `image_url` ou `video_url` no mesmo pedido.
+- PDF: transmitido por URL assinada no bloco de ficheiro (`type: file`, `file.filename` e `file.file_data`), sem misturar blocos multimodais de outro tipo no mesmo pedido.
 - TXT, Markdown e CSV até ao limite de ingestão suportado pela aplicação são lidos como texto e limitados a 30 000 caracteres no contexto enviado.
 - MP3, WAV, M4A, AAC, OGG e FLAC podem ser armazenados e reproduzidos na Biblioteca. Não são enviados para transcrição automática enquanto não houver um serviço ASR comprovadamente gratuito; não activar Whisper pago.
 
