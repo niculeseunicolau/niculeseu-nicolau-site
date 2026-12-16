@@ -15,6 +15,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     models: Object.freeze({
       gemini: "gemini-3.5-flash-lite",
       groq: "openai/gpt-oss-20b",
+      zai: "glm-4.7-flash",
       workers_ai: "@cf/zai-org/glm-4.7-flash"
     })
   }),
@@ -28,6 +29,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     models: Object.freeze({
       gemini: "gemini-3.8-flash",
       groq: "openai/gpt-oss-20b",
+      zai: "glm-4.5-flash",
       workers_ai: "@cf/zai-org/glm-4.7-flash"
     })
   })
@@ -127,7 +129,8 @@ export function providerBillingIsFree(env, provider) {
   const flagByProvider = {
     gemini: ["GEMINI_FREE_QUOTA_CONFIRMED", "GEMINI_BILLING_MODE"],
     groq: ["GROQ_FREE_QUOTA_CONFIRMED", "GROQ_BILLING_MODE"],
-    workers_ai: ["WORKERS_AI_FREE_QUOTA_CONFIRMED", "WORKERS_AI_BILLING_MODE"]
+    workers_ai: ["WORKERS_AI_FREE_QUOTA_CONFIRMED", "WORKERS_AI_BILLING_MODE"],
+    zai: ["ZAI_FREE_QUOTA_CONFIRMED", "ZAI_BILLING_MODE"]
   };
   const flags = flagByProvider[key];
   if (!flags || env[flags[0]] !== "true" || env[flags[1]] !== "free") return false;
@@ -151,6 +154,11 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
     workers_ai: {
       "@cf/zai-org/glm-4.7-flash": "WORKERS_AI_MODEL_GLM_47_FLASH_FREE_CONFIRMED",
       "@cf/meta/llama-3.3-70b-instruct-fp8-fast": "WORKERS_AI_MODEL_LLAMA_33_70B_FREE_CONFIRMED"
+    },
+    zai: {
+      "glm-4.7-flash": "ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED",
+      "glm-4.5-flash": "ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED",
+      "glm-4.6v-flash": "ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED"
     }
   };
   const flag = modelFlags[key]?.[String(model || "")];
@@ -168,6 +176,12 @@ export function modelAllowedForChannel(channel, provider, model) {
   if (provider === "workers_ai") {
     return value === expected || value === "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
   }
+  if (provider === "zai") {
+    const allowed = channel === "standard"
+      ? ["glm-4.7-flash", "glm-4.5-flash", "glm-4.6v-flash"]
+      : ["glm-4.5-flash", "glm-4.7-flash", "glm-4.6v-flash"];
+    return allowed.includes(value);
+  }
   return false;
 }
 
@@ -175,6 +189,7 @@ export function providerCredentialIsPresent(env, provider) {
   if (provider === "workers_ai") return Boolean(env.AI);
   if (provider === "gemini") return Boolean(env.GEMINI_API_KEY);
   if (provider === "groq") return Boolean(env.GROQ_API_KEY);
+  if (provider === "zai") return Boolean(env.ZAI_API_KEY);
   return false;
 }
 
