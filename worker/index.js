@@ -441,7 +441,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="groq"){
   if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
   const m=model||getProviderModel(env,"groq",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
-  const r=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:3});
+  const r=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:1});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
   const answer=extractOpenAICompatibleText(d,"groq");
   return {provider:"groq",model:m,answer,usage:normalizeProviderUsage("groq",d)};
@@ -463,7 +463,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
     max_tokens:options.maxOutputTokens||3000,
     ...(options.jsonMode?{response_format:{type:"json_object"}}:{})
    }),
-  },{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:3});
+  },{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error("Z.AI HTTP "+r.status+": "+String(d.error?.message||d.message||"request failed").slice(0,260));
   const answer=extractOpenAICompatibleText(d,"zai");
@@ -478,7 +478,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
    const m=modelCandidates[index];
    const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{...(m==="gemini-4-hydrogen"?{thinkingConfig:{thinkingLevel:"HIGH"}}:{temperature:0.25}),maxOutputTokens:options.maxOutputTokens||(options.jsonMode?3000:6000),...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
    let r;
-   try{r=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)},{provider:"Gemini",timeoutMs:90000,maxAttempts:3});}
+   try{r=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)},{provider:"Gemini",timeoutMs:90000,maxAttempts:1});}
    catch(error){if(index<modelCandidates.length-1&&[404,429,503].includes(Number(error.status))){modelErrors.push(String(error.message||error));continue;}throw error;}
    const d=await r.json().catch(()=>({}));
    const answer=extractGeminiText(d);
@@ -489,7 +489,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   if(provider==="openrouter"){
   if(!env.OPENROUTER_API_KEY)throw new Error("OPENROUTER_NOT_CONFIGURED");
   if(model!=="openrouter/free")throw new Error("OPENROUTER_FREE_MODEL_ONLY");
-  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model:"openrouter/free",messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:3});
+  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model:"openrouter/free",messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("OpenRouter HTTP "+r.status+": "+String(d.error?.message||"request failed").slice(0,260));
   const answer=extractOpenAICompatibleText(d,"openrouter");
   return {provider:"openrouter",model:d.model||"openrouter/free",answer,usage:normalizeProviderUsage("openrouter",d)};
@@ -619,7 +619,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
    if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
    const startedAt=Date.now();let response;
-   try{response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:3});}
+   try{response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:1});}
    catch(error){await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);throw error;}
    const data=await response.json().catch(()=>({}));
    const results=(Array.isArray(data.results)?data.results:[]).map(item=>{
@@ -1948,7 +1948,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   try{
    if(provider==="tavily"){
     if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
-    const response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:3});
+    const response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:1});
     const data=await response.json().catch(()=>({}));
     const resultCount=Array.isArray(data.results)?data.results.length:0;
     if(resultCount<1)throw new Error("TAVILY_NO_RESULTS");
