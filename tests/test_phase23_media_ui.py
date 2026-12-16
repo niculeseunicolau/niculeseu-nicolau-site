@@ -13,6 +13,14 @@ class Phase23MediaUiTests(unittest.TestCase):
         self.assertIn("defer_analysis:needsDerivative||isAudio", html)
         self.assertIn("analysis_reason_label", html)
 
+    def test_image_bitmap_is_closed_from_finally_scope(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        handler = html.split('$("mediaUploadForm").addEventListener("submit"', 1)[1].split(
+            '$("mediaAssetRows").addEventListener("click"', 1
+        )[0]
+        self.assertLess(handler.index("let imageBitmap=null;"), handler.index("try{"))
+        self.assertIn("finally{imageBitmap?.close?.();", handler)
+
     def test_original_image_is_preserved_and_derived_jpeg_is_linked(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
