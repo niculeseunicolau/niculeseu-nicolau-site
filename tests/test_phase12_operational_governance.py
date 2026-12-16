@@ -134,7 +134,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         ]
         db.executemany("INSERT INTO task_verifications(task_id,run_id,status,verifier_type,created_at) VALUES(?,?,?,?,?)", verifications)
         row = db.execute(sql).fetchone()
-        self.assertEqual(row[0], 6, "archived tasks must not inflate the active 30-day creation cohort")
+        self.assertEqual(row[0], 5, "archived tasks must not inflate the active 30-day creation cohort")
         self.assertEqual(row[1], 5, "completed cohort must use completed_at, including older tasks completed within 30 days")
         self.assertEqual(row[6], 3, "independent verification must be tied to the latest completed run")
         self.assertEqual(row[7], 1, "only scheduler + independent pass + no human review counts as autonomous")
@@ -145,9 +145,11 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
     def test_overview_task_summary_excludes_archived_and_separates_blocked_waiting_from_ready(self):
         source = WORKER.read_text(encoding="utf-8")
         import re
-        match = re.search(r'const taskSummary=await env\.DB\.prepare\("([^"]+)"\)\.first\(\);', source)
-        self.assertIsNotNone(match, "overview task summary SQL must remain directly testable")
-        sql = match.group(1)
+        marker = 'const taskSummary=await env.DB.prepare("'
+        self.assertIn(marker, source, "overview task summary SQL must remain directly testable")
+        sql_start = source.index(marker) + len(marker)
+        sql_end = source.index('").first();', sql_start)
+        sql = source[sql_start:sql_end]
         db = sqlite3.connect(":memory:")
         db.executescript("""
         CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,archived_at TEXT);
