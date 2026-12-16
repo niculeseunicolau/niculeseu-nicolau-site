@@ -5,6 +5,8 @@
 - GLM-4.7-Flash é o modelo de texto STANDARD; GLM-4.5-Flash é o modelo ADVANCED; GLM-4.6V-Flash é o modelo de visão.
 - Gemini, Groq, Workers AI e Tavily continuam bloqueados para execução enquanto a quota gratuita e a política de não cobrança não estiverem confirmadas.
 
+- OpenRouter é fornecedor de reserva nos dois canais através de `openrouter/free`; o runtime rejeita qualquer identificador diferente do router gratuito e bloqueia chamadas sem política de não cobrança confirmada. A quota gratuita está sujeita ao limite publicado de 50 pedidos/dia e 20/minuto.
+
 ## Robustez de pedidos
 - Cliente HTTP comum com timeout, retry limitado, backoff exponencial, jitter e respeito por Retry-After.
 - Retry apenas para erros transitórios (408, 425, 429, 500, 502, 503 e 504) e falhas de rede/timeout.
