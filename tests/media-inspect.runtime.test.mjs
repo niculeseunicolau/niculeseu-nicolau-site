@@ -49,7 +49,7 @@ function mediaAsset(overrides = {}) {
  return {
   id: "asset-1", kind: "image", object_key: "library/image/original/source.webp",
   content_type: "image/webp", original_filename: "source.webp", size_bytes: 8 * 1024 * 1024,
-  metadata_json: "{}", ...overrides
+  metadata_json: JSON.stringify({ image_dimensions: { width: 1200, height: 900 } }), ...overrides
  };
 }
 
@@ -57,7 +57,7 @@ test("vision analysis uses a private JPEG derivative when the original format is
  const asset = mediaAsset();
  const child = {
   id: "asset-derived", kind: "image", object_key: "library/image/derived/source.jpg",
-  content_type: "image/jpeg", original_filename: "source_analise.jpg", size_bytes: FIVE_MB - 1
+  content_type: "image/jpeg", original_filename: "source_analise.jpg", size_bytes: FIVE_MB - 1, metadata_json: JSON.stringify({ image_dimensions: { width: 1920, height: 1080 } })
  };
  const f = fixture({ asset, children: [child] });
  const originalFetch = globalThis.fetch;
@@ -181,8 +181,10 @@ test("GLM-4.6V receives PDFs by signed file URL and does not mix media part type
  try {
   await inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1", objective: "Analisar PDF" });
   const content = captured.messages[0].content;
-  assert.equal(content.filter(part => part.type === "file_url").length, 1);
+  assert.equal(content.filter(part => part.type === "file").length, 1);
   assert.equal(content.some(part => part.type === "image_url" || part.type === "video_url"), false);
+  assert.equal(content.find(part => part.type === "file").file.filename, "brief.pdf");
+  assert.match(content.find(part => part.type === "file").file.file_data, /^https:\/\//);
  } finally {
   globalThis.fetch = originalFetch;
  }
@@ -201,6 +203,45 @@ test("video above the documented size boundary is rejected before provider infer
   await assert.rejects(
    () => inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1" }),
    /MEDIA_VIDEO_EXCEEDS_GLM_LIMIT/
+  );
+  assert.equal(calls, 0);
+ } finally {
+  globalThis.fetch = originalFetch;
+ }
+});
+
+test("vision analysis fails closed when image dimensions were not recorded", async () => {
+ const asset = mediaAsset({ metadata_json: "{}" });
+ const f = fixture({ asset });
+ const originalFetch = globalThis.fetch;
+ let calls = 0;
+ globalThis.fetch = async () => { calls++; return new Response("unexpected", { status: 200 }); };
+ try {
+  await assert.rejects(
+   () => inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1" }),
+   /MEDIA_IMAGE_DIMENSIONS_UNVERIFIED/
+  );
+  assert.equal(calls, 0);
+ } finally {
+  globalThis.fetch = originalFetch;
+ }
+});
+
+test("vision analysis accepts only dimensioned derivatives within 6000 by 6000", async () => {
+ const asset = mediaAsset({ content_type: "image/webp" });
+ const child = {
+  id: "asset-derived", kind: "image", object_key: "library/image/derived/source.jpg",
+  content_type: "image/jpeg", original_filename: "source_analise.jpg", size_bytes: 1024,
+  metadata_json: JSON.stringify({ image_dimensions: { width: 6001, height: 1080 } })
+ };
+ const f = fixture({ asset, children: [child] });
+ const originalFetch = globalThis.fetch;
+ let calls = 0;
+ globalThis.fetch = async () => { calls++; return new Response("unexpected", { status: 200 }); };
+ try {
+  await assert.rejects(
+   () => inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1" }),
+   /MEDIA_IMAGE_FORMAT_REQUIRES_JPEG_OR_PNG_DERIVATIVE/
   );
   assert.equal(calls, 0);
  } finally {
