@@ -44,6 +44,14 @@ class Phase17MediaLibraryTests(unittest.TestCase):
         self.assertIn("required_migration", library)
         self.assertIn("data.migration_ready!==true", html)
 
+    def test_upload_picker_matches_server_supported_image_formats(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        for extension in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"):
+            self.assertIn(extension, html)
+        for mime in ("image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"):
+            self.assertIn('"' + mime + '"', library)
+
     def test_worker_javascript_syntax(self):
         for relative in ("worker/index.js", "worker/mothership.js", "worker/media-library.js", "worker/media-inspect.js", "worker/r2-presign.js"):
             result = subprocess.run(["node", "--check", str(ROOT / relative)], capture_output=True, text=True)
