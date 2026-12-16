@@ -21,7 +21,7 @@ Dar ao Fundador uma leitura directa do estado da operação e das próximas acç
 ## Plano opcional da IA Mãe
 - É pedido apenas quando o Fundador carrega no botão.
 - Usa o snapshot actual de contagens e o canal `standard`.
-- O endpoint existente mantém as regras de fornecedor e quota; a interface só aceita a resposta se o fornecedor reportado for `zai`.
+- A rota existente aceita uma selecção explícita de fornecedor; este botão solicita `zai` com fallback desactivado e só apresenta a resposta se o fornecedor reportado for `zai`. A execução directa por Z.AI é exclusiva do Fundador.
 - A resposta é apresentada como texto, com fornecedor, modelo e canal indicados.
 - O pedido não executa tarefas, não publica conteúdos, não envia mensagens nem assume compromissos.
 
