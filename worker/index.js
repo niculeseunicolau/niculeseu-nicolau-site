@@ -262,7 +262,7 @@ async function logEvent(env,event){
  .bind(uuid(),event.department||"Direcção",event.type||"system.event",event.actor_type||"system",event.actor_id||null,event.entity_type||null,event.entity_id||null,event.message||event.type||"Evento",JSON.stringify(event.payload||{})).run();
 }
 
-async function enqueueEventTask(env,agentCode,details){
+async async function enqueueEventTask(env,agentCode,details){
  const code=String(agentCode||"").trim().toUpperCase();
  const eventKey=String(details.eventKey||"").trim().slice(0,120);
  if(!eventKey)return {queued:false,reason:"event_key_required"};
