@@ -819,13 +819,13 @@ async function loadIntegrations(){
  try{
   const d=await req("/api/admin/integrations"),i=d.integrations||{};
   const statusLabel=x=>x?.state||(!x?.configured?"NÃO CONFIGURADO":"CONFIGURADO · NÃO TESTADO");
-  const statusClass=x=>x?.circuit_open||x?.test_status==="failed"?"amber":x?.test_status==="success"?"green":"";
+  const statusClass=x=>x?.circuit_open||x?.test_status==="failed"||/BLOQUEADO|POR CONFIRMAR|INDISPONÍVEL/i.test(String(x?.state||""))?"amber":x?.test_status==="success"?"green":"";
   const healthSummary=x=>x?.health_storage_status==="migration_required"?"Circuit breaker persistente: migration 0027 pendente":x?.health_storage_status==="unavailable"?"Circuit breaker persistente: armazenamento indisponível":!x?.health?.length?"Saúde persistente: sem registos":x.health.map(h=>h.channel.toUpperCase()+": "+(h.circuit_open?"circuito aberto":"circuito fechado")+" · "+h.consecutive_failures+" falha(s) consecutiva(s) · "+(h.last_latency_ms??"—")+" ms"+(h.last_error?" · "+String(h.last_error).slice(0,100):"")).join(" | ");
   const cards=[
    ["Gemini","gemini",i.gemini,"STANDARD: "+(i.gemini?.fast_model||"gemini-3.5-flash-lite")+" · ADVANCED: "+(i.gemini?.complex_model||"gemini-4-hydrogen"),"GEMINI_API_KEY"],
-   ["Groq","groq",i.groq,"Modelo: "+(i.groq?.model||"não informado"),"GROQ_API_KEY"],
+   ["Groq","groq",i.groq,"STANDARD: "+(i.groq?.standard_model||i.groq?.model||"não informado")+" · ADVANCED: "+(i.groq?.advanced_model||i.groq?.model||"não informado"),"GROQ_API_KEY · plano Free e quota do modelo confirmados separadamente"],
    ["Z.AI · GLM","zai",i.zai,"STANDARD: "+(i.zai?.standard_model||"glm-4.7-flash")+" · ADVANCED: "+(i.zai?.advanced_model||"glm-4.5-flash")+" · Visão: "+(i.zai?.vision_model||"glm-4.6v-flash"),"Chave Standard API guardada como Secret ZAI_API_KEY. Os modelos têm preço público Free; a activação também exige confirmar os limites da conta."],
-   ["Cloudflare Workers AI","workers_ai",i.workers_ai,"Modelo avaliador: "+(i.workers_ai?.evaluator_model||"não informado"),"Binding AI"],
+   ["Cloudflare Workers AI","workers_ai",i.workers_ai,"STANDARD: "+(i.workers_ai?.standard_model||"não informado")+" · ADVANCED: "+(i.workers_ai?.advanced_model||"não informado"),"Binding AI · plano gratuito, quota e overage verificados separadamente"],
    ["Tavily","tavily",i.tavily,"Pesquisa web para SCOUT e RESEARCH","TAVILY_API_KEY"],
    ["OpenRouter · Free","openrouter",i.openrouter,"Rota de modelos gratuitos · "+(i.openrouter?.model||"openrouter/free"),"Chave OpenRouter guardada como Secret; overage pago deve permanecer bloqueado."],
    ["WhatsApp Cloud API","",i.whatsapp,"Webhook e envio ainda não implementados","Credenciais ainda não tornam o canal operacional"],
