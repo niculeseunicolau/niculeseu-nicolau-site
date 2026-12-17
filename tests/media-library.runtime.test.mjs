@@ -162,6 +162,14 @@ test("B2 HEAD/GET 403 reports access forbidden without falsely asserting missing
  assert.equal(result.retryable,true);
 });
 
+test("B2 HeadObject 403 with an S3 AccessDenied code remains a permission diagnosis",()=>{
+ const result=classifyMediaStorageFailure(new Error("B2_S3_HEAD_OBJECT_FAILED:403:AccessDenied:Missing readFiles permission"));
+ assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
+ assert.equal(result.service_code,"AccessDenied");
+ assert.match(result.detail,/readFiles/);
+ assert.equal(result.preserve_upload_state,true);
+});
+
 test("B2 multipart write 403 reports access forbidden without falsely asserting missing writeFiles",()=>{
  const result=classifyMediaStorageFailure(new Error("B2_S3_COMPLETE_MULTIPART_FAILED:403"));
  assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
