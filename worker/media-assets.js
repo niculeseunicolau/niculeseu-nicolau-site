@@ -1,5 +1,5 @@
 import { validateMediaAsset } from "./media.js";
-import { resolveMediaBucket } from "./media-storage.js";
+import { resolveMediaBucket, checkB2StorageHeadroom } from "./media-storage.js";
 
 const MAX_BYTES = Object.freeze({ image: 10 * 1024 * 1024, audio: 25 * 1024 * 1024 });
 const TYPES = Object.freeze({
@@ -92,6 +92,13 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       return response(json, { asset: existing, reused: true }, 200);
     }
 
+    const capacity = await checkB2StorageHeadroom(env, env.DB, validated.size_bytes);
+    if (!capacity.allowed) {
+      return response(json, {
+        error: capacity.reason || "B2_FREE_STORAGE_GUARD_LIMIT_REACHED",
+        storage: capacity
+      }, capacity.reason ? 503 : 413);
+    }
     const id = crypto.randomUUID();
     const key = "media/" + kind + "/" + id;
     await mediaBucket.put(key, validated.bytes, {
