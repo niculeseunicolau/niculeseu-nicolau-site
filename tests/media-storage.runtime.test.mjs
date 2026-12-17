@@ -3,11 +3,18 @@ import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import {
   createBackblazeB2Adapter,
+  createTigrisAdapter,
   hasBackblazeB2Config,
+  hasTigrisConfig,
   mediaStorageConfigured,
   resolveMediaBucket,
   checkB2StorageHeadroom,
-  B2_FREE_STORAGE_GUARD_BYTES
+  checkTigrisStorageHeadroom,
+  reserveTigrisRequest,
+  B2_FREE_STORAGE_GUARD_BYTES,
+  TIGRIS_FREE_STORAGE_GUARD_BYTES,
+  TIGRIS_FREE_CLASS_A_REQUEST_GUARD,
+  TIGRIS_FREE_CLASS_B_REQUEST_GUARD
 } from "../worker/media-storage.js";
 
 globalThis.crypto ||= webcrypto;
@@ -150,4 +157,94 @@ test("B2 upload guard leaves a safety margin below the 10 GB free storage quota"
   const failedClosed = await checkB2StorageHeadroom(env, { prepare() { throw new Error("D1 unavailable"); } }, 1);
   assert.equal(failedClosed.allowed, false);
   assert.equal(failedClosed.reason, "B2_STORAGE_QUOTA_CHECK_FAILED");
+});
+
+
+const tigrisEnv = {
+  TIGRIS_BUCKET_NAME: "pechoty-private-media",
+  TIGRIS_ACCESS_KEY_ID: "tid_1234567890123456789012345678",
+  TIGRIS_SECRET_ACCESS_KEY: "tsec_test-secret-key"
+};
+
+function tigrisDb(result = { class_a_requests: 1 }) {
+  return {
+    prepare(sql) {
+      return {
+        bind(...params) {
+          return {
+            async first() {
+              assert.match(sql, /tigris_storage_usage_monthly/);
+              assert.equal(params.length, 4);
+              return result;
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+test("Tigris configuration uses its own credentials and is selected ahead of B2", () => {
+  assert.equal(hasTigrisConfig(tigrisEnv), true);
+  assert.equal(hasTigrisConfig({ TIGRIS_BUCKET_NAME: "pechoty" }), false);
+  assert.equal(mediaStorageConfigured(tigrisEnv), true);
+  const bucket = createTigrisAdapter(tigrisEnv, tigrisDb());
+  assert.equal(typeof bucket.put, "function");
+  const r2 = { put() {}, get() {}, delete() {}, createMultipartUpload() {} };
+  assert.equal(resolveMediaBucket({ MEDIA_BUCKET: r2, ...tigrisEnv }), r2);
+});
+
+test("Tigris PutObject uses virtual-hosted SigV4 with region auto and accepts its key format", async () => {
+  await withFetch(async (url, init) => {
+    const parsed = new URL(url);
+    const headers = new Headers(init.headers);
+    assert.equal(init.method, "PUT");
+    assert.equal(parsed.hostname, "pechoty-private-media.t3.storage.dev");
+    assert.equal(parsed.pathname, "/media/image-1.png");
+    assert.ok((headers.get("authorization") || "").includes("Credential=tid_1234567890123456789012345678/"));
+    assert.ok((headers.get("authorization") || "").includes("/auto/s3/aws4_request"));
+    assert.equal(headers.get("content-type"), "image/png");
+    return new Response(null, { status: 200, headers: { etag: "\"tigris-etag\"" } });
+  }, async () => {
+    const bucket = createTigrisAdapter(tigrisEnv, tigrisDb());
+    const result = await bucket.put("media/image-1.png", new Uint8Array([1, 2, 3]), {
+      httpMetadata: { contentType: "image/png", cacheControl: "private, no-store" },
+      customMetadata: { owner_id: "founder" }
+    });
+    assert.equal(result.size, 3);
+    assert.equal(result.etag, "\"tigris-etag\"");
+  });
+});
+
+test("Tigris storage and request guards fail closed before free-tier overage", async () => {
+  const dbWithBytes = value => ({
+    prepare() {
+      return { first: async () => ({ stored_bytes: value }) };
+    }
+  });
+  const allowed = await checkTigrisStorageHeadroom(tigrisEnv, dbWithBytes(0), 1024);
+  assert.equal(allowed.allowed, true);
+  assert.equal(allowed.provider, "tigris");
+  assert.equal(allowed.limit_bytes, TIGRIS_FREE_STORAGE_GUARD_BYTES);
+  const blocked = await checkTigrisStorageHeadroom(tigrisEnv, dbWithBytes(TIGRIS_FREE_STORAGE_GUARD_BYTES), 1);
+  assert.equal(blocked.allowed, false);
+  assert.equal((await reserveTigrisRequest(tigrisDb(), "PUT")).request_class, "A");
+  assert.equal((await reserveTigrisRequest(tigrisDb({ class_b_requests: 1 }), "GET")).request_class, "B");
+  assert.equal((await reserveTigrisRequest(tigrisDb(), "DELETE")).tracked, false);
+  await assert.rejects(() => reserveTigrisRequest(tigrisDb(null), "GET"), /TIGRIS_FREE_CLASS_B_REQUEST_GUARD_REACHED/);
+  assert.equal(TIGRIS_FREE_CLASS_A_REQUEST_GUARD, 8000);
+  assert.equal(TIGRIS_FREE_CLASS_B_REQUEST_GUARD, 80000);
+  await assert.rejects(() => reserveTigrisRequest(null, "PUT"), /TIGRIS_USAGE_GUARD_UNAVAILABLE/);
+});
+
+
+test("Tigris rejects truncated access keys locally before sending an S3 request", () => {
+  assert.throws(
+    () => createTigrisAdapter({ ...tigrisEnv, TIGRIS_ACCESS_KEY_ID: "tid_123456789012345678901234567" }, tigrisDb()),
+    /TIGRIS_ACCESS_KEY_ID_INVALID_LENGTH_OR_FORMAT/
+  );
+  assert.throws(
+    () => createTigrisAdapter({ ...tigrisEnv, TIGRIS_SECRET_ACCESS_KEY: "invalid" }, tigrisDb()),
+    /TIGRIS_SECRET_ACCESS_KEY_INVALID_FORMAT/
+  );
 });

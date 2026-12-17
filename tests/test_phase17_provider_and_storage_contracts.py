@@ -39,7 +39,7 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         self.assertIn('FOUNDER_SESSION_REQUIRED', library)
         self.assertIn('MEDIA_STORAGE_NOT_CONFIGURED', library)
         self.assertIn('"Cache-Control":"private, no-store"', library)
-        self.assertIn('R2 ainda não está activo', docs)
+        self.assertIn('binding privado Tigris', docs)
 
     def test_qwen_is_not_registered_in_worker_runtime(self):
         for path in (ROOT / "worker").glob("*.js"):
