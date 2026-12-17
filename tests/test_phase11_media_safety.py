@@ -66,8 +66,9 @@ assert.equal(writes,1);
     def test_media_quota_and_overage_flags_default_closed_in_both_environments(self):
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
         normal, preview = wrangler.split("[previews.vars]", 1)
+        self.assertIn('WORKERS_AI_PAID_OVERAGE_DISABLED = "true"', normal)
+        self.assertIn('WORKERS_AI_PAID_OVERAGE_DISABLED = "true"', preview)
         for flag in (
-            "WORKERS_AI_PAID_OVERAGE_DISABLED",
             "WORKERS_AI_MEDIA_FREE_QUOTA_CONFIRMED",
             "WORKERS_AI_MODEL_FLUX_1_SCHNELL_FREE_CONFIRMED",
             "WORKERS_AI_MODEL_WHISPER_FREE_CONFIRMED",
