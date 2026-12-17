@@ -15,7 +15,7 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
             'ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED = "true"',
         ):
             self.assertIn(flag, wrangler)
-        self.assertIn('GROQ_FREE_QUOTA_CONFIRMED = "false"', wrangler)
+        self.assertNotIn("GROQ_", wrangler)
         self.assertIn('TAVILY_FREE_QUOTA_CONFIRMED = "true"', wrangler)
         self.assertIn('TAVILY_PAID_OVERAGE_DISABLED = "true"', wrangler)
         self.assertIn('OPENROUTER_BILLING_MODE = "free"', wrangler)

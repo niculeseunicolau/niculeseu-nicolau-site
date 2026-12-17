@@ -214,6 +214,16 @@ td select{background:#0a111b;color:#e2e8f0;border-color:rgba(148,163,184,.2)}
 .agent-room-visual .orbit-c{width:170px;height:170px;border-style:dashed;border-color:rgba(103,232,249,.14)}
 .agent-room-core{width:104px;height:104px;display:grid;place-items:center;border:1px solid rgba(103,232,249,.5);border-radius:50%;background:radial-gradient(circle at 30% 25%,rgba(103,232,249,.2),rgba(8,47,73,.8) 55%,#071522);box-shadow:0 0 65px rgba(34,211,238,.2),inset 0 0 24px rgba(103,232,249,.13)}
 .agent-room-core svg{width:94px;height:94px;filter:drop-shadow(0 0 8px rgba(103,232,249,.28))}
+@keyframes mother-orbit-a{from{transform:rotate(-26deg)}to{transform:rotate(334deg)}}
+@keyframes mother-orbit-b{from{transform:rotate(35deg)}to{transform:rotate(-325deg)}}
+@keyframes mother-orbit-c{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+@keyframes mother-core-float{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-7px) scale(1.035)}}
+@keyframes mother-core-glow{0%,100%{box-shadow:0 0 34px rgba(34,211,238,.12),inset 0 0 0 1px rgba(255,255,255,.2)}50%{box-shadow:0 0 66px rgba(34,211,238,.3),inset 0 0 0 1px rgba(255,255,255,.3)}}
+.agent-room-visual .orbit-a{animation:mother-orbit-a 18s linear infinite}
+.agent-room-visual .orbit-b{animation:mother-orbit-b 24s linear infinite}
+.agent-room-visual .orbit-c{animation:mother-orbit-c 32s linear infinite}
+.agent-room-core{animation:mother-core-float 4.8s ease-in-out infinite,mother-core-glow 3.8s ease-in-out infinite}
+.agent-room-core svg{animation:mother-orbit-c 28s linear infinite}
 .agent-room-core-label{position:absolute;bottom:0;padding:5px 10px;border:1px solid rgba(103,232,249,.16);border-radius:99px;background:#071522;color:#a5f3fc;font-size:8px;letter-spacing:1.7px}
 .agent-room-bottom{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;border-top:1px solid rgba(148,163,184,.12);padding-top:16px}
 .agent-room-bottom strong{display:block;color:#e6faff;font-size:12px}
@@ -242,7 +252,7 @@ td select{background:#0a111b;color:#e2e8f0;border-color:rgba(148,163,184,.2)}
 .mother-station .agent-avatar{box-shadow:0 0 30px rgba(34,211,238,.18),inset 0 0 0 1px rgba(255,255,255,.2)}
 @media(max-width:1050px){.agent-room-hero{grid-template-columns:1fr 230px}.agent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.content{padding:22px 15px 48px}.agent-room-hero{grid-template-columns:1fr;padding:22px 20px 18px}.agent-room-visual{height:160px;grid-row:2}.agent-room-bottom{grid-column:1;grid-row:3;align-items:flex-start;gap:12px}.agent-room-model{text-align:right;max-width:130px;line-height:1.6}.agent-room-toolbar{align-items:flex-start;flex-direction:column}.agent-room-metrics{width:100%;justify-content:space-between;gap:8px}.agent-room-metrics div{align-items:flex-start;flex-direction:column;gap:4px}.agent-grid{grid-template-columns:1fr}.agent-station>p{min-height:0}.topbar{padding:0 16px}}
-@media(prefers-reduced-motion:reduce){.agent-station{transition:none}.agent-station:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){.agent-station{transition:none}.agent-station:hover{transform:none}.agent-room-visual .orbit-a,.agent-room-visual .orbit-b,.agent-room-visual .orbit-c,.agent-room-core,.agent-room-core svg{animation:none!important}}
 
 </style></head><body>
 <section id="loginView" class="login-wrap"><div class="login"><div class="logo">pechoty<span>.</span> <small>AI OFFICE</small></div><h1 style="font-size:24px;margin:30px 0 8px">Escritório Virtual</h1><p class="muted" style="font-size:13px;line-height:1.7">Acesso privado. O fundador mantém o acesso legado; contas individuais exigem palavra-passe e MFA.</p><form id="loginForm"><label style="font-size:12px;font-weight:700">Email da conta (deixe vazio para o fundador)</label><input id="loginEmail" class="field" type="email" autocomplete="username" placeholder="nome@empresa.com"><label style="font-size:12px;font-weight:700">Palavra-passe</label><input id="password" class="field" type="password" autocomplete="current-password" required placeholder="Palavra-passe"><label style="font-size:12px;font-weight:700">Código MFA ou código de recuperação</label><input id="loginCode" class="field" inputmode="numeric" autocomplete="one-time-code" placeholder="123456"><button class="btn" style="width:100%">Entrar no escritório</button></form><div id="loginError" class="error"></div>
@@ -372,13 +382,13 @@ td select{background:#0a111b;color:#e2e8f0;border-color:rgba(148,163,184,.2)}
  </div>
 </div>
 <div class="grid two" style="margin-top:16px">
- <div class="card"><h2 class="section-title">Agendamento assistido</h2><p class="muted">Depois da aprovação interna, abrir a plataforma oficial e programar manualmente. O estado do pacote não será alterado para publicado ou agendado automaticamente.</p><p><a href="https://business.facebook.com/" target="_blank" rel="noopener noreferrer">Abrir Meta Business Suite</a> · <a href="https://www.tiktok.com/tiktokstudio" target="_blank" rel="noopener noreferrer">Abrir TikTok Studio</a></p><small class="muted">Meta permite criar e programar conteúdo no Planner. O agendamento nativo do TikTok depende das condições actuais da conta e da plataforma.</small></div>
+ <div class="card"><h2 class="section-title">Agendamento assistido</h2><p class="muted">Depois da aprovação interna, abrir a plataforma oficial e programar manualmente. O estado do pacote não será alterado para publicado ou agendado automaticamente.</p><p><a href="https://business.facebook.com/" target="_blank" rel="noopener noreferrer">Facebook + Instagram · Meta Business Suite</a> · <a href="https://www.tiktok.com/tiktokstudio" target="_blank" rel="noopener noreferrer">TikTok Studio</a> · <a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube Studio</a></p><small class="muted">Instagram e Facebook devem ser ligados à mesma Página/portefólio Meta. Os links abrem as plataformas oficiais e utilizam a sessão da conta que iniciar sessão no navegador.</small><small class="muted">Meta permite criar e programar conteúdo no Planner. O agendamento nativo do TikTok depende das condições actuais da conta e da plataforma.</small></div>
  <div class="card"><h2 class="section-title">Tráfego pago — limite de segurança</h2><p class="muted">Os pacotes podem conter público, ângulo, copy, variantes A/B e prompts criativos. Não existe neste módulo qualquer campo de orçamento, cobrança, activação ou lançamento. A aprovação do Fundador não autoriza despesa nem activa campanhas.</p></div>
 </div>
 </section>
 <section id="page-socialhub" class="page hidden">
 <div class="page-head"><div><h1>Hub Social Pechoty</h1><p>Fila central, autorização do Fundador e registo individual de cada rede.</p></div><button id="refreshSocialHub" class="btn secondary">Actualizar</button></div>
-<div class="notice">Metricool está ligado ao ChatGPT pelo conector oficial (MCP), disponível também no plano Free, sujeito aos limites da conta. O Worker da Pechoty não chama a API Metricool. O Hub mantém a aprovação, o histórico e a auditoria; depois da autorização, copie o briefing para um chat com Metricool ligado, obtenha a pré-visualização por rede e aguarde autorização explícita antes de qualquer escrita no Metricool.</div>
+<div class="notice">Metricool está ligado ao ChatGPT pelo conector oficial (MCP), disponível também no plano Free, sujeito aos limites da conta. O Worker da Pechoty não chama a API Metricool. O Hub mantém a aprovação, o histórico e a auditoria; depois da autorização, copie o briefing para um chat com Metricool ligado, obtenha a pré-visualização por rede e aguarde autorização explícita antes de qualquer escrita no Metricool.</div><div class="card" style="margin-top:12px"><h2 class="section-title">Abrir contas oficiais</h2><p><a href="https://business.facebook.com/" target="_blank" rel="noopener noreferrer">Facebook + Instagram · Meta Business Suite</a> · <a href="https://www.tiktok.com/tiktokstudio" target="_blank" rel="noopener noreferrer">TikTok Studio</a> · <a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube Studio</a></p><small class="muted">Abre cada plataforma na sessão autenticada do navegador. Meta Business Suite gere Facebook e Instagram depois de ligares a Página e a conta profissional.</small></div>
 <div class="grid two" style="margin-top:16px">
  <div class="card">
   <h2 class="section-title">Preparar despacho</h2>
@@ -975,8 +985,7 @@ async function loadIntegrations(){
   const statusClass=x=>x?.circuit_open||x?.test_status==="failed"||/BLOQUEADO|POR CONFIRMAR|INDISPONÍVEL/i.test(String(x?.state||""))?"amber":x?.test_status==="success"?"green":"";
   const healthSummary=x=>x?.provider==="backblaze_b2"?(x?.diagnostic||"Diagnóstico HeadObject pendente"):x?.health_storage_status==="migration_required"?"Circuit breaker persistente: migration 0027 pendente":x?.health_storage_status==="unavailable"?"Circuit breaker persistente: armazenamento indisponível":!x?.health?.length?"Saúde persistente: sem registos":x.health.map(h=>h.channel.toUpperCase()+": "+(h.circuit_open?"circuito aberto":"circuito fechado")+" · "+h.consecutive_failures+" falha(s) consecutiva(s) · "+(h.last_latency_ms??"—")+" ms"+(h.last_error?" · "+String(h.last_error).slice(0,100):"")).join(" | ");
   const cards=[
-   ["Gemini","gemini",i.gemini,"STANDARD: "+(i.gemini?.fast_model||"gemini-3.5-flash-lite")+" · ADVANCED: "+(i.gemini?.complex_model||"gemini-4-hydrogen"),"GEMINI_API_KEY"],
-   ["Groq","groq",i.groq,"STANDARD: "+(i.groq?.standard_model||i.groq?.model||"não informado")+" · ADVANCED: "+(i.groq?.advanced_model||i.groq?.model||"não informado"),"GROQ_API_KEY · plano Free e quota do modelo confirmados separadamente"],
+   ["Gemini","gemini",i.gemini,"STANDARD: "+(i.gemini?.fast_model||"gemini-3.8-flash")+" · ADVANCED: "+(i.gemini?.complex_model||"gemini-4-hydrogen"),"GEMINI_API_KEY"],
    ["Z.AI · GLM","zai",i.zai,"STANDARD: "+(i.zai?.standard_model||"glm-4.7-flash")+" · ADVANCED: "+(i.zai?.advanced_model||"glm-4.5-flash")+" · Visão: "+(i.zai?.vision_model||"glm-4.6v-flash"),"Chave Standard API guardada como Secret ZAI_API_KEY. Os modelos têm preço público Free; a activação também exige confirmar os limites da conta."],
    ["Cloudflare Workers AI","workers_ai",i.workers_ai,"STANDARD: "+(i.workers_ai?.standard_model||"não informado")+" · ADVANCED: "+(i.workers_ai?.advanced_model||"não informado"),"Binding AI · plano gratuito, quota e overage verificados separadamente"],
    ["Tavily","tavily",i.tavily,"Pesquisa web para SCOUT e RESEARCH","TAVILY_API_KEY"],
@@ -987,7 +996,7 @@ async function loadIntegrations(){
   ];
   $("integrationGrid").innerHTML=cards.map(x=>{
    const modelOptions=i.gemini?.model_test_options||[];
-   const selectedModel=i.gemini?.fast_model||"gemini-3.5-flash-lite";
+   const selectedModel=i.gemini?.fast_model||"gemini-3.8-flash";
    const modelSelector=x[1]==="gemini"
     ?'<label class="muted" style="display:block;margin-top:10px;font-size:11px">Modelo explícito para teste</label><select class="field" data-provider-model-select="gemini" style="margin-top:5px">'+modelOptions.map(m=>'<option value="'+esc(m.model)+'" data-channel="'+esc(m.channel)+'" '+(m.model===selectedModel?'selected':'')+'>'+esc(m.model+(m.eligible?' · quota gratuita confirmada':' · bloqueado: quota não confirmada'))+'</option>').join("")+'</select><small class="muted" style="display:block;margin-top:5px">A selecção não contorna a política gratuita. Modelos sem quota confirmada são bloqueados antes de qualquer chamada externa.</small>'
     :"";
@@ -1026,7 +1035,7 @@ async function loadApprovals(){
 function workroomError(id,error){const el=$(id);if(el)el.innerHTML='<div class="empty">Falha de ligação: '+esc(error.message||error)+'</div>'}
 function workroomEmpty(id,message){$(id).innerHTML='<div class="empty">'+esc(message)+'</div>'}
 function quotaCard(name,provider,configured,detail){const status=configured?'<span class="pill green">Ligação configurada</span>':'<span class="pill amber">Não configurado</span>';return '<article class="card integration"><h3>'+esc(name)+'</h3>'+status+'<p style="min-height:0;margin:10px 0 6px">'+esc(detail)+'</p><div class="list-row"><span>Quota oficial / saldo</span><strong>Indisponível</strong></div><div class="list-row"><span>Consumo local</span><strong>Sem telemetria</strong></div><div class="list-row"><span>Renovação / histórico</span><strong>Não confirmado</strong></div><small class="muted">Fonte: configuração do Worker · '+(configured?'presença da integração, não prova quota':'sem credencial/binding detectado')+'</small></article>'}
-async function loadQuotaCenter(){try{const d=await req("/api/admin/integrations"),x=d.integrations||{};const rows=[["Google Gemini","gemini",!!x.gemini?.configured,"STANDARD: "+(x.gemini?.fast_model||"gemini-3.5-flash-lite")+" · ADVANCED: "+(x.gemini?.complex_model||"gemini-4-hydrogen")],["Groq","groq",!!x.groq?.configured,"Modelo: "+(x.groq?.model||"não informado")],["Cloudflare Workers AI","workers_ai",!!x.workers_ai?.configured,"Modelo avaliador: "+(x.workers_ai?.evaluator_model||"não informado")],["Tavily","tavily",!!x.tavily?.configured,"Pesquisa web; plano gratuito apenas quando aplicável"]];$("quotaCenter").innerHTML=rows.map(r=>quotaCard(r[0],r[1],r[2],r[3])).join("")}catch(e){workroomError("quotaCenter",e)}}
+async function loadQuotaCenter(){try{const d=await req("/api/admin/integrations"),x=d.integrations||{};const rows=[["Google Gemini","gemini",!!x.gemini?.configured,"STANDARD: "+(x.gemini?.fast_model||"gemini-3.8-flash")+" · ADVANCED: "+(x.gemini?.complex_model||"gemini-4-hydrogen")],["Cloudflare Workers AI","workers_ai",!!x.workers_ai?.configured,"Modelo avaliador: "+(x.workers_ai?.evaluator_model||"não informado")],["Tavily","tavily",!!x.tavily?.configured,"Pesquisa web; plano gratuito apenas quando aplicável"]];$("quotaCenter").innerHTML=rows.map(r=>quotaCard(r[0],r[1],r[2],r[3])).join("")}catch(e){workroomError("quotaCenter",e)}}
 async function loadVirtualWorkroom(){
  const jobs=[["agents",()=>req("/api/admin/agents")],["tasks",()=>req("/api/admin/tasks")],["events",()=>req("/api/admin/events")],["approvals",()=>req("/api/admin/approvals")]];
  const result=await Promise.allSettled(jobs.map(x=>x[1]()));
@@ -1098,21 +1107,38 @@ async function loadMediaAssets(){
   rows.innerHTML='<div class="error">'+esc(error.message)+'</div>';
  }
 }
+async function retryMediaOperation(label,operation,attempts=3){
+ let lastError;
+ for(let attempt=1;attempt<=attempts;attempt++){
+  try{return await operation()}
+  catch(error){
+   lastError=error;
+   const transient=!error.status||([408,425,429,500,502,503,504].includes(error.status)&&error.data?.retryable!==false);
+   if(!transient||attempt===attempts)throw error;
+   $("mediaUploadNotice").textContent=label+" falhou temporariamente. Nova tentativa automática "+(attempt+1)+"/"+attempts+"…";
+   await new Promise(resolve=>setTimeout(resolve,500*Math.pow(2,attempt-1)));
+  }
+ }
+ throw lastError||new Error("MEDIA_RETRY_FAILED");
+}
 async function uploadMediaFile(file,options={}){
  const mime=mediaMime(file);
  const requestId=options.requestId||mediaUploadRequestId||crypto.randomUUID();if(!options.requestId)mediaUploadRequestId=requestId;
- const start=await req("/api/admin/media-library/uploads",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({original_filename:file.name,content_type:mime,size_bytes:file.size,parent_asset_id:options.parent_asset_id||null,is_derived:options.is_derived===true,defer_analysis:options.defer_analysis===true,image_dimensions:options.image_dimensions||null})});
+ const start=await retryMediaOperation("Início do upload",()=>req("/api/admin/media-library/uploads",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({original_filename:file.name,content_type:mime,size_bytes:file.size,parent_asset_id:options.parent_asset_id||null,is_derived:options.is_derived===true,defer_analysis:options.defer_analysis===true,image_dimensions:options.image_dimensions||null})}));
  if(start.reused&&start.status==="stored")return {reused:true,asset_id:start.asset_id};
  options.onSession?.(start.asset_id,start);
  const chunkSize=Number(start.part_size)||10*1024*1024,total=Math.ceil(file.size/chunkSize);
  for(let index=0;index<total;index++){
   const chunk=file.slice(index*chunkSize,Math.min(file.size,(index+1)*chunkSize));
-  const response=await fetch(API+"/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/parts/"+(index+1),{method:"PUT",credentials:"same-origin",headers:{"X-Request-Id":requestId},body:chunk});
-  const data=await response.json().catch(()=>({}));
-  if(!response.ok){const error=new Error((data.error||"Falha no envio da parte")+" · HTTP "+response.status);error.status=response.status;error.data=data;throw error;}
+  await retryMediaOperation("Envio da parte "+(index+1),async()=>{
+   const response=await fetch(API+"/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/parts/"+(index+1),{method:"PUT",credentials:"same-origin",headers:{"X-Request-Id":requestId},body:chunk});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok){const error=new Error((data.error||"Falha no envio da parte")+" · HTTP "+response.status);error.status=response.status;error.data=data;throw error;}
+   return data;
+  });
   $("mediaUploadNotice").textContent="A carregar "+Math.round((index+1)/total*100)+"% · parte "+(index+1)+" de "+total;
  }
- const completed=await req("/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/complete",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({defer_analysis:options.defer_analysis===true,analysis_reason:options.analysis_reason||null,analysis_reason_label:options.analysis_reason_label||null})});
+ const completed=await retryMediaOperation("Conclusão do upload",()=>req("/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/complete",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({defer_analysis:options.defer_analysis===true,analysis_reason:options.analysis_reason||null,analysis_reason_label:options.analysis_reason_label||null})}));
  return {reused:false,...completed};
 }
 $("refreshMediaAssets").addEventListener("click",loadMediaAssets);
@@ -1185,19 +1211,29 @@ $("mediaAssetRows").addEventListener("click",async event=>{
  }catch(error){$("mediaUploadNotice").textContent=error.message+" · Se ficou em quarentena, repita a remoção."}
  finally{button.disabled=false}
 });
+let mediaDraftPollToken=0,mediaDraftPolls=0,mediaDraftPollAsset="";
 async function loadMediaDrafts(assetId){
- const panel=$("mediaAssetDetails");panel.dataset.assetId=assetId;panel.classList.remove("hidden");panel.innerHTML='<div class="empty">A carregar análise e rascunhos…</div>';
+ const pollToken=++mediaDraftPollToken,panel=$("mediaAssetDetails");
+ if(mediaDraftPollAsset!==assetId){mediaDraftPollAsset=assetId;mediaDraftPolls=0}
+ panel.dataset.assetId=assetId;panel.classList.remove("hidden");panel.innerHTML='<div class="empty">A carregar análise e rascunhos…</div>';
  try{
   const data=await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/drafts");
-  const analysis=data.analysis, drafts=data.drafts||[];
-  const summary=analysis?.summary_text||"A análise ainda está na fila de execução.";
-  panel.innerHTML='<div class="page-head"><div><h2 class="section-title">Análise e conteúdos preparados</h2><p class="muted">Estado da análise: '+esc(analysis?.status||"por iniciar")+' · '+esc(analysis?.model_id||"modelo por confirmar")+'</p></div><button class="btn ghost" type="button" data-media-retry="'+esc(assetId)+'">Repetir análise</button></div><div class="card" style="margin-bottom:14px"><h3>Resultado da análise</h3><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto">'+esc(summary)+'</pre></div><h3>Rascunhos por plataforma</h3>'+drafts.map(d=>{
-   const tags=(()=>{try{return JSON.parse(d.hashtags_json||"[]").join(", ")}catch{return ""}})();const editable=["draft","needs_review","rejected"].includes(d.status);
-   return '<form class="card media-draft-form" data-draft-id="'+esc(d.id)+'" style="margin:10px 0"><div class="page-head"><div><strong>'+esc(d.platform.toUpperCase())+'</strong><span class="muted"> · '+esc(d.status)+' · v'+esc(d.version)+'</span></div></div><label>Título<input class="field" name="title" value="'+esc(d.title||"")+'"></label><label>Texto da publicação<textarea class="field" name="post_text" rows="4">'+esc(d.post_text||"")+'</textarea></label><label>Guião / sequência<textarea class="field" name="script_text" rows="4">'+esc(d.script_text||"")+'</textarea></label><label>Hashtags<input class="field" name="hashtags" value="'+esc(tags)+'"></label><label>Direcção visual<textarea class="field" name="visual_direction" rows="3">'+esc(d.visual_direction||"")+'</textarea></label><label>Nota de revisão<input class="field" name="review_note" placeholder="Obrigatória se rejeitar"></label><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn secondary" type="button" data-media-save="'+esc(d.id)+'" '+(editable?"":"disabled")+'>Guardar edição</button><button class="btn" type="button" data-media-review="approved" data-draft-id="'+esc(d.id)+'" '+(editable?"":"disabled")+'>Aprovar rascunho</button><button class="btn danger" type="button" data-media-review="rejected" data-draft-id="'+esc(d.id)+'" '+(editable?"":"disabled")+'>Rejeitar</button></div><p class="muted">A aprovação é interna. Não publica, agenda nem envia para a plataforma.</p></form>';
+  const analysis=data.analysis,drafts=data.drafts||[],analysisTaskActive=["pending","in_progress","queued"].includes(analysis?.task_status)||analysis?.status==="queued";
+  const analysisFailure=analysis?.task_error||analysis?.review_note;
+  const summary=analysis?.summary_text|| (analysisFailure?"A análise falhou. Consulte o erro técnico apresentado abaixo.":analysisTaskActive?"A análise foi aceite e está à espera de execução. O estado será actualizado automaticamente.":"Ainda não existe resultado de análise.");
+  const analysisTaskInfo=analysis?.task_status?'<div class="muted">Tarefa: '+esc(analysis.task_status)+' · Tentativas: '+esc(analysis.attempt_count??0)+'/'+esc(analysis.max_attempts??3)+(analysis.completed_at?' · Concluída: '+esc(new Date(analysis.completed_at).toLocaleString("pt-PT")):'')+'</div>':"";
+  const analysisError=analysisFailure?'<div class="media-analysis-state">'+esc(analysisFailure)+'</div>':"";
+  panel.innerHTML='<div class="page-head"><div><h2 class="section-title">Análise e conteúdos preparados</h2><p class="muted">Estado da análise: '+esc(analysis?.status||"por iniciar")+' · Modelo: '+esc(analysis?.model_id||"por confirmar")+'</p>'+analysisTaskInfo+'</div><div style="display:flex;gap:7px;flex-wrap:wrap"><button class="btn ghost" type="button" data-media-refresh="'+esc(assetId)+'">Actualizar estado</button><button class="btn ghost" type="button" data-media-retry="'+esc(assetId)+'">Repetir análise</button></div></div><div class="card" style="margin-bottom:14px"><h3>Resultado da análise</h3>'+analysisError+'<pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto">'+esc(summary)+'</pre></div><h3>Rascunhos por plataforma</h3>'+drafts.map(d=>{
+   const tags=(()=>{try{return JSON.parse(d.hashtags_json||"[]").join(", ")}catch{return ""}})(),editable=["draft","needs_review","rejected"].includes(d.status),taskError=d.task_error?'<div class="media-analysis-state">'+esc(d.task_error)+'</div>':"";
+   const taskInfo=d.task_status?'<div class="muted">Execução: '+esc(d.task_status)+' · Tentativas: '+esc(d.attempt_count??0)+'/'+esc(d.max_attempts??3)+'</div>':"";
+   return '<form class="card media-draft-form" data-draft-id="'+esc(d.id)+'" style="margin:10px 0"><div class="page-head"><div><strong>'+esc(d.platform.toUpperCase())+'</strong><span class="muted"> · '+esc(d.status)+' · v'+esc(d.version)+'</span>'+taskInfo+taskError+'</div></div><label>Título<input class="field" name="title" value="'+esc(d.title||"")+'"></label><label>Texto da publicação<textarea class="field" name="post_text" rows="4">'+esc(d.post_text||"")+'</textarea></label><label>Guião / sequência<textarea class="field" name="script_text" rows="4">'+esc(d.script_text||"")+'</textarea></label><label>Hashtags<input class="field" name="hashtags" value="'+esc(tags)+'"></label><label>Direcção visual<textarea class="field" name="visual_direction" rows="3">'+esc(d.visual_direction||"")+'</textarea></label><label>Nota de revisão<input class="field" name="review_note" placeholder="Obrigatória se rejeitar"></label><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn secondary" type="button" data-media-save="'+esc(d.id)+'" '+(editable?"":"disabled")+'>Guardar edição</button><button class="btn" type="button" data-media-review="approved" data-draft-id="'+esc(d.id)+'" '+(editable?"":"disabled")+'>Aprovar rascunho</button><button class="btn danger" type="button" data-media-review="rejected" data-draft-id="'+esc(d.id)+'" '+(editable?"":"disabled")+'>Rejeitar</button></div><p class="muted">A aprovação é interna. Não publica, agenda nem envia para a plataforma.</p></form>';
   }).join("")||'<div class="empty">Os rascunhos ainda não foram produzidos. A análise precisa de terminar primeiro.</div>';
+  if(analysisTaskActive&&mediaDraftPolls<30){mediaDraftPolls++;setTimeout(()=>{if(pollToken===mediaDraftPollToken&&panel.dataset.assetId===assetId)loadMediaDrafts(assetId)},8000)}
  }catch(error){panel.innerHTML='<div class="error">'+esc(error.message)+'</div>'}
 }
 $("mediaAssetDetails").addEventListener("click",async event=>{
+ const refresh=event.target.closest("[data-media-refresh]");
+ if(refresh){await loadMediaDrafts(refresh.dataset.mediaRefresh);return}
  const retry=event.target.closest("[data-media-retry]"),save=event.target.closest("[data-media-save]"),review=event.target.closest("[data-media-review]");
  if(retry){
   const id=retry.dataset.mediaRetry;retry.disabled=true;

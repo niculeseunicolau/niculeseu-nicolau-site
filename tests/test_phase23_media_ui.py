@@ -68,6 +68,21 @@ class Phase23MediaUiTests(unittest.TestCase):
         self.assertIn('Ficheiro removido da biblioteca.', html)
         self.assertIn('error.data=d;throw error', html)
 
+    def test_upload_uses_bounded_retries_for_transient_failures(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn("async function retryMediaOperation(label,operation,attempts=3)", html)
+        self.assertIn("await retryMediaOperation(\"Envio da parte \"+(index+1)", html)
+        self.assertIn("error.data?.retryable!==false", html)
+        self.assertIn("await retryMediaOperation(\"Conclusão do upload\"", html)
+
+    def test_analysis_panel_exposes_task_status_and_failure_reason(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        library = (ROOT / "worker" / "media-library.js").read_text(encoding="utf-8")
+        self.assertIn("data-media-refresh", html)
+        self.assertIn("analysis?.task_error||analysis?.review_note", html)
+        self.assertIn("t.last_error AS task_error", library)
+        self.assertIn("t.status AS task_status", library)
+
     def test_audio_is_stored_without_paid_transcription(self):
         inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
         self.assertIn("MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED", inspector)

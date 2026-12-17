@@ -334,8 +334,8 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
  }
  if(getDrafts){
   const [analysis,drafts]=await Promise.all([
-   env.DB.prepare("SELECT status,summary_text,analysis_json,provider,model_id,review_note,updated_at FROM media_asset_analyses WHERE asset_id=?").bind(asset.id).first(),
-   env.DB.prepare("SELECT id,platform,task_id,title,post_text,script_text,hashtags_json,visual_direction,metadata_json,status,version,review_note,updated_at FROM media_asset_drafts WHERE asset_id=? ORDER BY platform").bind(asset.id).all()
+   env.DB.prepare("SELECT a.status,a.summary_text,a.analysis_json,a.provider,a.model_id,a.review_note,a.updated_at,t.status AS task_status,t.last_error AS task_error,t.attempt_count,t.max_attempts,t.available_at,t.completed_at FROM media_asset_analyses a LEFT JOIN tasks t ON t.id=a.task_id WHERE a.asset_id=?").bind(asset.id).first(),
+   env.DB.prepare("SELECT d.id,d.platform,d.task_id,d.title,d.post_text,d.script_text,d.hashtags_json,d.visual_direction,d.metadata_json,d.status,d.version,d.review_note,d.updated_at,t.status AS task_status,t.last_error AS task_error,t.attempt_count,t.max_attempts,t.available_at,t.completed_at FROM media_asset_drafts d LEFT JOIN tasks t ON t.id=d.task_id WHERE d.asset_id=? ORDER BY d.platform").bind(asset.id).all()
   ]);
   return reply(json,{analysis:analysis||null,drafts:drafts.results||[]},200);
  }
