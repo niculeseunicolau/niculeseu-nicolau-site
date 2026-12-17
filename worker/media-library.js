@@ -17,7 +17,7 @@ const MAX_PART=10*1024*1024,MIN_PART=5*1024*1024;
 
 export function classifyMediaStorageFailure(error) {
  const message=String(error?.message||error||"");
- const match=message.match(/^B2_S3_([A-Z_]+)_FAILED:(\\d{3})$/);
+ const match=message.match(/^B2_S3_([A-Z_]+)_FAILED:(\d{3})$/);
  if(match&&Number(match[2])===403){
   const operation=match[1];
   const readOperations=new Set(["HEAD_OBJECT","GET_OBJECT"]);
