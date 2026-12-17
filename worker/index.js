@@ -8,6 +8,7 @@ import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText, extractWorkersAiText } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
+import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
@@ -269,14 +270,19 @@ async function enqueueEventTask(env,agentCode,details){
  if(!agent)return {queued:false,reason:"agent_unavailable"};
  const idempotencyKey=("event:"+code+":"+eventKey).slice(0,180);
  const existing=await env.DB.prepare("SELECT id FROM tasks WHERE idempotency_key=?").bind(idempotencyKey).first();
- if(existing)return {queued:true,task_id:existing.id,reused:true};
+ if(existing){
+  if(details.parentTaskId)await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,?)").bind(uuid(),existing.id,details.parentTaskId,"event_trigger").run();
+  return {queued:true,task_id:existing.id,reused:true};
+ }
  const id=uuid(),correlationId=await tokenHash("correlation:"+idempotencyKey);
  const semantic=Array.isArray(details.semanticCriteria)?details.semanticCriteria.map(x=>String(x||"").trim().slice(0,240)).filter(x=>x.length>=5).slice(0,5):[];
  if(!semantic.length)semantic.push("A entrega deve cumprir o objectivo, usar apenas dados autorizados e não executar acções externas.");
  const criteria={deterministic:{min_length:80,max_length:12000},semantic};
- const inserted=await env.DB.prepare("INSERT OR IGNORE INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','event_trigger',?,?,?,?,'standard')")
-  .bind(id,String(details.title||"Tarefa gerada por evento").trim().slice(0,160),String(details.description||"").trim().slice(0,4000),agent.id,["low","normal","high","urgent"].includes(details.priority)?details.priority:"normal",details.parentTaskId||null,correlationId,JSON.stringify(criteria),idempotencyKey).run();
+ const executionChannel=["standard","advanced"].includes(details.executionChannel)?details.executionChannel:"standard";
+ const inserted=await env.DB.prepare("INSERT OR IGNORE INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','event_trigger',?,?,?,?,?)")
+  .bind(id,String(details.title||"Tarefa gerada por evento").trim().slice(0,160),String(details.description||"").trim().slice(0,4000),agent.id,["low","normal","high","urgent"].includes(details.priority)?details.priority:"normal",details.parentTaskId||null,correlationId,JSON.stringify(criteria),idempotencyKey,executionChannel).run();
  const row=await env.DB.prepare("SELECT id FROM tasks WHERE idempotency_key=?").bind(idempotencyKey).first();
+ if(row?.id&&details.parentTaskId)await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,?)").bind(uuid(),row.id,details.parentTaskId,"event_trigger").run();
  if(Number(inserted.meta?.changes||0)===1){
   await logEvent(env,{department:agent.department,type:"event.task_enqueued",actor_type:"system",actor_id:"event-trigger",entity_type:"task",entity_id:id,message:"Evento encaminhado para "+agent.name+": "+String(details.title||"Tarefa").slice(0,120),payload:{event_key:eventKey,agent_code:code,correlation_id:correlationId}});
  }
@@ -981,6 +987,7 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))"),
   env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
+ const automation=await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent});
  const processed=[];
  for(let slot=0;slot<2;slot++){
   const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
@@ -989,7 +996,8 @@ async function processScheduledTasks(env,cron){
   await executeTask(env,candidate.id,"scheduler");
   processed.push({task_id:candidate.id,agent_code:candidate.code});
  }
- return {processed:processed.length,tasks:processed,reason:processed.length?"scheduled_work_executed":"no_ready_task_for_scheduled_agent",minute,cron};
+ await syncAgentAutomationRuns(env).catch(()=>false);
+ return {processed:processed.length,tasks:processed,automation,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
@@ -1021,7 +1029,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
     phase25:["media_assets"],
     phase26:["media_library_assets","media_library_upload_parts","media_asset_analyses","media_asset_drafts","media_task_links"],
-    phase27:["provider_health"]
+    phase27:["provider_health"],
+    phase30:["agent_automation_schedules","agent_automation_runs"]
    };
    const requiredTables=Object.values(tableGroups).flat();
    const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
@@ -1033,6 +1042,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const activeTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1").first();
    const specialistTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1 AND template_key IN ('idea_to_copy','legal_review','financial_review','customer_negotiation')").first();
    const specialistMappings=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_role_mappings WHERE mapping_status='specialist_mapped' AND agent_code IN ('ANALYST','COMMUNITY','CREATOR','OPERATIONS','RESEARCH','SALES')").first();
+   const automationSchedules=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_automation_schedules WHERE enabled=1").first().catch(()=>({total:0}));
    const providerCount=configuredModelProviders(env).length;
    const evaluatorReady=providerCount>=2;
    const checks={
@@ -1050,7 +1060,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase25_owned_media_assets:phase25Missing.length||missingTablesFor("phase25").length?"pending":"ready",
     phase26_unified_media_library:phase26Missing.length||missingTablesFor("phase26").length?"pending":"ready",
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
-    phase30_specialist_agents:phase30Missing.length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
+    phase30_specialist_agents:phase30Missing.length||missingTablesFor("phase30").length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
+    phase30_automation:Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
     configured_ai_providers:providerCount
@@ -1069,7 +1080,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase25Missing.length||missingTablesFor("phase25").length?["phase25_owned_media_assets"]:[]),
     ...(phase26Missing.length||missingTablesFor("phase26").length?["phase26_unified_media_library"]:[]),
     ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[]),
-    ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[])
+    ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[]),
+    ...(checks.phase30_automation!=="ready"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
    if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,missing_tables:missingTables,blockers,feature_blockers:featureBlockers},503);
