@@ -162,7 +162,7 @@ test("B2 upload guard leaves a safety margin below the 10 GB free storage quota"
 
 const tigrisEnv = {
   TIGRIS_BUCKET_NAME: "pechoty-private-media",
-  TIGRIS_ACCESS_KEY_ID: "tid_123456789012345678901234567",
+  TIGRIS_ACCESS_KEY_ID: "tid_1234567890123456789012345678",
   TIGRIS_SECRET_ACCESS_KEY: "tsec_test-secret-key"
 };
 
@@ -201,7 +201,7 @@ test("Tigris PutObject uses virtual-hosted SigV4 with region auto and accepts it
     assert.equal(init.method, "PUT");
     assert.equal(parsed.hostname, "pechoty-private-media.t3.storage.dev");
     assert.equal(parsed.pathname, "/media/image-1.png");
-    assert.ok((headers.get("authorization") || "").includes("Credential=tid_123456789012345678901234567/"));
+    assert.ok((headers.get("authorization") || "").includes("Credential=tid_1234567890123456789012345678/"));
     assert.ok((headers.get("authorization") || "").includes("/auto/s3/aws4_request"));
     assert.equal(headers.get("content-type"), "image/png");
     return new Response(null, { status: 200, headers: { etag: "\"tigris-etag\"" } });
@@ -240,7 +240,7 @@ test("Tigris storage and request guards fail closed before free-tier overage", a
 
 test("Tigris rejects truncated access keys locally before sending an S3 request", () => {
   assert.throws(
-    () => createTigrisAdapter({ ...tigrisEnv, TIGRIS_ACCESS_KEY_ID: "tid_12345678901234567890123456" }, tigrisDb()),
+    () => createTigrisAdapter({ ...tigrisEnv, TIGRIS_ACCESS_KEY_ID: "tid_123456789012345678901234567" }, tigrisDb()),
     /TIGRIS_ACCESS_KEY_ID_INVALID_LENGTH_OR_FORMAT/
   );
   assert.throws(
