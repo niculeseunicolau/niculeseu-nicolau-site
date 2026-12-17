@@ -1,0 +1,34 @@
+# Pechoty — Agentes especializados e fluxos
+
+Mantêm-se os 12 agentes e os respectivos IDs. A especialização altera funções, competências, instruções, mapeamentos e currículos sem duplicar agentes nem eliminar histórico.
+
+| Agente | Responsabilidade |
+|---|---|
+| MOTHER | Orquestração, prioridades, tarefas, dependências e supervisão |
+| SCOUT | Pesquisa externa, tendências, concorrência e fontes verificáveis |
+| RESEARCH | Síntese, ideação automática, pontuação de oportunidades, briefs e prompts para CREATOR |
+| CREATOR | Copywriter, editor, roteiros, textos e prompts criativos |
+| ANALYST | Finanças, tesouraria, custos, margens, orçamento e previsões |
+| OPERATIONS | Jurídico/Legal Operations, fontes angolanas, conformidade e minutas |
+| SALES | Negociação, objecções, relações com clientes e respostas comerciais |
+| COMMUNITY | Escuta e gestão de redes, moderação e rascunhos de resposta |
+| SUPPORT | Triagem e resolução de pedidos de clientes |
+| MARKETING | Posicionamento, campanhas, distribuição e KPI |
+| PRODUCER | Produção audiovisual e controlo editorial/técnico |
+| ADMIN | Documentos, administração, permissões e auditoria |
+
+## Pipelines
+- **Ideia → Copywriter:** SCOUT pesquisa; RESEARCH gera e pontua ideias e cria prompts; CREATOR escreve; ANALYST revê.
+- **Análise Jurídica:** SCOUT reúne fontes angolanas; OPERATIONS analisa normas e riscos; ADMIN organiza dossier para revisão profissional.
+- **Análise Financeira:** ANALYST reconcilia valores, caixa, margens, ponto de equilíbrio e cenários; OPERATIONS lista controlos; ADMIN compila.
+- **Atendimento e Negociação:** SUPPORT faz triagem; SALES prepara estratégia e respostas; COMMUNITY adapta os rascunhos ao canal.
+
+Os fluxos reutilizam a fila durável, dependências, idempotência e revisão do Fundador. Nenhum fluxo autoriza envio, publicação, pagamentos, assinatura ou contratação.
+
+## Formação e custos
+Os 12 currículos existentes mantêm-se em estado draft até avaliação e aprovação; histórico preservado. Pesquisa jurídica e externa requer fontes reais. O painel diferencia credencial, plano gratuito e quota por modelo/canal. Groq GPT-OSS 20B está listado nas tabelas públicas Free, mas a conta precisa de confirmação do plano e do overage; Workers AI continua bloqueado sem confirmação do plano/overage. Fallback pago permanece desligado.
+
+## Backblaze B2
+`B2_S3_HEAD_OBJECT_FAILED:403` indica que o Worker não consegue fazer HEAD/GET. A Application Key usada pelo Worker precisa de `readFiles` e `writeFiles` no bucket `pechoty2`. O diagnóstico distingue permissões e preserva uploads `pending_upload`. Após corrigir a chave na consola B2, retomar a mesma sessão multipart se ainda estiver válida; validar upload, leitura/integridade e exclusão controlada.
+
+Migrações, tabelas e dados históricos (incluindo referências de providers antigos) não são apagados; remover resíduos só após confirmar que não existem dependências.

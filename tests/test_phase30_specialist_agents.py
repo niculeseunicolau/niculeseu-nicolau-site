@@ -1,0 +1,20 @@
+import unittest
+from pathlib import Path
+
+SQL = (Path(__file__).resolve().parents[1] / "migrations" / "0030_specialist_agents_and_workflows.sql").read_text(encoding="utf-8")
+
+class SpecialistMigrationTests(unittest.TestCase):
+    def test_reuses_existing_agents(self):
+        self.assertIn("WHERE code IN ('ANALYST','COMMUNITY','CREATOR','OPERATIONS','RESEARCH','SALES')", SQL)
+        self.assertNotIn("INSERT INTO agents", SQL)
+        self.assertNotIn("DELETE FROM agents", SQL)
+    def test_four_workflows_exist(self):
+        for key in ("idea_to_copy","legal_review","financial_review","customer_negotiation"):
+            self.assertIn("'" + key + "'", SQL)
+    def test_no_external_message_or_payment_grants(self):
+        self.assertIn('"read_only":true', SQL)
+        self.assertNotIn("messaging.send','allow',1", SQL)
+        self.assertNotIn("payment.execute','allow',1", SQL)
+
+if __name__ == "__main__":
+    unittest.main()
