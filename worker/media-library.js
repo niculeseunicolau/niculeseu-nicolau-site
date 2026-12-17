@@ -17,22 +17,11 @@ const MAX_PART=10*1024*1024,MIN_PART=5*1024*1024;
 
 export function classifyMediaStorageFailure(error) {
  const message=String(error?.message||error||"");
- const match=message.match(/^B2_S3_([A-Z_]+)_FAILED:(\d{3})$/);
+ const match=message.match(/^B2_S3_([A-Z_]+)_FAILED:(\\d{3})$/);
  if(match&&Number(match[2])===403){
-  const operation=match[1];
-  const readOperations=new Set(["HEAD_OBJECT","GET_OBJECT"]);
-  const writeOperations=new Set(["CREATE_MULTIPART","UPLOAD_PART","COMPLETE_MULTIPART","PUT_OBJECT","ABORT_MULTIPART","DELETE_OBJECT"]);
-  if(readOperations.has(operation))return {
-   error:"B2_READ_FILES_PERMISSION_REQUIRED",
-   required_capability:"readFiles",
-   detail:"A chave de aplicação do Backblaze B2 não permite ler o objecto. Active a capacidade readFiles para o bucket pechoty2; HEAD/GET são necessários para validar, pré-visualizar e ler ficheiros privados. O registo do upload foi preservado para recuperação.",
-   retryable:true,
-   preserve_upload_state:true
-  };
-  if(writeOperations.has(operation))return {
-   error:"B2_WRITE_FILES_PERMISSION_REQUIRED",
-   required_capability:"writeFiles",
-   detail:"A chave de aplicação do Backblaze B2 não permite concluir a operação de escrita. Active writeFiles para o bucket pechoty2. O estado actual do upload foi preservado para recuperação.",
+  return {
+   error:"B2_ACCESS_FORBIDDEN",
+   detail:"O Backblaze B2 devolveu HTTP 403. Isto pode indicar conta suspensa/restrita ou permissões/escopo insuficientes da chave. Confirme primeiro o estado da conta B2 na consola e só depois as capacidades readFiles/writeFiles da chave. Não elimine nem reinicie a sessão: o estado do upload foi preservado para retoma.",
    retryable:true,
    preserve_upload_state:true
   };
