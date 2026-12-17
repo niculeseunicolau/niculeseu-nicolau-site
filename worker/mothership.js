@@ -15,7 +15,6 @@ export const CHANNEL_POLICIES = Object.freeze({
     defaultModelClass: "fast",
     models: Object.freeze({
       gemini: "gemini-3.8-flash",
-      groq: "openai/gpt-oss-20b",
       zai: "glm-4.7-flash",
       workers_ai: "@cf/zai-org/glm-4.7-flash",
       openrouter: "z-ai/glm-5.3:free"
@@ -133,7 +132,6 @@ export function providerBillingIsFree(env, provider) {
   const key = String(provider || "").toLowerCase();
   const flagByProvider = {
     gemini: ["GEMINI_FREE_QUOTA_CONFIRMED", "GEMINI_BILLING_MODE"],
-    groq: ["GROQ_FREE_QUOTA_CONFIRMED", "GROQ_BILLING_MODE"],
     workers_ai: ["WORKERS_AI_FREE_QUOTA_CONFIRMED", "WORKERS_AI_BILLING_MODE"],
     zai: ["ZAI_FREE_QUOTA_CONFIRMED", "ZAI_BILLING_MODE"],
      openrouter: ["OPENROUTER_FREE_QUOTA_CONFIRMED", "OPENROUTER_BILLING_MODE"]
@@ -155,9 +153,6 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
       "gemini-3.5-flash-lite": "GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED",
       "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED",
       "gemini-4-hydrogen": "GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"
-    },
-    groq: {
-      "openai/gpt-oss-20b": "GROQ_MODEL_OPENAI_GPT_OSS_20B_FREE_CONFIRMED"
     },
     workers_ai: {
       "@cf/zai-org/glm-4.7-flash": "WORKERS_AI_MODEL_GLM_47_FLASH_FREE_CONFIRMED",
@@ -182,7 +177,6 @@ export function modelAllowedForChannel(channel, provider, model) {
   if (provider === "gemini") {
     return value === expected;
   }
-  if (provider === "groq") return value === expected;
   if (provider === "workers_ai") {
     return value === expected || value === "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
   }
@@ -196,7 +190,6 @@ export function modelAllowedForChannel(channel, provider, model) {
 export function providerCredentialIsPresent(env, provider) {
   if (provider === "workers_ai") return Boolean(env.AI);
   if (provider === "gemini") return Boolean(env.GEMINI_API_KEY);
-  if (provider === "groq") return Boolean(env.GROQ_API_KEY);
   if (provider === "zai") return Boolean(env.ZAI_API_KEY);
   if (provider === "openrouter") return Boolean(env.OPENROUTER_API_KEY);
   return false;
@@ -216,11 +209,10 @@ export function eligibleProviders(env, channel, registry, modelResolver) {
 
 export function providerFallbackOrder(requested) {
   const provider = String(requested || "").trim().toLowerCase();
-  if (provider === "groq") return ["gemini", "zai", "workers_ai", "openrouter"];
-  if (provider === "gemini") return ["zai", "workers_ai", "groq", "openrouter"];
-  if (provider === "zai") return ["gemini", "workers_ai", "groq", "openrouter"];
-  if (provider === "openrouter") return ["gemini", "zai", "workers_ai", "groq"];
-  return ["zai", "gemini", "groq", "openrouter"];
+  if (provider === "gemini") return ["zai", "workers_ai", "openrouter"];
+  if (provider === "zai") return ["gemini", "workers_ai", "openrouter"];
+  if (provider === "openrouter") return ["gemini", "zai", "workers_ai"];
+  return ["zai", "gemini", "openrouter"];
 }
 
 export function filterChannelTools(tools, agentCode, channel, env) {
