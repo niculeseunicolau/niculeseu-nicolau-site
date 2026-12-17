@@ -157,7 +157,9 @@ const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:
 if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) process.exit(4);
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
 if (scoutRuntime.provider !== "groq" || scoutRuntime.model !== "openai/gpt-oss-20b" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) process.exit(5);
-const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
+const unconfirmedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
+if (!unconfirmedSearchRuntime.researchBlocked) process.exit(15);
+const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.model !== "gemini-3.5-flash-lite" || approvedSearchRuntime.allowFallback !== true) process.exit(11);
 const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"RESEARCH",model_provider:"workers_ai",model_id:"model"});
 if (!noSearchKey.researchBlocked) process.exit(12);
