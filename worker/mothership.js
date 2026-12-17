@@ -29,7 +29,6 @@ export const CHANNEL_POLICIES = Object.freeze({
     defaultModelClass: "complex",
     models: Object.freeze({
       gemini: "gemini-4-hydrogen",
-      groq: "openai/gpt-oss-20b",
       zai: "glm-4.5-flash",
       workers_ai: "@cf/zai-org/glm-4.7-flash",
       openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free"
