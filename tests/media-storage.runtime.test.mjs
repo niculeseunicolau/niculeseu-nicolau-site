@@ -5,7 +5,9 @@ import {
   createBackblazeB2Adapter,
   hasBackblazeB2Config,
   mediaStorageConfigured,
-  resolveMediaBucket
+  resolveMediaBucket,
+  checkB2StorageHeadroom,
+  B2_FREE_STORAGE_GUARD_BYTES
 } from "../worker/media-storage.js";
 
 globalThis.crypto ||= webcrypto;
@@ -131,4 +133,21 @@ test("B2 endpoint and object-key validation reject unsafe configuration", async 
   assert.throws(() => createBackblazeB2Adapter({ ...env, B2_S3_ENDPOINT: "http://s3.us-west-004.backblazeb2.com" }), /B2_S3_ENDPOINT_INVALID/);
   const bucket = createBackblazeB2Adapter(env);
   await assert.rejects(() => bucket.get("../outside"), /B2_OBJECT_KEY_INVALID/);
+});
+
+test("B2 upload guard leaves a safety margin below the 10 GB free storage quota", async () => {
+  const dbWithBytes = value => ({
+    prepare() {
+      return { first: async () => ({ stored_bytes: value }) };
+    }
+  });
+  const allowed = await checkB2StorageHeadroom(env, dbWithBytes(0), 1024 * 1024);
+  assert.equal(allowed.allowed, true);
+  assert.equal(allowed.limit_bytes, B2_FREE_STORAGE_GUARD_BYTES);
+  const blocked = await checkB2StorageHeadroom(env, dbWithBytes(B2_FREE_STORAGE_GUARD_BYTES - 5), 10);
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.reason, undefined);
+  const failedClosed = await checkB2StorageHeadroom(env, { prepare() { throw new Error("D1 unavailable"); } }, 1);
+  assert.equal(failedClosed.allowed, false);
+  assert.equal(failedClosed.reason, "B2_STORAGE_QUOTA_CHECK_FAILED");
 });
