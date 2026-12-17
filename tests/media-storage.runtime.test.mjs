@@ -171,7 +171,7 @@ test("B2 presigned GET URLs use the configured region, bucket path and short exp
   assert.equal(signed.hostname, "s3.eu-central-003.backblazeb2.com");
   assert.equal(signed.pathname, "/pechoty2/library/video/clip%20one.mp4");
   assert.equal(signed.searchParams.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
-  assert.match(signed.searchParams.get("X-Amz-Credential") || "", /^test-key-id\\/\\d{8}\\/eu-central-003\\/s3\\/aws4_request$/);
+  assert.match(signed.searchParams.get("X-Amz-Credential") || "", /^test-key-id\/\d{8}\/eu-central-003\/s3\/aws4_request$/);
   assert.equal(signed.searchParams.get("X-Amz-Expires"), "600");
   assert.equal(signed.searchParams.get("X-Amz-SignedHeaders"), "host");
   assert.match(signed.searchParams.get("X-Amz-Signature") || "", /^[a-f0-9]{64}$/);
