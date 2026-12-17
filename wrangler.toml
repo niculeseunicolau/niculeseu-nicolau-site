@@ -4,8 +4,8 @@ compatibility_date = "2026-12-08"
 workers_dev = true
 
 [vars]
-GEMINI_MODEL = "gemini-3.5-flash-lite"
-GEMINI_STANDARD_MODEL = "gemini-3.5-flash-lite"
+GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_STANDARD_MODEL = "gemini-3.8-flash"
 GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"
 GROQ_MODEL = "openai/gpt-oss-20b"
 ZAI_STANDARD_MODEL = "glm-4.7-flash"
@@ -86,8 +86,8 @@ binding = "AI"
 
 # Isolated preview bindings. Never point previews at production D1.
 [previews.vars]
-GEMINI_MODEL = "gemini-3.5-flash-lite"
-GEMINI_STANDARD_MODEL = "gemini-3.5-flash-lite"
+GEMINI_MODEL = "gemini-3.8-flash"
+GEMINI_STANDARD_MODEL = "gemini-3.8-flash"
 GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"
 GROQ_MODEL = "openai/gpt-oss-20b"
 ZAI_STANDARD_MODEL = "glm-4.7-flash"
