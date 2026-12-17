@@ -1,5 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
-import { handleMediaLibraryRequest } from "./media-library.js";
+import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
 import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
@@ -990,6 +990,7 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))"),
   env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
+ const mediaCleanup=await expireStaleMediaUploads(env,{mediaBucket:resolveMediaBucket(env),logEvent});
  const automation=await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent});
  const processed=[];
  for(let slot=0;slot<2;slot++){
@@ -1000,7 +1001,7 @@ async function processScheduledTasks(env,cron){
   processed.push({task_id:candidate.id,agent_code:candidate.code});
  }
  await syncAgentAutomationRuns(env).catch(()=>false);
- return {processed:processed.length,tasks:processed,automation,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
+ return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
