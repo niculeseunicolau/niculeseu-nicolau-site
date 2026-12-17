@@ -439,6 +439,14 @@ export function createBackblazeB2Adapter(env = {}) {
 
 export function createTigrisAdapter(env = {}, db = env.DB) {
   if (!hasTigrisConfig(env)) throw new Error("TIGRIS_CONFIGURATION_INCOMPLETE");
+  const accessKey = String(env.TIGRIS_ACCESS_KEY_ID).trim();
+  const secretKey = String(env.TIGRIS_SECRET_ACCESS_KEY);
+  if (accessKey.length !== 32 || !accessKey.startsWith("tid_")) {
+    throw new Error("TIGRIS_ACCESS_KEY_ID_INVALID_LENGTH_OR_FORMAT");
+  }
+  if (!secretKey.startsWith("tsec_")) {
+    throw new Error("TIGRIS_SECRET_ACCESS_KEY_INVALID_FORMAT");
+  }
   const base = createBackblazeB2Adapter({
     B2_S3_ENDPOINT: String(env.TIGRIS_S3_ENDPOINT || "https://t3.storage.dev"),
     B2_REGION: String(env.TIGRIS_REGION || "auto"),
