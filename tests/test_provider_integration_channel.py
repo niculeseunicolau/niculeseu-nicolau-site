@@ -33,7 +33,6 @@ class ProviderIntegrationChannelTests(unittest.TestCase):
         # Let runModel fall back to another eligible provider instead of retrying the same POST.
         for provider_config in (
             '{provider:"Gemini",timeoutMs:90000,maxAttempts:1}',
-            '{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:1}',
             '{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
             '{provider:"Z.AI Vision",timeoutMs:120000,maxAttempts:1}',
             '{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
