@@ -162,3 +162,18 @@ test("Backblaze pechoty2 configuration is selected when no R2 binding exists", (
   assert.equal(typeof bucket.delete, "function");
   assert.equal(resolveMediaBucket(env) !== null, true);
 });
+
+
+test("B2 presigned GET URLs use the configured region, bucket path and short expiry", async () => {
+  const bucket = createBackblazeB2Adapter(env);
+  const signed = new URL(await bucket.presignGet("library/video/clip one.mp4", 600));
+  assert.equal(signed.protocol, "https:");
+  assert.equal(signed.hostname, "s3.eu-central-003.backblazeb2.com");
+  assert.equal(signed.pathname, "/pechoty2/library/video/clip%20one.mp4");
+  assert.equal(signed.searchParams.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
+  assert.match(signed.searchParams.get("X-Amz-Credential") || "", /^test-key-id\\/\\d{8}\\/eu-central-003\\/s3\\/aws4_request$/);
+  assert.equal(signed.searchParams.get("X-Amz-Expires"), "600");
+  assert.equal(signed.searchParams.get("X-Amz-SignedHeaders"), "host");
+  assert.match(signed.searchParams.get("X-Amz-Signature") || "", /^[a-f0-9]{64}$/);
+  await assert.rejects(() => bucket.presignGet("library/video/clip.mp4", 30), /B2_PRESIGNED_EXPIRY_INVALID/);
+});
