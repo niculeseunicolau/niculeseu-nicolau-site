@@ -236,3 +236,15 @@ test("Tigris storage and request guards fail closed before free-tier overage", a
   assert.equal(TIGRIS_FREE_CLASS_B_REQUEST_GUARD, 80000);
   await assert.rejects(() => reserveTigrisRequest(null, "PUT"), /TIGRIS_USAGE_GUARD_UNAVAILABLE/);
 });
+
+
+test("Tigris rejects truncated access keys locally before sending an S3 request", () => {
+  assert.throws(
+    () => createTigrisAdapter({ ...tigrisEnv, TIGRIS_ACCESS_KEY_ID: "tid_12345678901234567890123456" }, tigrisDb()),
+    /TIGRIS_ACCESS_KEY_ID_INVALID_LENGTH_OR_FORMAT/
+  );
+  assert.throws(
+    () => createTigrisAdapter({ ...tigrisEnv, TIGRIS_SECRET_ACCESS_KEY: "invalid" }, tigrisDb()),
+    /TIGRIS_SECRET_ACCESS_KEY_INVALID_FORMAT/
+  );
+});
