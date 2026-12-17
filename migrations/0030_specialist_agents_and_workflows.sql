@@ -29,13 +29,13 @@ UPDATE agents SET
  updated_by='migration:0030',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
 WHERE code IN ('ANALYST','COMMUNITY','CREATOR','OPERATIONS','RESEARCH','SALES');
 
-UPDATE agent_role_mappings SET domain_key='finance_control',profile_key='financial_management',mapping_status='specialist_mapped',mapping_note='Análise e preparação financeira; sem transacções externas.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='ANALYST';
-UPDATE agent_role_mappings SET domain_key='social_community',profile_key='social_listening_and_response_drafts',mapping_status='specialist_mapped',mapping_note='Gestão de redes e comunidade com rascunhos e aprovação humana.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='COMMUNITY';
-UPDATE agent_role_mappings SET domain_key='creative_copywriting',profile_key='copywriter_editor',mapping_status='specialist_mapped',mapping_note='Copywriting e prompts em colaboração com RESEARCH.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='CREATOR';
-UPDATE agent_role_mappings SET domain_key='legal_compliance',profile_key='legal_operations_angola',mapping_status='specialist_mapped',mapping_note='Pesquisa jurídica e minutas para revisão profissional.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='OPERATIONS';
-UPDATE agent_role_mappings SET domain_key='intelligence_ideation',profile_key='research_ideation_prompt_briefs',mapping_status='specialist_mapped',mapping_note='Pesquisa, ideação e handoff para Copywriter.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='RESEARCH';
-UPDATE agent_role_mappings SET domain_key='sales_negotiation',profile_key='customer_negotiation_relationships',mapping_status='specialist_mapped',mapping_note='Negociação e respostas preparadas; sem envio ou aceitação de termos.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='SALES';
-UPDATE agent_role_mappings SET domain_key='market_intelligence',profile_key='source_research',mapping_status='specialist_mapped',mapping_note='Pesquisa externa com evidências para os restantes agentes.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='SCOUT';
+UPDATE agent_role_mappings SET domain_key='finance_control',profile_key='financial_management',mapping_status='legacy_mapped',mapping_note='Análise e preparação financeira; sem transacções externas.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='ANALYST';
+UPDATE agent_role_mappings SET domain_key='social_community',profile_key='social_listening_and_response_drafts',mapping_status='legacy_mapped',mapping_note='Gestão de redes e comunidade com rascunhos e aprovação humana.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='COMMUNITY';
+UPDATE agent_role_mappings SET domain_key='creative_copywriting',profile_key='copywriter_editor',mapping_status='legacy_mapped',mapping_note='Copywriting e prompts em colaboração com RESEARCH.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='CREATOR';
+UPDATE agent_role_mappings SET domain_key='legal_compliance',profile_key='legal_operations_angola',mapping_status='legacy_mapped',mapping_note='Pesquisa jurídica e minutas para revisão profissional.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='OPERATIONS';
+UPDATE agent_role_mappings SET domain_key='intelligence_ideation',profile_key='research_ideation_prompt_briefs',mapping_status='legacy_mapped',mapping_note='Pesquisa, ideação e handoff para Copywriter.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='RESEARCH';
+UPDATE agent_role_mappings SET domain_key='sales_negotiation',profile_key='customer_negotiation_relationships',mapping_status='legacy_mapped',mapping_note='Negociação e respostas preparadas; sem envio ou aceitação de termos.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='SALES';
+UPDATE agent_role_mappings SET domain_key='market_intelligence',profile_key='source_research',mapping_status='legacy_mapped',mapping_note='Pesquisa externa com evidências para os restantes agentes.',mapped_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_code='SCOUT';
 
 UPDATE agent_training_modules SET title='Formação profissional — Finanças e Controlo',domain='Análise financeira, tesouraria e controlo de gestão',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_id=(SELECT id FROM agents WHERE code='ANALYST') AND module_key='core-professional';
 UPDATE agent_training_modules SET title='Formação profissional — Redes e Comunidade',domain='Escuta social e respostas por canal',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE agent_id=(SELECT id FROM agents WHERE code='COMMUNITY') AND module_key='core-professional';
@@ -66,7 +66,7 @@ UPDATE agent_training_modules SET competencies_json='["negociação consultiva",
 -- Retire optional providers that are not used by the approved social workflow.
 -- Preserve rows for audit/history; the UI hides retired providers.
 UPDATE social_hub_providers
-SET status='retired',
+SET status='disabled',
     description='Descontinuado do fluxo operacional Pechoty; registo histórico preservado.',
     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
 WHERE provider_key IN ('buffer','zernio') AND status='not_configured';
