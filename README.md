@@ -13,7 +13,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Dados operacionais | Cloudflare D1 `niculeseu-company-crm` |
 | Orquestração | Uma IA Mãe (MOTHER), um Worker e uma base D1 |
 | Canais de execução | STANDARD e ADVANCED; são políticas lógicas, não sistemas separados |
-| Armazenamento de ficheiros | R2 previsto, ainda não activado |
+| Armazenamento de ficheiros | Adaptador Tigris S3 em validação; bucket e credenciais ainda pendentes |
 | Fuso de operação | `Africa/Luanda` |
 
 O deployment de produção do Pages `c404cfb2-dfd8-41bf-b8b6-4394a0a67cf3` foi concluído com estado `success`, associado ao commit `0810e90d763efdc1b1924394f971a193fa11fefd`. O Worker `niculeseu-company-api` está na versão `0c2de81a-2bde-4da2-aed2-4813ef443104`, com 100% do tráfego no deployment `752775f8-e563-49f1-afc9-0dbdd89ca0d9`. Um deploy automático não significa que todas as integrações externas estejam activas.
@@ -71,15 +71,18 @@ A integração Z.AI usa a API de Chat Completions:
 
 A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas colunas de entrada, entrada em cache, armazenamento em cache e saída. Gratuito não significa ilimitado: a conta continua sujeita a quotas, concorrência, limites de ficheiro e políticas de utilização. A documentação de GLM-4.6V anuncia entrada multimodal para imagem, vídeo, texto e ficheiros, com contexto de 128K. Fontes oficiais: [preços Z.AI](https://docs.z.ai/guides/overview/pricing), [Chat Completions](https://docs.z.ai/api-reference/llm/chat-completion) e [GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v).
 
-**Credencial:** guardar `ZAI_API_KEY` como Secret no Worker `niculeseu-company-api`. Nunca guardar o valor em código, HTML, `wrangler.toml`, GitHub, D1 ou no navegador. A configuração de produção foi consultada: `ZAI_API_KEY` ainda não existe como Secret, pelo que as chamadas directas Z.AI permanecem bloqueadas até à configuração da chave Standard Model API. A presença da chave, por si só, não prova uma chamada bem-sucedida nem a quota disponível.
+**Credencial:** o binding Secret `ZAI_API_KEY` existe no Worker de produção. O valor permanece oculto e nunca deve ser guardado em código, HTML, `wrangler.toml`, GitHub, D1 ou no navegador. A presença do Secret não prova uma chamada bem-sucedida; ainda falta uma execução real registada na telemetria.
 
 ### Outros fornecedores
 
-- Gemini e Groq têm secret bindings presentes, mas billing/quota continuam `unknown` e as flags de gratuitidade estão `false`; a política de dados da Gemini também não foi aceite. Workers AI tem binding `AI`, mas quota gratuita e ausência de overage não estão confirmadas. Nenhum dos três é elegível para execução neste momento.
-- Não existe fallback pago.
-- Tavily fica bloqueado enquanto a quota gratuita e a ausência de overage não estiverem confirmadas.
-- O serviço Z.AI GLM-ASR é distinto dos modelos GLM Flash e tem tarifário próprio. A transcrição automática de áudio não está activada sob a regra de custo zero.
-- A pesquisa web integrada da Z.AI, geração de imagem e geração de vídeo também têm preços próprios; não são invocadas pelo fluxo editorial nem pelo plano de comando.
+- **Gemini:** Secret presente; billing `free`, quota global e aceitação da política de dados confirmadas na configuração de produção. Os modelos 3.5 Flash-Lite e 4 Hydrogen estão configurados; o 3.8 Flash foi reactivado na configuração versionada. A elegibilidade gratuita não substitui o teste real da API.
+- **Groq:** Secret presente. O modelo foi alinhado para `openai/gpt-oss-20b`, que consta dos limites do plano Free; o plano efectivo da conta ainda não foi confirmado, pelo que as flags de execução permanecem bloqueadas.
+- **Workers AI:** binding `AI` presente e GLM-4.7 Flash seleccionado. A Cloudflare oferece 10.000 Neurons/dia sem custo no plano Free; o plano efectivo da conta e o bloqueio de overage ainda não foram verificados. A rota permanece bloqueada para evitar consumo pago inesperado.
+- **OpenRouter:** Secret presente; rota `openrouter/free`, modo gratuito e bloqueio de overage configurados. Falta prova de uma chamada real.
+- **Tavily:** Secret presente; quota gratuita e bloqueio de overage configurados. Falta prova de uma pesquisa real.
+- **Z.AI:** Secret presente e modelos Flash configurados; falta prova de uma chamada real.
+- Não existe fallback pago. `provider_health` e `provider_usage_daily` estavam vazias na auditoria, pelo que ainda não há evidência persistida de testes recentes.
+- O serviço Z.AI GLM-ASR, geração de imagem/vídeo e ferramentas de grounding pagas não são activados sob a regra de custo zero.
 
 ## Biblioteca multimédia e produção editorial
 
@@ -95,7 +98,7 @@ O código da Fase 17 prepara ingestão multipart privada, validação do tipo re
 
 O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
 
-**Estado de produção:** a migration `0026_unified_media_library` está aplicada e a estrutura da biblioteca existe. Uploads novos, pré-visualização e remoção continuam bloqueados porque não existe binding `MEDIA_BUCKET` e R2 está desactivado na conta. Não activar R2 enquanto não existir um caminho verificável de custo zero, pois os limites incluídos não garantem ausência de cobranças por overage. Os registos antigos não são apagados pela nova migration.
+**Estado de produção:** a migration `0026_unified_media_library` está aplicada e a estrutura da biblioteca existe. O adaptador Tigris está a ser acrescentado com S3 Signature V4, endereçamento virtual-hosted e multipart. A activação depende da criação de um bucket privado dedicado e da configuração dos Secrets `TIGRIS_ACCESS_KEY_ID` e `TIGRIS_SECRET_ACCESS_KEY`, além da variável `TIGRIS_BUCKET_NAME`. O código impõe margens de segurança de 4 GiB, 8.000 pedidos Class A e 80.000 Class B por mês, abaixo dos limites gratuitos publicados pela Tigris. Até à configuração e teste das credenciais, os uploads permanecem bloqueados. R2 continua desactivado. Os registos antigos não são apagados.
 
 Áudio pode ser recebido e guardado quando o armazenamento estiver disponível, mas não é apresentado como transcrito/analisado sem um fornecedor ASR efectivamente gratuito. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
 
@@ -118,7 +121,7 @@ O Fundador pode apagar um artefacto Markdown individual. A operação é auditad
 
 ## Estado da D1 de produção e migrações
 
-A D1 de produção foi actualizada em 16-12-2026 até `0027_provider_resilience`. Antes da aplicação, um snapshot foi restaurado numa D1 isolada (`niculeseu-company-crm-restore-20261216`); as 48 tabelas e 355 registos do snapshot coincidiram nas contagens com a origem. As migrações `0022`–`0027` foram primeiro testadas nessa cópia e depois aplicadas em produção. Permanecem exactamente 12 agentes activos.
+A D1 de produção foi actualizada até `0028_openrouter_provider_usage` em 17-12-2026. A cópia isolada `niculeseu-company-crm-restore-20261216` permanece preservada; a cópia `niculeseu-company-crm-restore-20261217` foi usada para testar a migration 0028 e está destinada a previews. Foram comparadas as contagens das 59 tabelas operacionais entre produção e a cópia preservada, sem diferenças. Produção mantém 12 agentes, 15 tarefas, 59 eventos operacionais e 5 pipelines.
 
 | Migração | Objectivo | Estado em produção |
 |---|---|---|
@@ -140,8 +143,10 @@ A D1 de produção foi actualizada em 16-12-2026 até `0027_provider_resilience`
 | `0025_owned_media_assets` | Propriedade e gestão dos assets multimédia | Aplicada e verificada |
 | `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Aplicada e verificada |
 | `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Aplicada e verificada |
+| `0028_openrouter_provider_usage` | Permite telemetria diária do OpenRouter sem perder agregados anteriores | Aplicada e verificada em 17-12-2026 |
+| `0029_tigris_storage_usage` | Guarda mensal de pedidos Tigris Class A/B | Em validação antes da aplicação em produção |
 
-A D1 antiga de teste criada em 12-12 continua a ser uma cópia desactualizada e não deve ser usada como backup. A cópia isolada de 16-12 contém o snapshot de produção e as migrações `0022`–`0027` testadas; permanece separada da base operacional.
+A D1 antiga de teste criada em 12-12 continua desactualizada e não deve ser usada como backup. A cópia isolada de 16-12 permanece preservada sem alterações; a cópia de 17-12 é ambiente de teste/preview e pode receber migrations de validação. Ambas permanecem separadas da base operacional.
 
 **Regra de recuperação:** a cópia isolada de 16-12 é a referência de restauro actual e foi validada por comparação das 48 tabelas e 355 registos. Está no mesmo fornecedor Cloudflare, não é uma cópia off-site. Antes de alterações destrutivas futuras, manter uma exportação SQL descarregada e preservada fora do serviço de origem, além da cópia D1 isolada; não confundir bookmark ou URL temporário com ficheiro de backup.
 
