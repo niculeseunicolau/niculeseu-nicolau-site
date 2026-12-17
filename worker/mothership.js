@@ -14,7 +14,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     maxOutputTokens: 3072,
     defaultModelClass: "fast",
     models: Object.freeze({
-      gemini: "gemini-3.5-flash-lite",
+      gemini: "gemini-3.8-flash",
       groq: "openai/gpt-oss-20b",
       zai: "glm-4.7-flash",
       workers_ai: "@cf/zai-org/glm-4.7-flash",
@@ -180,7 +180,7 @@ export function modelAllowedForChannel(channel, provider, model) {
   const value = String(model || "").trim();
   if (!expected || !value) return false;
   if (provider === "gemini") {
-    return value === expected || (lane === "standard" && value === "gemini-3.8-flash") || value === "gemini-3.5-flash-lite" || (lane === "advanced" && value === "gemini-4-hydrogen");
+    return value === expected;
   }
   if (provider === "groq") return value === expected;
   if (provider === "workers_ai") {
