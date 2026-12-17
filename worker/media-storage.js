@@ -442,7 +442,7 @@ export function createTigrisAdapter(env = {}, db = env.DB) {
   });
   const safe = fn => async (...args) => {
     try { return await fn(...args); }
-    catch (error) { throw new Error(String(error?.message || error).replace(/\\bB2_/g, "TIGRIS_")); }
+    catch (error) { throw new Error(String(error?.message || error).replace(/\bB2_/g, "TIGRIS_")); }
   };
   return Object.freeze({
     put: safe(base.put.bind(base)),
