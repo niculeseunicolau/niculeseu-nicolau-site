@@ -262,7 +262,7 @@ async function logEvent(env,event){
  .bind(uuid(),event.department||"Direcção",event.type||"system.event",event.actor_type||"system",event.actor_id||null,event.entity_type||null,event.entity_id||null,event.message||event.type||"Evento",JSON.stringify(event.payload||{})).run();
 }
 
-async async function enqueueEventTask(env,agentCode,details){
+async function enqueueEventTask(env,agentCode,details){
  const code=String(agentCode||"").trim().toUpperCase();
  const eventKey=String(details.eventKey||"").trim().slice(0,120);
  if(!eventKey)return {queued:false,reason:"event_key_required"};
@@ -413,7 +413,7 @@ function getAgentRuntimeConfig(env,agent){
  const taskClass=channel==="advanced"?"complex":"fast";
  const model=getProviderModel(env,provider,taskClass,channel);
  if(!modelAllowedForChannel(channel,provider,model))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+provider+":"+channel+":"+String(model));
- if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY||!tavilyFreeOnlyAllowed(env)};
+ if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY||env.TAVILY_FREE_QUOTA_CONFIRMED!==\"true\"||env.TAVILY_PAID_OVERAGE_DISABLED!==\"true\"};
  return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false};
 }
 function getTrainingScenario(code,task){
