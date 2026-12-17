@@ -96,6 +96,39 @@ export function mediaStorageConfigured(env = {}) {
   return Boolean(env.MEDIA_BUCKET) || hasBackblazeB2Config(env);
 }
 
+export function isBackblazeB2Active(env = {}) {
+  return !env.MEDIA_BUCKET && hasBackblazeB2Config(env);
+}
+
+export const B2_FREE_STORAGE_GUARD_BYTES = 9 * 1024 * 1024 * 1024;
+
+export async function checkB2StorageHeadroom(env = {}, db, incomingBytes = 0) {
+  if (!isBackblazeB2Active(env)) return { allowed: true, provider: env.MEDIA_BUCKET ? "r2" : "unconfigured" };
+  if (!db || typeof db.prepare !== "function") {
+    return { allowed: false, reason: "B2_STORAGE_QUOTA_CHECK_UNAVAILABLE" };
+  }
+  try {
+    const usage = await db.prepare(
+      "SELECT " +
+      "COALESCE((SELECT SUM(size_bytes) FROM media_assets WHERE status IN ('stored','quarantined')),0) + " +
+      "COALESCE((SELECT SUM(size_bytes) FROM media_library_assets WHERE status IN ('pending_upload','stored','quarantined')),0) " +
+      "AS stored_bytes"
+    ).first();
+    const storedBytes = Math.max(0, Number(usage?.stored_bytes || 0));
+    const requestBytes = Math.max(0, Number(incomingBytes || 0));
+    return {
+      allowed: storedBytes + requestBytes <= B2_FREE_STORAGE_GUARD_BYTES,
+      provider: "backblaze_b2",
+      stored_bytes: storedBytes,
+      requested_bytes: requestBytes,
+      limit_bytes: B2_FREE_STORAGE_GUARD_BYTES,
+      remaining_bytes: Math.max(0, B2_FREE_STORAGE_GUARD_BYTES - storedBytes)
+    };
+  } catch {
+    return { allowed: false, reason: "B2_STORAGE_QUOTA_CHECK_FAILED" };
+  }
+}
+
 export function createBackblazeB2Adapter(env = {}) {
   if (!hasBackblazeB2Config(env)) throw new Error("B2_S3_CONFIGURATION_INCOMPLETE");
 
