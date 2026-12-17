@@ -260,7 +260,7 @@ td,th{padding:13px 11px}
 </section>
 <section id="page-socialhub" class="page hidden">
 <div class="page-head"><div><h1>Hub Social Pechoty</h1><p>Fila central, autorização do Fundador e registo individual de cada rede.</p></div><button id="refreshSocialHub" class="btn secondary">Actualizar</button></div>
-<div class="notice">Metricool está ligado ao ChatGPT pelo conector oficial (MCP), disponível também no plano Free, sujeito aos limites da conta. O Worker da Pechoty não chama a API Metricool. O Hub mantém a aprovação, o histórico e a auditoria; depois da autorização, copie o briefing para o ChatGPT com Metricool ligado e crie apenas rascunhos no Metricool. A publicação/agendamento final continua sujeito à revisão e autorização do Fundador.</div>
+<div class="notice">Metricool está ligado ao ChatGPT pelo conector oficial (MCP), disponível também no plano Free, sujeito aos limites da conta. O Worker da Pechoty não chama a API Metricool. O Hub mantém a aprovação, o histórico e a auditoria; depois da autorização, copie o briefing para um chat com Metricool ligado, obtenha a pré-visualização por rede e aguarde autorização explícita antes de qualquer escrita no Metricool.</div>
 <div class="grid two" style="margin-top:16px">
  <div class="card">
   <h2 class="section-title">Preparar despacho</h2>
@@ -681,10 +681,10 @@ $("socialJobs").addEventListener("click",async event=>{
    "1. Usa o conector oficial Metricool já ligado a este ChatGPT e confirma a marca Pechoty e as redes ligadas.",
    "2. Adapta o conteúdo apenas ao formato e aos limites de cada rede, sem alterar factos, ofertas ou promessas.",
    "3. Verifica se os ficheiros multimédia necessários estão realmente disponíveis. Não inventes URLs, vídeos, imagens, IDs de boards ou metadados em falta.",
-   "4. Se todos os requisitos estiverem disponíveis, cria um RASCUNHO por rede no Metricool com draft=true e autoPublish=false, usando a data aprovada e o fuso Africa/Luanda.",
-   "5. NÃO agendes, NÃO publiques, NÃO edites publicações existentes e NÃO envies para aprovação externa. Se não for possível guardar como rascunho, pára e explica.",
-   "6. Devolve os IDs e links dos rascunhos criados, as redes em falta e quaisquer requisitos que impeçam a criação.",
-   "7. Job autorizado no Hub Social apenas para preparação de rascunhos. Qualquer agendamento/publicação exige revisão final e autorização explícita do Fundador."
+   "4. Apresenta uma pré-visualização final por rede, usando a data aprovada e o fuso Africa/Luanda, e lista os requisitos ainda em falta.",
+   "5. Não cries rascunhos nem alteres dados no Metricool nesta etapa. NÃO agendes, NÃO publiques, NÃO edites publicações existentes e NÃO envies para aprovação externa.",
+   "6. Devolve o conteúdo pronto por rede, as redes em falta, os requisitos multimédia e os limites que impeçam a publicação.",
+   "7. Esta autorização cobre apenas a preparação da pré-visualização. Qualquer criação de rascunho, agendamento ou publicação exige uma instrução explícita posterior do Fundador."
   ].join("\n");
   try{await navigator.clipboard.writeText(briefing);$("socialNotice").textContent="Briefing copiado. Cole-o num chat com o conector Metricool activo."}
   catch(error){$("socialNotice").textContent="Não foi possível copiar automaticamente. Abra o detalhe do pacote e copie o conteúdo manualmente."}
