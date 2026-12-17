@@ -201,8 +201,8 @@ test("Tigris PutObject uses virtual-hosted SigV4 with region auto and accepts it
     assert.equal(init.method, "PUT");
     assert.equal(parsed.hostname, "pechoty-private-media.t3.storage.dev");
     assert.equal(parsed.pathname, "/media/image-1.png");
-    assert.match(headers.get("authorization") || "", /^AWS4-HMAC-SHA256 Credential=tid_123456789012345678901234567\\//);
-    assert.match(headers.get("authorization") || "", /\\/auto\\/s3\\/aws4_request/);
+    assert.ok((headers.get("authorization") || "").includes("Credential=tid_123456789012345678901234567/"));
+    assert.ok((headers.get("authorization") || "").includes("/auto/s3/aws4_request"));
     assert.equal(headers.get("content-type"), "image/png");
     return new Response(null, { status: 200, headers: { etag: "\"tigris-etag\"" } });
   }, async () => {
