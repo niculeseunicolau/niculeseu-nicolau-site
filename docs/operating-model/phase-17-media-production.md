@@ -13,24 +13,24 @@ Unificar a entrada privada de ficheiros, a análise por agentes e a preparação
 ## Fluxo de produção
 1. O Fundador carrega o ficheiro.
 2. O Worker valida MIME, assinatura, tamanho, identidade, propriedade e idempotência.
-3. Quando R2 estiver activado e o binding privado existir, o objecto será guardado em R2. Actualmente esta etapa permanece bloqueada; não há upload de produção.
+3. Quando o binding privado Tigris estiver configurado, o objecto será guardado no bucket dedicado. O adaptador usa endpoint S3, região `auto`, virtual-hosted addressing, Signature V4 e multipart; a activação aguarda as credenciais do Fundador.
 4. PRODUCER recebe uma tarefa com acesso limitado ao asset e usa media.inspect com GLM-4.6V-Flash para imagem, vídeo, PDF ou texto.
 5. Após a análise, são encaminhadas tarefas dependentes para CREATOR, PRODUCER, MARKETING e COMMUNITY, com rascunhos separados para TikTok, YouTube, Instagram, Facebook e WhatsApp.
 6. O Fundador edita, aprova ou rejeita cada rascunho. Aprovação interna não publica nem envia conteúdo.
 
 ## Segurança e recuperação
 - Todas as rotas exigem papel Founder e media.manage.
-- Os objectos não têm URL público permanente. PDF/vídeo usam URL R2 pré-assinado, de curta duração, apenas para a chamada do modelo.
+- Os objectos não têm URL público permanente. PDF/vídeo usam URLs S3 pré-assinados, de curta duração, apenas para a chamada do modelo.
 - Upload multipart é idempotente por X-Request-Id; partes são confirmadas antes de concluir o objecto.
 - Falha de auditoria coloca o asset em quarentena. Falha na remoção pode ser repetida sem declarar sucesso falso.
 - A ferramenta media.inspect só permite ao agente PRODUCER ler assets ligados à própria tarefa.
 - A análise trata o conteúdo recebido como dados não confiáveis; não executa instruções nele contidas.
 
 ## Configuração externa ainda necessária
-- Activar R2 no Dashboard Cloudflare e criar um bucket privado. A API devolveu o código 10042, indicando que R2 ainda não está activo.
-- Ligar MEDIA_BUCKET ao Worker.
-- Criar credenciais S3 limitadas ao bucket para URLs assinados de leitura e guardar R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME e CF_ACCOUNT_ID como variáveis/secrets do Worker.
-- Aplicar a migration 0026 apenas depois de export/backup e validação de recuperação.
+- Criar um bucket privado dedicado no Tigris, na classe Standard, e uma access key limitada ao bucket.
+- Configurar `TIGRIS_BUCKET_NAME` como variável e `TIGRIS_ACCESS_KEY_ID` / `TIGRIS_SECRET_ACCESS_KEY` como Secrets no Worker `niculeseu-company-api`; endpoint `https://t3.storage.dev` e região `auto`.
+- Aplicar a migration `0029_tigris_storage_usage` depois do teste isolado. O código bloqueia novos pedidos antes de ultrapassar 4 GiB, 8.000 pedidos Class A ou 80.000 Class B por mês.
+- A quota gratuita publicada pela Tigris é 5 GB, 10.000 pedidos Class A e 100.000 Class B por mês; pedidos e armazenamento acima dos limites podem ser cobrados. A guarda da aplicação mantém margem, mas não contabiliza tráfego externo feito fora deste Worker.
 - Confirmar a quota de GLM-4.6V-Flash no painel Z.AI; o código mantém o gate de utilização explícito.
 
 ## Limites conhecidos
