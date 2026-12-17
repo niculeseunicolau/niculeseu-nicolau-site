@@ -1,5 +1,6 @@
 import { verifyTaskResult } from "./verification.js";
 import { handleMediaLibraryRequest } from "./media-library.js";
+import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
@@ -1044,7 +1045,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase25_owned_media_assets:phase25Missing.length||missingTablesFor("phase25").length?"pending":"ready",
     phase26_unified_media_library:phase26Missing.length||missingTablesFor("phase26").length?"pending":"ready",
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
-    media_storage:env.MEDIA_BUCKET?"ready":"not_configured",
+    media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
     configured_ai_providers:providerCount
    };
@@ -1063,7 +1064,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase26Missing.length||missingTablesFor("phase26").length?["phase26_unified_media_library"]:[]),
     ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[])
    ];
-   const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(env.MEDIA_BUCKET?[]:["r2_media_storage_not_configured"])];
+   const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
    if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,missing_tables:missingTables,blockers,feature_blockers:featureBlockers},503);
    return json({status:"ok",checks,feature_blockers:featureBlockers});
   }catch(error){return json({status:"unavailable",detail:String(error?.message||error).slice(0,180)},503)}
@@ -1641,7 +1642,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     ]);
     const tables=new Set((schema.results||[]).map(row=>String(row.name)));
     const mediaMigrationReady=tables.has("media_library_assets")&&tables.has("media_asset_analyses")&&tables.has("media_asset_drafts");
-    const mediaStorageReady=mediaMigrationReady&&Boolean(env.MEDIA_BUCKET&&typeof env.MEDIA_BUCKET.createMultipartUpload==="function"&&typeof env.MEDIA_BUCKET.get==="function"&&typeof env.MEDIA_BUCKET.delete==="function");
+    const mediaBucket=resolveMediaBucket(env);
+    const mediaStorageReady=mediaMigrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function");
     const mediaAssets=mediaMigrationReady?await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='stored' THEN 1 ELSE 0 END) AS stored,SUM(CASE WHEN status='quarantined' THEN 1 ELSE 0 END) AS quarantined FROM media_library_assets").first():{total:0,stored:0,quarantined:0};
     const zaiEligible=new Set([
      ...eligibleProviders(env,"standard",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"fast",lane)),
@@ -1656,7 +1658,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      tasks:{pending:Number(taskStats?.pending||0),in_progress:Number(taskStats?.in_progress||0),failed:Number(taskStats?.failed||0),review_queue:Number(taskStats?.review_queue||0),unassigned:Number(taskStats?.unassigned||0),blocked:Number(taskStats?.blocked||0),waiting:Number(taskStats?.waiting||0)},
      approvals:{pending:Number(approvalStats?.pending||0)},
      training:{modules:Number(trainingStats?.total||0),draft:Number(trainingStats?.draft||0),approved:Number(trainingStats?.approved||0),failed_runs:Number(trainingRunStats?.failed||0)},
-     media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),r2_binding_present:Boolean(env.MEDIA_BUCKET)},
+     media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured",total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),r2_binding_present:Boolean(env.MEDIA_BUCKET)},
      providers:{zai:{configured:Boolean(env.ZAI_API_KEY),execution_enabled:zaiEligible,standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash"}},
      database:{applied_migration_count:appliedMigrations.size,pending_migrations:pendingMigrations,production_migrations_blocked:pendingMigrations.length>0}
     });
