@@ -143,7 +143,7 @@ A última leitura directa da D1 de produção em 16-12-2026 confirmou o ledger a
 
 **Estado actual do esquema:** o ledger de produção confirma as migrations `0022` a `0027` aplicadas em 16-12-2026. A D1 de produção contém 60 tabelas, 12 agentes activos, 15 tarefas e 5 templates de pipeline. A D1 de preview/restore-test não é uma cópia restaurada de produção e não deve ser tratada como backup.
 
-**Backup:** a exportação SQL da D1 foi concluída pela Cloudflare depois da aplicação das migrations, mas o ficheiro não foi descarregado nem restaurado numa D1 isolada. O URL assinado temporário não constitui, por si só, prova de recuperação. Não fazer alterações destrutivas ou reestruturações de dados até conservar o export e validar um restauro.
+**Backup e recuperação D1:** foi criada a base isolada `niculeseu-company-crm-restore-20261217`, separada da produção e das duas bases de recuperação anteriores. A cópia lógica directa validou 59 tabelas, 12 agentes, 15 tarefas, 59 eventos, 25 registos de migration e `PRAGMA foreign_key_check` sem violações; as contagens de todas as tabelas coincidiram com a origem. A exportação SQL oficial também foi concluída e produziu um URL assinado temporário, mas o ficheiro ainda não foi descarregado para arquivo durável. O restauro validado é uma cópia lógica D1-a-D1, não uma importação do ficheiro SQL.
 
 
 O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restringe a execução dos agentes à janela operacional e valida as dependências de cada tarefa.
@@ -154,7 +154,7 @@ A Fase 18 adiciona um cliente HTTP partilhado com timeout, retry limitado, backo
 
 O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`, já aplicada em produção. O registo operacional confirma dois testes reais bem-sucedidos em 12-12-2026 (Gemini `gemini-3.8-flash` e Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`). Os três testes de 15-12-2026 para Gemini, Groq e Workers AI foram bloqueados antes da chamada externa por política gratuita não confirmada. Z.AI, OpenRouter e Tavily ainda não têm teste real registado. As tabelas `provider_health` e `provider_usage_daily` permanecem sem registos, pelo que não há telemetria recente que comprove a operação actual.
 
-**Estado de integrações:** Gemini e Workers AI têm histórico de sucesso, mas necessitam de novo teste; Groq permanece bloqueado até confirmar plano e quota gratuitos; Z.AI, OpenRouter e Tavily têm credenciais/configuração, mas precisam de teste real. A marca Pechoty tem cinco redes ligadas ao Metricool (Facebook, Instagram, Pinterest, TikTok e YouTube), mas o Worker não tem ligação directa à API Metricool; o Social Hub mantém entrega manual. R2 não está activado e o backup D1 exportado ainda precisa de download e restauro isolado.
+**Estado de integrações:** Gemini 3.8 e Groq continuam bloqueados por quota gratuita não confirmada; Z.AI, OpenRouter e Tavily estão configurados, mas aguardam teste real. O painel suporta teste explícito de modelo/canal e valida a quota antes da chamada. A marca Pechoty tem Facebook, Instagram, Pinterest, TikTok e YouTube ligados ao Metricool. A API directa Metricool está disponível apenas nos planos Advanced/Custom; o MCP funciona também no Free. Por isso, a execução sem subscrição permanece no conector MCP/manual handoff com aprovação humana; o Worker não publica directamente. R2 mantém-se desligado; o adaptador B2 está preparado, mas aguarda bucket e chave privados.
 
 ## Armazenamento privado e custo zero
 
@@ -162,11 +162,13 @@ O binding R2 continua opcional e não foi activado porque a conta exige método 
 
 Backblaze anuncia os primeiros 10 GB de armazenamento sempre gratuitos, transacções API das classes A/B/C sem custo e saída gratuita até 3 vezes o armazenamento médio mensal. A Backblaze também declara que o registo B2 pode ser iniciado sem cartão de crédito. A entrega de ficheiros Pechoty passa pelo Worker Cloudflare, parceiro indicado pela Backblaze para saída gratuita. O adaptador utiliza operações S3 de leitura, escrita, multipart e eliminação; não expõe o bucket publicamente.
 
-O sistema bloqueia novos uploads B2 quando os registos de media atingem 9 GiB, deixando margem face aos 10 GB gratuitos. Este limite é uma salvaguarda da aplicação baseada nos registos D1; não substitui os limites e condições do fornecedor.
+O sistema bloqueia novos uploads B2 quando os registos de media atingem 8 GiB, deixando uma margem adicional face aos 10 GB gratuitos. Este limite é uma salvaguarda da aplicação baseada nos registos D1; não substitui os limites e condições do fornecedor.
 
 **Activação pendente de conta:** criar uma conta B2, activar B2 Cloud Storage, criar um bucket privado e uma Application Key restrita a esse bucket. Configurar no Worker as variáveis `B2_S3_ENDPOINT`, `B2_REGION`, `B2_BUCKET_NAME` e os segredos `B2_KEY_ID`, `B2_APPLICATION_KEY`. A chave deve ter permissões de leitura, escrita e eliminação. Nenhuma credencial é incluída no repositório.
 
 O adapter está implementado e coberto por testes com respostas S3 simuladas; não foi possível executar uma chamada real B2 porque ainda não existe bucket nem chave da conta Pechoty.
+
+A API pública do Metricool não está disponível nos planos Free/Starter; exige Advanced ou Custom. O MCP oficial está disponível em qualquer plano, incluindo Free. A integração directa Worker–Metricool só deve ser activada se existir uma credencial de API obtida num plano elegível; não se deve colocar uma credencial pessoal ou simular uma API gratuita.
 
 
 ## Validação e desenvolvimento
