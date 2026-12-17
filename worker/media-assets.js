@@ -1,4 +1,5 @@
 import { validateMediaAsset } from "./media.js";
+import { resolveMediaBucket } from "./media-storage.js";
 
 const MAX_BYTES = Object.freeze({ image: 10 * 1024 * 1024, audio: 25 * 1024 * 1024 });
 const TYPES = Object.freeze({
@@ -63,10 +64,11 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
   if (!session || session.role !== "founder") return response(json, { error: "Forbidden" }, 403);
   const ownerId = String(session.actor_id || "").trim();
   if (!ownerId) return response(json, { error: "MEDIA_OWNER_ID_REQUIRED" }, 403);
+  const mediaBucket = resolveMediaBucket(env);
 
   if (request.method === "POST" && url.pathname === collectionPath) {
     try {
-    if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.put !== "function") {
+    if (!mediaBucket || typeof mediaBucket.put !== "function") {
       return response(json, { error: "MEDIA_STORAGE_NOT_CONFIGURED" }, 503);
     }
     const kind = String(request.headers.get("X-Media-Kind") || "").toLowerCase();
@@ -92,7 +94,7 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
 
     const id = crypto.randomUUID();
     const key = "media/" + kind + "/" + id;
-    await env.MEDIA_BUCKET.put(key, validated.bytes, {
+    await mediaBucket.put(key, validated.bytes, {
       httpMetadata: { contentType: validated.content_type, cacheControl: "private, no-store" },
       customMetadata: { owner_id: ownerId, asset_id: id, kind, sha256: digest }
     });
@@ -101,13 +103,13 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
         "INSERT OR IGNORE INTO media_assets(id,owner_id,kind,object_key,content_type,size_bytes,sha256,idempotency_key,status) VALUES(?,?,?,?,?,?,?,?, 'stored')"
       ).bind(id, ownerId, kind, key, validated.content_type, validated.size_bytes, digest, idempotencyKey).run();
       if (Number(inserted.meta?.changes || 0) !== 1) {
-        await env.MEDIA_BUCKET.delete(key).catch(() => {});
+        await mediaBucket.delete(key).catch(() => {});
         const raced = await findExisting(env, ownerId, idempotencyKey);
         if (raced && raced.sha256 === digest) return response(json, { asset: raced, reused: true }, 200);
         return response(json, { error: "MEDIA_IDEMPOTENCY_CONFLICT" }, 409);
       }
     } catch (error) {
-      await env.MEDIA_BUCKET.delete(key).catch(() => {});
+      await mediaBucket.delete(key).catch(() => {});
       throw error;
     }
     try {
@@ -142,13 +144,13 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
     ).bind(ownerId).all();
     return response(json, {
       assets: rows.results || [],
-      storage_ready: Boolean(env.MEDIA_BUCKET && typeof env.MEDIA_BUCKET.put === "function" && typeof env.MEDIA_BUCKET.get === "function" && typeof env.MEDIA_BUCKET.delete === "function")
+      storage_ready: Boolean(mediaBucket && typeof mediaBucket.put === "function" && typeof mediaBucket.get === "function" && typeof mediaBucket.delete === "function")
     });
   }
 
   const contentMatch = url.pathname.match(/^\/api\/admin\/media-assets\/([0-9a-f-]{36})\/content$/i);
   if (request.method === "GET" && contentMatch) {
-    if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.get !== "function") {
+    if (!mediaBucket || typeof mediaBucket.get !== "function") {
       return response(json, { error: "MEDIA_STORAGE_NOT_CONFIGURED" }, 503);
     }
     const asset = await env.DB.prepare(
@@ -164,7 +166,7 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       return response(json, { error: "MEDIA_AUDIT_LOOKUP_FAILED" }, 503);
     }
     if (!uploadAudit) return response(json, { error: "MEDIA_AUDIT_PERSISTENCE_FAILED" }, 503);
-    const object = await env.MEDIA_BUCKET.get(asset.object_key);
+    const object = await mediaBucket.get(asset.object_key);
     if (!object) return response(json, { error: "Media object not found" }, 404);
     try {
       await logSecurity(env, {
@@ -191,7 +193,7 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
 
   const match = url.pathname.match(/^\/api\/admin\/media-assets\/([0-9a-f-]{36})$/i);
   if (request.method === "DELETE" && match) {
-    if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.delete !== "function") {
+    if (!mediaBucket || typeof mediaBucket.delete !== "function") {
       return response(json, { error: "MEDIA_STORAGE_NOT_CONFIGURED" }, 503);
     }
     const asset = await env.DB.prepare(
@@ -252,7 +254,7 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       }
     }
     try {
-      await env.MEDIA_BUCKET.delete(asset.object_key);
+      await mediaBucket.delete(asset.object_key);
       await env.DB.prepare(
         "UPDATE media_assets SET status='deleted' WHERE id=? AND owner_id=? AND status='quarantined'"
       ).bind(asset.id, ownerId).run();
