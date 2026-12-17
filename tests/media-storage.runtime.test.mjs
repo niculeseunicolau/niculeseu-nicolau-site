@@ -46,7 +46,7 @@ test("B2 PutObject uses eu-central-003 SigV4 and preserves private metadata", as
     const headers = new Headers(init.headers);
     assert.equal(init.method, "PUT");
     assert.equal(parsed.hostname, "s3.eu-central-003.backblazeb2.com");
-    assert.equal(parsed.pathname, "/pechoty-private-media/media/image-1.png");
+    assert.equal(parsed.pathname, "/pechoty2/media/image-1.png");
     assert.match(headers.get("authorization") || "", /^AWS4-HMAC-SHA256 Credential=test-key-id\//);
     assert.equal(headers.get("content-type"), "image/png");
     assert.equal(headers.get("cache-control"), "private, no-store");
