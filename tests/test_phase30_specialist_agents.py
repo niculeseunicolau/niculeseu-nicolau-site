@@ -8,6 +8,10 @@ class SpecialistMigrationTests(unittest.TestCase):
         self.assertIn("WHERE code IN ('ANALYST','COMMUNITY','CREATOR','OPERATIONS','RESEARCH','SALES')", SQL)
         self.assertNotIn("INSERT INTO agents", SQL)
         self.assertNotIn("DELETE FROM agents", SQL)
+    def test_specialist_mapping_uses_existing_schema_status(self):
+        self.assertNotIn("mapping_status='specialist_mapped'", SQL)
+        self.assertIn("mapping_status='legacy_mapped'", SQL)
+
     def test_four_workflows_exist(self):
         for key in ("idea_to_copy","legal_review","financial_review","customer_negotiation"):
             self.assertIn("'" + key + "'", SQL)
