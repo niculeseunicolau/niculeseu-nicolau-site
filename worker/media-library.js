@@ -228,7 +228,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    const upload=mediaBucket.resumeMultipartUpload(asset.object_key,asset.upload_id),result=await upload.uploadPart(number,bytes);
    await env.DB.prepare("INSERT INTO media_library_upload_parts(asset_id,part_number,etag,size_bytes) VALUES(?,?,?,?) ON CONFLICT(asset_id,part_number) DO UPDATE SET etag=excluded.etag,size_bytes=excluded.size_bytes").bind(asset.id,number,result.etag,bytes.byteLength).run();
    return reply(json,{ok:true,part_number:number,etag:result.etag},200);
-  }catch(error){return reply(json,{error:"MEDIA_PART_UPLOAD_FAILED",detail:String(error.message||error).slice(0,160)},503)}
+  }catch(error){const failure=classifyMediaStorageFailure(error);return reply(json,{...failure,error:failure.error==="MEDIA_UPLOAD_COMPLETION_FAILED"?"MEDIA_PART_UPLOAD_FAILED":failure.error,upload_state:"pending_upload"},503)}
  }
  if(complete){
   if(asset.status==="stored")return reply(json,{asset:{id:asset.id,status:"stored"},reused:true},200);
@@ -289,9 +289,9 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='media_library_assets'").first();
   const migrationReady=Boolean(schema?.name);
   const rows=migrationReady
-   ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 200").bind(owner).all()
+   ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 200").bind(owner).all()
    :{results:[]};
-  const legacy=await env.DB.prepare("SELECT id,kind,content_type,size_bytes,status,created_at FROM media_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 100").bind(owner).all().catch(()=>({results:[]}));
+  const legacy=await env.DB.prepare("SELECT id,kind,content_type,size_bytes,status,created_at FROM media_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 100").bind(owner).all().catch(()=>({results:[]}));
   const storageReady=migrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function");
   return reply(json,{assets:rows.results||[],legacy_assets:legacy.results||[],migration_ready:migrationReady,required_migration:migrationReady?null:"0026_unified_media_library",storage_ready:storageReady,upload_limits:LIMITS},200);
  }
