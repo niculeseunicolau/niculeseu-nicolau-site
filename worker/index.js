@@ -1940,6 +1940,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="zai"&&!env.ZAI_API_KEY)return json({error:"ZAI_API_KEY not configured"},503);
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
+  if(provider==="openrouter"&&!env.OPENROUTER_API_KEY)return json({error:"OPENROUTER_API_KEY not configured"},503);
   if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503);
   if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
   const channel=provider==="tavily"?"standard":(body.channel===undefined?"advanced":normalizeExecutionChannel(body.channel));
@@ -1956,7 +1957,12 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste Tavily concluído com resultado real",payload:{provider:"tavily",result_count:resultCount}});
     return json({ok:true,provider:"tavily",model:"search-basic",response:"Pesquisa real concluída; "+resultCount+" resultado(s)."});
    }
-   const model=getProviderModel(env,provider,channel==="advanced"?"complex":"fast",channel);
+   const defaultModel=getProviderModel(env,provider,channel==="advanced"?"complex":"fast",channel);
+   const model=body.model===undefined?defaultModel:String(body.model||"").trim();
+   if(!model)return json({error:"MODEL_REQUIRED"},422);
+   if(!modelAllowedForChannel(channel,provider,model))return json({error:"MODEL_NOT_ALLOWED_FOR_CHANNEL",provider,channel,model},422);
+   if(!providerBillingIsFree(env,provider))return json({error:"FREE_ONLY_POLICY_NOT_CONFIRMED",provider,channel,model},409);
+   if(!modelFreeQuotaIsConfirmed(env,provider,channel,model))return json({error:"MODEL_FREE_QUOTA_NOT_CONFIRMED",provider,channel,model},409);
    const result=await runModel(env,provider,model,"Responde apenas: ligação operacional confirmada.",{allowFallback:false,channel});
    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+channel+" / "+result.model,payload:{provider:result.provider,channel,model:result.model}});
    return json({ok:true,provider:result.provider,channel,model:result.model,response:result.answer});
@@ -2280,12 +2286,21 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const last=latest[provider]||null,health=healthByProvider[provider]||[],circuitOpen=health.some(item=>item.circuit_open);
    return {configured,execution_enabled:eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state:!configured?"NÃO CONFIGURADO":!eligible.has(provider)?"BLOQUEADO · POLÍTICA GRATUITA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO"};
   };
+  const geminiModelTestOptions=[
+   {model:"gemini-3.5-flash-lite",channel:"standard"},
+   {model:"gemini-3.8-flash",channel:"standard"},
+   {model:"gemini-4-hydrogen",channel:"advanced"}
+  ].map(option=>{
+   const eligible=providerCredentialIsPresent(env,"gemini")&&providerBillingIsFree(env,"gemini")&&modelFreeQuotaIsConfirmed(env,"gemini",option.channel,option.model);
+   return {...option,free_quota_confirmed:modelFreeQuotaIsConfirmed(env,"gemini",option.channel,option.model),eligible,blocked_reason:eligible?null:!providerCredentialIsPresent(env,"gemini")?"GEMINI_API_KEY_MISSING":!providerBillingIsFree(env,"gemini")?"GEMINI_FREE_ONLY_POLICY_NOT_CONFIRMED":"MODEL_FREE_QUOTA_NOT_CONFIRMED"};
+  });
   return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
-   gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
+   gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),model_test_options:geminiModelTestOptions,default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    groq:{...status("groq",Boolean(env.GROQ_API_KEY)),model:getProviderModel(env,"groq")},
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
    workers_ai:{...status("workers_ai",Boolean(env.AI)),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},
    tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),state:!env.TAVILY_API_KEY?"NÃO CONFIGURADO":!tavilyFreeOnlyAllowed(env)?"CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA":status("tavily",true).state,mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
+   openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"},
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
    notion:{...status("notion",false),mode:"A integrar"}
   }});

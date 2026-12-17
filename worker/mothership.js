@@ -1,3 +1,4 @@
+import { mediaStorageConfigured } from "./media-storage.js";
 import { mediaCapabilityStatus } from "./media.js";
 /**
  * Pechoty Mothership Core
@@ -179,7 +180,7 @@ export function modelAllowedForChannel(channel, provider, model) {
   const value = String(model || "").trim();
   if (!expected || !value) return false;
   if (provider === "gemini") {
-    return value === expected || value === "gemini-3.8-flash" || value === "gemini-3.5-flash-lite" || (lane === "advanced" && value === "gemini-4-hydrogen");
+    return value === expected || (lane === "standard" && value === "gemini-3.8-flash") || value === "gemini-3.5-flash-lite" || (lane === "advanced" && value === "gemini-4-hydrogen");
   }
   if (provider === "groq") return value === expected;
   if (provider === "workers_ai") {
@@ -286,7 +287,7 @@ export function describeMothershipStatus(env, registry, modelResolver) {
         eligible: eligibleProviders(env, policy.id, registry, modelResolver).includes(provider)
       }))
     })),
-    media_storage: env.MEDIA_BUCKET ? "configured" : "not_configured",
+    media_storage: mediaStorageConfigured(env) ? "configured" : "not_configured",
     media_capabilities: {
       image_generation: mediaCapabilityStatus(env, "image"),
       audio_transcription: mediaCapabilityStatus(env, "transcription")

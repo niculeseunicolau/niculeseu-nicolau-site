@@ -156,6 +156,19 @@ O circuit breaker persistente usa a tabela `provider_health` da migration `0027_
 
 **Estado de integrações:** Gemini e Workers AI têm histórico de sucesso, mas necessitam de novo teste; Groq permanece bloqueado até confirmar plano e quota gratuitos; Z.AI, OpenRouter e Tavily têm credenciais/configuração, mas precisam de teste real. A marca Pechoty tem cinco redes ligadas ao Metricool (Facebook, Instagram, Pinterest, TikTok e YouTube), mas o Worker não tem ligação directa à API Metricool; o Social Hub mantém entrega manual. R2 não está activado e o backup D1 exportado ainda precisa de download e restauro isolado.
 
+## Armazenamento privado e custo zero
+
+O binding R2 continua opcional e não foi activado porque a conta exige método de pagamento. Foi preparado um adaptador S3-compatible para Backblaze B2: quando o binding R2 existe, ele tem prioridade; caso contrário, o Worker usa B2 se todas as variáveis e segredos estiverem configurados. A interface multimédia existente não precisa de ser reconstruída.
+
+Backblaze anuncia os primeiros 10 GB de armazenamento sempre gratuitos, transacções API das classes A/B/C sem custo e saída gratuita até 3 vezes o armazenamento médio mensal. A Backblaze também declara que o registo B2 pode ser iniciado sem cartão de crédito. A entrega de ficheiros Pechoty passa pelo Worker Cloudflare, parceiro indicado pela Backblaze para saída gratuita. O adaptador utiliza operações S3 de leitura, escrita, multipart e eliminação; não expõe o bucket publicamente.
+
+O sistema bloqueia novos uploads B2 quando os registos de media atingem 9 GiB, deixando margem face aos 10 GB gratuitos. Este limite é uma salvaguarda da aplicação baseada nos registos D1; não substitui os limites e condições do fornecedor.
+
+**Activação pendente de conta:** criar uma conta B2, activar B2 Cloud Storage, criar um bucket privado e uma Application Key restrita a esse bucket. Configurar no Worker as variáveis `B2_S3_ENDPOINT`, `B2_REGION`, `B2_BUCKET_NAME` e os segredos `B2_KEY_ID`, `B2_APPLICATION_KEY`. A chave deve ter permissões de leitura, escrita e eliminação. Nenhuma credencial é incluída no repositório.
+
+O adapter está implementado e coberto por testes com respostas S3 simuladas; não foi possível executar uma chamada real B2 porque ainda não existe bucket nem chave da conta Pechoty.
+
+
 ## Validação e desenvolvimento
 
 O workflow GitHub Actions executa:
