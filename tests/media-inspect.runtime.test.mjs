@@ -396,6 +396,26 @@ test("B2-backed video and PDF inspection use short-lived signed GET URLs", async
   assert.equal(videoUrl.hostname, "s3.eu-central-003.backblazeb2.com");
   assert.equal(videoUrl.pathname, "/pechoty2/library/video/clip.mp4");
   assert.ok(videoUrl.searchParams.has("X-Amz-Signature"));
+
+
+ const pdfFixture = fixture({ asset: mediaAsset({
+  kind: "document", content_type: "application/pdf", original_filename: "brief.pdf",
+  object_key: "library/document/brief.pdf", size_bytes: 2048
+ }) });
+ delete pdfFixture.env.MEDIA_BUCKET;
+ Object.assign(pdfFixture.env, {
+  B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
+  B2_REGION: "eu-central-003",
+  B2_BUCKET_NAME: "pechoty2",
+  B2_KEY_ID: "test-key-id",
+  B2_APPLICATION_KEY: "test-application-key"
+ });
+ providerPayload = null;
+ await inspectLinkedMedia(pdfFixture.env, { assetId: "asset-1", taskId: "task-1", objective: "Analisar PDF" });
+ const pdfUrl = new URL(providerPayload.messages[0].content.find(part => part.type === "file_url").file_url.url);
+ assert.equal(pdfUrl.hostname, "s3.eu-central-003.backblazeb2.com");
+ assert.equal(pdfUrl.pathname, "/pechoty2/library/document/brief.pdf");
+ assert.ok(pdfUrl.searchParams.has("X-Amz-Signature"));
  } finally {
   globalThis.fetch = originalFetch;
  }
