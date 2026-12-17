@@ -161,7 +161,7 @@ const unconfirmedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configur
 if (!unconfirmedSearchRuntime.researchBlocked) process.exit(15);
 const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.model !== "gemini-3.5-flash-lite" || approvedSearchRuntime.allowFallback !== true) process.exit(11);
-const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"RESEARCH",model_provider:"workers_ai",model_id:"model"});
+const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"SCOUT",model_provider:"workers_ai",model_id:"model"});
 if (!noSearchKey.researchBlocked) process.exit(12);
 const actionPlan = parseAgentActionPlan({deliverable_type:"crm_operation",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"knowledge.search",arguments:{query:"approved company services"}}],notes:[]},[{tool_key:"knowledge.search"}]);
 if (actionPlan.tool_calls.length !== 1 || actionPlan.tool_calls[0].tool !== "knowledge.search") process.exit(13);
