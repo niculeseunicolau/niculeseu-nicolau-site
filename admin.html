@@ -1109,7 +1109,7 @@ async function uploadMediaFile(file,options={}){
   const chunk=file.slice(index*chunkSize,Math.min(file.size,(index+1)*chunkSize));
   const response=await fetch(API+"/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/parts/"+(index+1),{method:"PUT",credentials:"same-origin",headers:{"X-Request-Id":requestId},body:chunk});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw new Error((data.error||"Falha no envio da parte")+" · HTTP "+response.status);
+  if(!response.ok){const error=new Error((data.error||"Falha no envio da parte")+" · HTTP "+response.status);error.status=response.status;error.data=data;throw error;}
   $("mediaUploadNotice").textContent="A carregar "+Math.round((index+1)/total*100)+"% · parte "+(index+1)+" de "+total;
  }
  const completed=await req("/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/complete",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({defer_analysis:options.defer_analysis===true,analysis_reason:options.analysis_reason||null,analysis_reason_label:options.analysis_reason_label||null})});
