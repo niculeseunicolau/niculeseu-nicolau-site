@@ -153,29 +153,46 @@ test("inline text documents remain limited to one megabyte",async()=>{
 });
 
  
-test("B2 HEAD/GET 403 reports access forbidden without falsely asserting missing readFiles",()=>{
+test("B2 403 without provider code is non-retryable and preserves the upload record",()=>{
  const result=classifyMediaStorageFailure(new Error("B2_S3_HEAD_OBJECT_FAILED:403"));
  assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
- assert.equal(result.required_capability,undefined);
- assert.match(result.detail,/conta suspensa\/restrita/);
+ assert.equal(result.http_status,403);
+ assert.equal(result.operation,"HEAD_OBJECT");
  assert.equal(result.preserve_upload_state,true);
- assert.equal(result.retryable,true);
+ assert.equal(result.retryable,false);
+ assert.match(result.detail,/Account\\/Caps/);
 });
 
-test("B2 HeadObject 403 with an S3 AccessDenied code remains a permission diagnosis",()=>{
- const result=classifyMediaStorageFailure(new Error("B2_S3_HEAD_OBJECT_FAILED:403:AccessDenied:Missing readFiles permission"));
+test("B2 AccessDenied preserves provider diagnostics without assuming which permission is missing",()=>{
+ const result=classifyMediaStorageFailure(new Error("B2_S3_HEAD_OBJECT_FAILED:403:AccessDenied:Access denied"));
  assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
  assert.equal(result.service_code,"AccessDenied");
- assert.match(result.detail,/readFiles/);
+ assert.equal(result.service_message,"Access denied");
  assert.equal(result.preserve_upload_state,true);
+ assert.equal(result.retryable,false);
 });
 
-test("B2 multipart write 403 reports access forbidden without falsely asserting missing writeFiles",()=>{
- const result=classifyMediaStorageFailure(new Error("B2_S3_COMPLETE_MULTIPART_FAILED:403"));
- assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
- assert.equal(result.required_capability,undefined);
- assert.match(result.detail,/capacidades readFiles\/writeFiles/);
+test("B2 invalid access key is classified as an authentication failure",()=>{
+ const result=classifyMediaStorageFailure(new Error("B2_S3_CREATE_MULTIPART_FAILED:403:InvalidAccessKeyId:The key is not valid"));
+ assert.equal(result.error,"B2_SIGNATURE_INVALID");
+ assert.equal(result.service_code,"InvalidAccessKeyId");
+ assert.equal(result.operation,"CREATE_MULTIPART");
  assert.equal(result.preserve_upload_state,true);
+ assert.equal(result.retryable,false);
+});
+
+test("B2 signature mismatch is classified separately from permission denial",()=>{
+ const result=classifyMediaStorageFailure(new Error("B2_S3_UPLOAD_PART_FAILED:403:SignatureDoesNotMatch:The signature does not match"));
+ assert.equal(result.error,"B2_SIGNATURE_INVALID");
+ assert.equal(result.service_code,"SignatureDoesNotMatch");
+ assert.equal(result.operation,"UPLOAD_PART");
+});
+
+test("B2 missing multipart session is not reported as resumable",()=>{
+ const result=classifyMediaStorageFailure(new Error("B2_S3_UPLOAD_PART_FAILED:404:NoSuchUpload:The upload does not exist"));
+ assert.equal(result.error,"B2_MULTIPART_SESSION_NOT_FOUND");
+ assert.equal(result.preserve_upload_state,true);
+ assert.equal(result.retryable,false);
 });
 
 test("unknown media failures preserve the original detail without inventing a fix",()=>{
