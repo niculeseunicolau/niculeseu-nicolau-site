@@ -156,6 +156,7 @@ test("B2 upload guard leaves a safety margin below the 10 GB free storage quota"
 
 test("Backblaze pechoty2 configuration is selected when no R2 binding exists", () => {
   assert.equal(hasBackblazeB2Config(env), true);
+  assert.equal(mediaStorageConfigured(env), true);
   const bucket = createBackblazeB2Adapter(env);
   assert.equal(typeof bucket.put, "function");
   assert.equal(typeof bucket.get, "function");
