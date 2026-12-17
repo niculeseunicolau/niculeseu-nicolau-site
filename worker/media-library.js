@@ -330,3 +330,45 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
  }
  return null;
 }
+
+export async function expireStaleMediaUploads(env,{mediaBucket=resolveMediaBucket(env),now=new Date(),limit=20,logEvent}={}){
+ if(!env?.DB||!mediaBucket||typeof mediaBucket.resumeMultipartUpload!=="function")return {status:"unavailable",processed:0,expired:0,quarantined:0,skipped:0,errors:[]};
+ const timestamp=(now instanceof Date?now:new Date(now)).toISOString();
+ const batchLimit=Math.max(1,Math.min(100,Math.floor(Number(limit)||20)));
+ let assets;
+ try{
+  const result=await env.DB.prepare("SELECT id,object_key,upload_id,upload_expires_at FROM media_library_assets WHERE status='pending_upload' AND upload_id IS NOT NULL AND upload_expires_at IS NOT NULL AND upload_expires_at<=? ORDER BY upload_expires_at LIMIT ?").bind(timestamp,batchLimit).all();
+  assets=result.results||[];
+ }catch(error){
+  return {status:"schema_unavailable",processed:0,expired:0,quarantined:0,skipped:0,errors:[String(error?.message||error).slice(0,180)]};
+ }
+ let expired=0,quarantined=0,skipped=0;
+ const errors=[];
+ const record=async(event,asset,payload,message)=>{
+  if(typeof logEvent!=="function")return;
+  try{await logEvent(env,{department:"Sistema",type:event,actor_type:"system",actor_id:"media-upload-cleanup",entity_type:"media_asset",entity_id:asset.id,message,payload:{asset_id:asset.id,...payload}})}catch{}
+ };
+ for(const asset of assets){
+  try{
+   await mediaBucket.resumeMultipartUpload(asset.object_key,asset.upload_id).abort();
+   const changed=await env.DB.prepare("UPDATE media_library_assets SET status='failed',upload_id=NULL,upload_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending_upload' AND upload_id=? AND upload_expires_at<=?").bind(asset.id,asset.upload_id,timestamp).run();
+   if(Number(changed.meta?.changes||0)===1){
+    expired++;
+    await record("media.upload_expired_aborted",asset,{upload_expires_at:asset.upload_expires_at,parts_retained:true},"Sessão multipart expirada e abortada; histórico preservado.");
+   }else skipped++;
+  }catch(error){
+   const reason=String(error?.message||error).slice(0,300);
+   if(/NoSuchUpload|No\s+such\s+upload|\b404\b/i.test(reason)){
+    const changed=await env.DB.prepare("UPDATE media_library_assets SET status='quarantined',upload_id=NULL,upload_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending_upload' AND upload_id=? AND upload_expires_at<=?").bind(asset.id,asset.upload_id,timestamp).run().catch(()=>({meta:{changes:0}}));
+    if(Number(changed.meta?.changes||0)===1){
+     quarantined++;
+     await record("media.upload_expiry_review_required",asset,{upload_expires_at:asset.upload_expires_at,reason:"multipart_session_missing_object_state_unknown",parts_retained:true},"Sessão multipart ausente; ficheiro colocado em quarentena para reconciliação.");
+    }else skipped++;
+   }else{
+    errors.push({asset_id:asset.id,reason});
+    await record("media.upload_expiry_cleanup_failed",asset,{upload_expires_at:asset.upload_expires_at,error:reason,parts_retained:true},"Não foi possível abortar a sessão multipart expirada; será tentado novamente.");
+   }
+  }
+ }
+ return {status:errors.length?"partial":"ok",processed:assets.length,expired,quarantined,skipped,errors};
+}
