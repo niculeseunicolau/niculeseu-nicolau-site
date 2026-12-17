@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Armazenamento de ficheiros | R2 previsto, ainda não activado |
 | Fuso de operação | `Africa/Luanda` |
 
-Pages: produção em `https://niculeseu-nicolau-site.pages.dev`, com deploy automático a partir de `main`; último deployment verificado em 17-12-2026: `3e4170a2-cd01-41ef-8ece-0488cd4e713c`, commit `867c60890160046ffd33a68a29bdfb5d77fcad80`, estado `success`. Worker: versão 212 (`af193dd6-5b9e-4707-b28d-b57592511378`), deployment `750b611b-4737-4964-b475-2484d55b8cd3`, 100% do tráfego. D1: 60 tabelas, 12 agentes activos, 15 tarefas (8 concluídas, 2 falhadas, 5 pendentes), 5 templates de pipeline; migrations 0021–0027 aplicadas. R2 continua por activar. Um deployment publicado não significa que todas as integrações externas estejam activas.
+Pages: produção em `https://niculeseu-nicolau-site.pages.dev`, com deploy automático a partir de `main`; última publicação verificada em 17-12-2026 com estado `success` (os IDs são efémeros e devem ser consultados no Cloudflare). Worker: versão 212 (`af193dd6-5b9e-4707-b28d-b57592511378`), 100% do tráfego; consultar o Cloudflare para o deployment actual. D1: 60 tabelas, 12 agentes activos, 15 tarefas (8 concluídas, 2 falhadas, 5 pendentes), 5 templates de pipeline; migrations 0021–0027 aplicadas. R2 continua por activar. Um deployment publicado não significa que todas as integrações externas estejam activas.
 
 ## Experiência administrativa
 
