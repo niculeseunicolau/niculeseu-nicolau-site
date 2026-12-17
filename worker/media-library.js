@@ -17,25 +17,48 @@ const MAX_PART=10*1024*1024,MIN_PART=5*1024*1024;
 
 export function classifyMediaStorageFailure(error) {
  const message=String(error?.message||error||"");
- const match=message.match(/^B2_S3_([A-Z_]+)_FAILED:(\d{3})(?::([^:]+))?(?::([\s\S]*))?$/);
- if(match&&Number(match[2])===403){
+ const match=message.match(/^B2_S3_([A-Z_]+)_FAILED:(\\d{3})(?::([^:]+))?(?::([\\s\\S]*))?$/);
+ if(match){
+  const operation=String(match[1]||"");
+  const status=Number(match[2]);
   const serviceCode=String(match[3]||"");
   const serviceMessage=String(match[4]||"").slice(0,180);
-  if(/SignatureDoesNotMatch|InvalidAccessKeyId/i.test(serviceCode))return {
-   error:"B2_SIGNATURE_INVALID",
-   detail:"A assinatura S3 foi rejeitada. Confirme B2_KEY_ID, B2_APPLICATION_KEY, região eu-central-003 e endpoint. O estado do upload foi preservado.",
+  const common={
    service_code:serviceCode||null,
    service_message:serviceMessage||null,
-   retryable:true,
+   operation,
+   http_status:status,
    preserve_upload_state:true
   };
+  if(status===403&&/SignatureDoesNotMatch|InvalidAccessKeyId|AuthorizationHeaderMalformed|InvalidToken/i.test(serviceCode)){
+   return {
+    ...common,
+    error:"B2_SIGNATURE_INVALID",
+    detail:"O Backblaze rejeitou a autenticação S3. Verifique se B2_KEY_ID e B2_APPLICATION_KEY pertencem à mesma chave, bem como a região e o endpoint. O registo e as partes já recebidas foram preservados; a retoma ainda não foi validada.",
+    retryable:false
+   };
+  }
+  if(status===403){
+   return {
+    ...common,
+    error:"B2_ACCESS_FORBIDDEN",
+    detail:"O Backblaze recusou a operação com HTTP 403. As permissões e o prefixo da chave devem ser verificados, mas este código também pode indicar limite de armazenamento ou restrição da conta. Consulte Account/Caps e Billing na consola B2. Não repita automaticamente esta operação. O registo local foi preservado; a validade da sessão multipart não está confirmada.",
+    retryable:false
+   };
+  }
+  if(status===404&&/NoSuchUpload|NoSuchKey/i.test(serviceCode)){
+   return {
+    ...common,
+    error:"B2_MULTIPART_SESSION_NOT_FOUND",
+    detail:"O Backblaze não reconhece a sessão multipart indicada. O registo e os metadados locais foram preservados para reconciliação; esta sessão não pode ser considerada retomável.",
+    retryable:false
+   };
+  }
   return {
-   error:"B2_ACCESS_FORBIDDEN",
-   detail:"O Backblaze B2 devolveu HTTP 403. Isto pode indicar conta suspensa/restrita ou permissões/escopo insuficientes da chave. Confirme primeiro o estado da conta B2 na consola e depois as capacidades readFiles/writeFiles e o prefixo autorizado (library/ e media/). Não elimine nem reinicie a sessão: o estado do upload foi preservado para retoma.",
-   service_code:serviceCode||null,
-   service_message:serviceMessage||null,
-   retryable:true,
-   preserve_upload_state:true
+   ...common,
+   error:"MEDIA_STORAGE_PROVIDER_ERROR",
+   detail:("Falha do Backblaze na operação "+operation+" (HTTP "+status+"). "+serviceCode+" "+serviceMessage).trim().slice(0,240),
+   retryable:status===408||status===429||status>=500
   };
  }
  return {
