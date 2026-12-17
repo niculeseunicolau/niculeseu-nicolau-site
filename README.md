@@ -144,7 +144,7 @@ A D1 de produção foi actualizada até `0028_openrouter_provider_usage` em 17-1
 | `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Aplicada e verificada |
 | `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Aplicada e verificada |
 | `0028_openrouter_provider_usage` | Permite telemetria diária do OpenRouter sem perder agregados anteriores | Aplicada e verificada em 17-12-2026 |
-| `0029_tigris_storage_usage` | Guarda mensal de pedidos Tigris Class A/B | Em validação antes da aplicação em produção |
+| `0029_tigris_storage_usage` | Guarda mensal de pedidos Tigris Class A/B | Aplicada e verificada em 17-12-2026 |
 
 A D1 antiga de teste criada em 12-12 continua desactualizada e não deve ser usada como backup. A cópia isolada de 16-12 permanece preservada sem alterações; a cópia de 17-12 é ambiente de teste/preview e pode receber migrations de validação. Ambas permanecem separadas da base operacional.
 
