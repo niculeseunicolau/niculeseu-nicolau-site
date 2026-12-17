@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleMediaLibraryRequest, classifyMediaStorageFailure } from "../worker/media-library.js";
+import { handleMediaLibraryRequest, classifyMediaStorageFailure, expireStaleMediaUploads } from "../worker/media-library.js";
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status});
 const url=path=>new URL("https://unit.test"+path);
@@ -162,6 +162,14 @@ test("B2 HEAD/GET 403 reports access forbidden without falsely asserting missing
  assert.equal(result.retryable,true);
 });
 
+test("B2 HeadObject 403 with an S3 AccessDenied code remains a permission diagnosis",()=>{
+ const result=classifyMediaStorageFailure(new Error("B2_S3_HEAD_OBJECT_FAILED:403:AccessDenied:Missing readFiles permission"));
+ assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
+ assert.equal(result.service_code,"AccessDenied");
+ assert.match(result.detail,/readFiles/);
+ assert.equal(result.preserve_upload_state,true);
+});
+
 test("B2 multipart write 403 reports access forbidden without falsely asserting missing writeFiles",()=>{
  const result=classifyMediaStorageFailure(new Error("B2_S3_COMPLETE_MULTIPART_FAILED:403"));
  assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
@@ -175,4 +183,104 @@ test("unknown media failures preserve the original detail without inventing a fi
  assert.equal(result.error,"MEDIA_UPLOAD_COMPLETION_FAILED");
  assert.match(result.detail,/MEDIA_FINAL_SIZE_MISMATCH/);
  assert.equal(result.retryable,false);
+});
+
+
+function fakeCleanupDb(assets, updateChanges = 1) {
+  const updates = [];
+  return {
+    updates,
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            all: async () => ({ results: assets }),
+            run: async () => {
+              updates.push({ sql, args });
+              return { meta: { changes: updateChanges } };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+const staleUploadAsset = {
+  id: "asset-expired-1",
+  object_key: "library/image/asset-expired-1/photo.png",
+  upload_id: "multipart-1",
+  upload_expires_at: "2026-12-17T10:00:00.000Z"
+};
+
+test("expired multipart uploads are aborted and marked failed without deleting audit parts", async () => {
+  const database = fakeCleanupDb([staleUploadAsset]);
+  const events = [];
+  let aborted = null;
+  const mediaBucket = {
+    resumeMultipartUpload(key, uploadId) {
+      return { abort: async () => { aborted = { key, uploadId }; } };
+    }
+  };
+  const result = await expireStaleMediaUploads({ DB: database }, {
+    mediaBucket,
+    now: new Date("2026-12-17T20:00:00.000Z"),
+    logEvent: async (_env, event) => events.push(event)
+  });
+  assert.deepEqual(aborted, { key: staleUploadAsset.object_key, uploadId: staleUploadAsset.upload_id });
+  assert.equal(result.status, "ok");
+  assert.equal(result.expired, 1);
+  assert.equal(result.quarantined, 0);
+  assert.match(database.updates[0].sql, /SET status='failed',upload_id=NULL,upload_expires_at=NULL/);
+  assert.equal(database.updates.some(x => x.sql.startsWith("DELETE FROM media_library_upload_parts")), false);
+  assert.equal(events[0].type, "media.upload_expired_aborted");
+  assert.equal(events[0].payload.parts_retained, true);
+});
+
+test("missing multipart sessions are quarantined instead of assuming the object is absent", async () => {
+  const database = fakeCleanupDb([staleUploadAsset]);
+  const events = [];
+  const mediaBucket = {
+    resumeMultipartUpload() {
+      return { abort: async () => { throw new Error("B2_S3_ABORT_MULTIPART_UPLOAD_FAILED:404:NoSuchUpload"); } };
+    }
+  };
+  const result = await expireStaleMediaUploads({ DB: database }, {
+    mediaBucket,
+    now: new Date("2026-12-17T20:00:00.000Z"),
+    logEvent: async (_env, event) => events.push(event)
+  });
+  assert.equal(result.quarantined, 1);
+  assert.match(database.updates[0].sql, /SET status='quarantined',upload_id=NULL,upload_expires_at=NULL/);
+  assert.equal(events[0].type, "media.upload_expiry_review_required");
+});
+
+test("permission failures preserve expired upload state for a later safe retry", async () => {
+  const database = fakeCleanupDb([staleUploadAsset]);
+  const events = [];
+  const mediaBucket = {
+    resumeMultipartUpload() {
+      return { abort: async () => { throw new Error("B2_S3_ABORT_MULTIPART_UPLOAD_FAILED:403:AccessDenied"); } };
+    }
+  };
+  const result = await expireStaleMediaUploads({ DB: database }, {
+    mediaBucket,
+    now: new Date("2026-12-17T20:00:00.000Z"),
+    logEvent: async (_env, event) => events.push(event)
+  });
+  assert.equal(result.status, "partial");
+  assert.equal(result.errors.length, 1);
+  assert.equal(database.updates.length, 0);
+  assert.equal(events[0].type, "media.upload_expiry_cleanup_failed");
+});
+
+test("no stale uploads is a clean no-op", async () => {
+  const database = fakeCleanupDb([]);
+  const result = await expireStaleMediaUploads({ DB: database }, {
+    mediaBucket: { resumeMultipartUpload() { throw new Error("must not be called"); } },
+    now: new Date("2026-12-17T20:00:00.000Z")
+  });
+  assert.equal(result.status, "ok");
+  assert.equal(result.processed, 0);
+  assert.equal(result.expired, 0);
 });

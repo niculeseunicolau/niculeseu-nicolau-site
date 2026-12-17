@@ -225,8 +225,13 @@ export function createBackblazeB2Adapter(env = {}) {
   async function ensureSuccess(response, operation) {
     if (response.ok) return response;
     const status = response.status;
-    await response.text().catch(() => "");
-    throw new Error("B2_S3_" + operation + "_FAILED:" + status);
+    const body = await response.text().catch(() => "");
+    const codeMatch = body.match(/<Code>([\s\S]*?)<\/Code>/i);
+    const messageMatch = body.match(/<Message>([\s\S]*?)<\/Message>/i);
+    const code = codeMatch ? xmlUnescape(codeMatch[1]).trim().replace(/\s+/g, " ").slice(0, 80) : "";
+    const message = messageMatch ? xmlUnescape(messageMatch[1]).trim().replace(/\s+/g, " ").slice(0, 140) : "";
+    const detail = [String(status), code, message].filter(Boolean).join(":").slice(0, 220);
+    throw new Error("B2_S3_" + operation + "_FAILED:" + detail);
   }
 
   function metadataHeaders(options = {}) {

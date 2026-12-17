@@ -129,6 +129,19 @@ test("B2 HeadObject, ranged GetObject and DeleteObject implement the R2 media co
   });
 });
 
+test("B2 service errors preserve S3 code and message for permission diagnosis", async () => {
+  await withFetch(async () => new Response(
+    "<Error><Code>AccessDenied</Code><Message>Missing readFiles permission</Message></Error>",
+    { status: 403 }
+  ), async () => {
+    const bucket = createBackblazeB2Adapter(env);
+    await assert.rejects(
+      () => bucket.head("library/image/denied.png"),
+      /B2_S3_HEAD_OBJECT_FAILED:403:AccessDenied:Missing readFiles permission/
+    );
+  });
+});
+
 test("B2 endpoint and object-key validation reject unsafe configuration", async () => {
   assert.throws(() => createBackblazeB2Adapter({ ...env, B2_S3_ENDPOINT: "http://s3.us-west-004.backblazeb2.com" }), /B2_S3_ENDPOINT_INVALID/);
   const bucket = createBackblazeB2Adapter(env);

@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { modelAllowedForChannel, filterChannelTools } from "../worker/mothership.js";
+import { modelAllowedForChannel, filterChannelTools, providerBillingIsFree } from "../worker/mothership.js";
+
+test("Workers AI requires confirmed Free plan and explicit no-overage policy",()=>{
+ const env={WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",WORKERS_AI_BILLING_MODE:"free",WORKERS_AI_PLAN_FREE_CONFIRMED:"true",WORKERS_AI_PAID_OVERAGE_DISABLED:"false"};
+ assert.equal(providerBillingIsFree(env,"workers_ai"),false);
+ assert.equal(providerBillingIsFree({...env,WORKERS_AI_PAID_OVERAGE_DISABLED:"true"},"workers_ai"),true);
+ assert.equal(providerBillingIsFree({...env,WORKERS_AI_PLAN_FREE_CONFIRMED:"false",WORKERS_AI_PAID_OVERAGE_DISABLED:"true"},"workers_ai"),false);
+});
 
 test("Z.AI text channels allow only the two free text models",()=>{
  assert.equal(modelAllowedForChannel("standard","zai","glm-4.7-flash"),true);

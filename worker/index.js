@@ -1,5 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
-import { handleMediaLibraryRequest } from "./media-library.js";
+import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
 import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
@@ -990,6 +990,7 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))"),
   env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
+ const mediaCleanup=await expireStaleMediaUploads(env,{mediaBucket:resolveMediaBucket(env),logEvent});
  const automation=await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent});
  const processed=[];
  for(let slot=0;slot<2;slot++){
@@ -1000,7 +1001,7 @@ async function processScheduledTasks(env,cron){
   processed.push({task_id:candidate.id,agent_code:candidate.code});
  }
  await syncAgentAutomationRuns(env).catch(()=>false);
- return {processed:processed.length,tasks:processed,automation,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
+ return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
@@ -1961,7 +1962,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/integrations/test"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const provider=String(body.provider||"gemini");
-  if(!["gemini","groq","zai","workers_ai","openrouter","tavily"].includes(provider))return json({error:"Invalid provider"},422);
+  if(!["gemini","groq","zai","workers_ai","openrouter","tavily","backblaze_b2"].includes(provider))return json({error:"Invalid provider"},422);
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="zai"&&!env.ZAI_API_KEY)return json({error:"ZAI_API_KEY not configured"},503);
@@ -1973,6 +1974,24 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(!channel)return json({error:"Invalid execution channel"},422);
   const testStartedAt=Date.now();
   try{
+   if(provider==="backblaze_b2"){
+    if(env.MEDIA_BUCKET||!mediaStorageConfigured(env))return json({error:"BACKBLAZE_B2_NOT_ACTIVE",detail:"O B2 não está seleccionado como armazenamento activo neste Worker."},409);
+    const asset=await env.DB.prepare("SELECT id,object_key,status FROM media_library_assets WHERE status IN ('stored','pending_upload') ORDER BY CASE status WHEN 'stored' THEN 0 ELSE 1 END,created_at DESC LIMIT 1").first();
+    if(!asset)return json({error:"B2_TEST_ASSET_REQUIRED",detail:"Não existe um objecto registado para verificar HeadObject sem criar ficheiros de teste."},409);
+    const bucket=resolveMediaBucket(env);
+    if(!bucket||typeof bucket.head!=="function")return json({error:"B2_HEAD_OBJECT_UNAVAILABLE"},503);
+    try{
+     const head=await bucket.head(asset.object_key);
+     const diagnostic=head?"HeadObject autorizado; objecto encontrado.":"HeadObject autorizado; objecto não encontrado (normal para um upload ainda pendente).";
+     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: HeadObject autorizado",payload:{provider:"backblaze_b2",asset_id:asset.id,head_status:head?"found":"not_found",diagnostic}});
+     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,head_status:head?"found":"authorized_not_found",object_exists:Boolean(head),size_bytes:head?.size??null,response:diagnostic});
+    }catch(error){
+     const detail=String(error?.message||error).slice(0,400);
+     const diagnosis=/HEAD_OBJECT_FAILED:403/i.test(detail)?"A resposta 403 em HeadObject indica falta de readFiles ou uma restrição de prefixo que exclui este objecto. Confirme acesso ao bucket pechoty2 e aos caminhos library/ e media/.":/SignatureDoesNotMatch/i.test(detail)?"A assinatura AWS V4 foi rejeitada. Confirme B2_KEY_ID, B2_APPLICATION_KEY, região e endpoint.":"Verifique o código de erro devolvido pelo B2 e as permissões da Application Key.";
+     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis}}).catch(()=>{});
+     return json({ok:false,provider:"backblaze_b2",error:"B2 connection test failed",detail,diagnosis},502);
+    }
+   }
    if(provider==="tavily"){
     if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
     const response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:1});
@@ -2295,7 +2314,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   for(const item of tests.results||[]){
    let payload={};try{payload=JSON.parse(item.payload_json||"{}")}catch{}
    const provider=String(payload.provider||"").toLowerCase();
-   if(provider&&!latest[provider])latest[provider]={status:item.event_type==="integration.test_succeeded"?"success":"failed",tested_at:item.created_at};
+   if(provider&&!latest[provider])latest[provider]={status:item.event_type==="integration.test_succeeded"?"success":"failed",tested_at:item.created_at,diagnostic:String(payload.diagnostic||payload.diagnosis||payload.error||"").slice(0,220)};
   }
   let healthStorageStatus="migration_required",healthRows={results:[]};
   try{
@@ -2333,6 +2352,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    workers_ai:{...status("workers_ai",Boolean(env.AI)),standard_model:getProviderModel(env,"workers_ai","fast","standard"),advanced_model:getProviderModel(env,"workers_ai","complex","advanced"),evaluator_model:getProviderModel(env,"workers_ai","evaluator"),json_schema_mode:true},
    tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),state:!env.TAVILY_API_KEY?"NÃO CONFIGURADO":!tavilyFreeOnlyAllowed(env)?"CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA":status("tavily",true).state,mode:"Pesquisa web para SCOUT; outros agentes só quando a fonte externa estiver autorizada",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
    openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"},
+   backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=!env.MEDIA_BUCKET&&mediaStorageConfigured(env);return {provider:"backblaze_b2",configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:env.MEDIA_BUCKET?"R2 activo · B2 não seleccionado":!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · HEAD AUTORIZADO":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · TESTE PENDENTE",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Teste HeadObject ainda não executado."};})(),
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
    notion:{...status("notion",false),mode:"A integrar"}
   }});
