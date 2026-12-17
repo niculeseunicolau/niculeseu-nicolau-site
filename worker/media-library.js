@@ -1,4 +1,4 @@
-import { resolveMediaBucket } from "./media-storage.js";
+import { resolveMediaBucket, checkB2StorageHeadroom } from "./media-storage.js";
 const LIMITS=Object.freeze({image:50*1024*1024,audio:250*1024*1024,video:200*1024*1024,document:100*1024*1024});
 const TYPES=Object.freeze({
  "image/png":"image","image/jpeg":"image","image/webp":"image","image/gif":"image","image/avif":"image",
@@ -146,6 +146,8 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    if(existing.status==="pending_upload"&&existing.upload_id&&Date.parse(existing.upload_expires_at)>Date.now())return reply(json,{asset_id:existing.id,upload_id:existing.upload_id,part_size:MAX_PART,reused:true,expires_at:existing.upload_expires_at},200);
    return reply(json,{error:"MEDIA_IDEMPOTENCY_KEY_CONSUMED",status:existing.status},409);
   }
+  const capacity=await checkB2StorageHeadroom(env,env.DB,size);
+  if(!capacity.allowed)return reply(json,{error:capacity.reason||"B2_FREE_STORAGE_GUARD_LIMIT_REACHED",storage:capacity},capacity.reason?503:413);
   const metadata={};if(kind==="image"&&dimensionsValid)metadata.image_dimensions=dimensions;
   const id=crypto.randomUUID(),objectKey="library/"+kind+"/"+id+"/"+filename,expiresAt=new Date(Date.now()+60*60*1000).toISOString();
   let upload;try{upload=await mediaBucket.createMultipartUpload(objectKey,{httpMetadata:{contentType:type,cacheControl:"private, no-store"},customMetadata:{owner_id:owner,asset_id:id,kind}})}catch(error){return reply(json,{error:"MEDIA_MULTIPART_CREATE_FAILED",detail:String(error.message||error).slice(0,160)},503)}
