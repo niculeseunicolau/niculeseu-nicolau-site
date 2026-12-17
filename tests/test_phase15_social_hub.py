@@ -98,10 +98,11 @@ class Phase15SocialHubTests(unittest.TestCase):
         self.assertIn("Metricool is available through the ChatGPT connector", MIGRATION.read_text(encoding="utf-8"))
         self.assertIn("the Pechoty Worker has no direct Metricool API connection", MIGRATION.read_text(encoding="utf-8"))
         self.assertIn("conector oficial (MCP)", ADMIN)
-        self.assertIn("draft=true", ADMIN)
+        self.assertIn("pré-visualização final por rede", ADMIN)
         self.assertIn("data-social-copy", ADMIN)
         self.assertIn("p.content_json AS package_content_json", WORKER)
-        self.assertIn("NÃO agendes, NÃO publiques", ADMIN)
+        self.assertIn("Não cries rascunhos nem alteres dados no Metricool", ADMIN)
+        self.assertIn("instrução explícita posterior do Fundador", ADMIN)
 
 
 if __name__ == "__main__":
