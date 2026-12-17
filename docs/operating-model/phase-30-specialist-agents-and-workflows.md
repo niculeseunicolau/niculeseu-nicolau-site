@@ -34,4 +34,4 @@ Os 12 currículos existentes mantêm-se em estado draft até avaliação e aprov
 Migrações, tabelas e dados históricos (incluindo referências de providers antigos) não são apagados; remover resíduos só após confirmar que não existem dependências.
 
 ## Provedores sociais descontinuados
-Buffer e Zernio, que estavam apenas como integrações opcionais não configuradas, passam ao estado `retired`. As linhas permanecem na D1 para auditoria e histórico, mas deixam de aparecer na lista operacional. Metricool (handoff MCP/ChatGPT) e `native_platforms` (encaminhamento manual para estúdios oficiais) permanecem activos como modos de encaminhamento aprovados.
+Buffer e Zernio, que estavam apenas como integrações opcionais não configuradas, passam ao estado `disabled` (descontinuados no fluxo activo). As linhas permanecem na D1 para auditoria e histórico, mas deixam de aparecer na lista operacional. Metricool (handoff MCP/ChatGPT) e `native_platforms` (encaminhamento manual para estúdios oficiais) permanecem activos como modos de encaminhamento aprovados.
