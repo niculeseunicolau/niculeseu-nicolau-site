@@ -33,7 +33,7 @@ WORKERS_AI_PLAN_FREE_CONFIRMED = "false"
 WORKERS_AI_MODEL_WHISPER_FREE_CONFIRMED = "false"
 WORKERS_AI_MODEL_FLUX_1_SCHNELL_FREE_CONFIRMED = "false"
 WORKERS_AI_MEDIA_FREE_QUOTA_CONFIRMED = "false"
-WORKERS_AI_PAID_OVERAGE_DISABLED = "false"
+WORKERS_AI_PAID_OVERAGE_DISABLED = "true"
 GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "true"
 GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED = "true"
 GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED = "true"
@@ -75,8 +75,10 @@ binding = "AI"
 # Bucket: pechoty2 | Region: eu-central-003
 # Worker secrets: wrangler secret put B2_KEY_ID
 #                 wrangler secret put B2_APPLICATION_KEY
-# Create a bucket-restricted Application Key with readFiles, writeFiles,
-# deleteFiles and listAllBucketNames. Use Signature V4 over HTTPS.
+# Create a bucket-restricted Standard Application Key with readFiles, writeFiles,
+# and deleteFiles. Do not use the Master Application Key or a filename prefix
+# that excludes either library/ or media/. This adapter does not call List Buckets,
+# so listAllBucketNames is not required. Use Signature V4 over HTTPS.
 # App-level upload guard stops tracked media at 8 GiB, below the 10 GB free allowance.
 # Never commit endpoint keys, bucket keys or application secrets.
 
@@ -107,7 +109,7 @@ WORKERS_AI_PLAN_FREE_CONFIRMED = "false"
 WORKERS_AI_MODEL_WHISPER_FREE_CONFIRMED = "false"
 WORKERS_AI_MODEL_FLUX_1_SCHNELL_FREE_CONFIRMED = "false"
 WORKERS_AI_MEDIA_FREE_QUOTA_CONFIRMED = "false"
-WORKERS_AI_PAID_OVERAGE_DISABLED = "false"
+WORKERS_AI_PAID_OVERAGE_DISABLED = "true"
 GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "false"
 GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED = "false"
 GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED = "false"
