@@ -17,11 +17,23 @@ const MAX_PART=10*1024*1024,MIN_PART=5*1024*1024;
 
 export function classifyMediaStorageFailure(error) {
  const message=String(error?.message||error||"");
- const match=message.match(/^B2_S3_([A-Z_]+)_FAILED:(\d{3})$/);
+ const match=message.match(/^B2_S3_([A-Z_]+)_FAILED:(\d{3})(?::([^:]+))?(?::([\\s\\S]*))?$/);
  if(match&&Number(match[2])===403){
+  const serviceCode=String(match[3]||"");
+  const serviceMessage=String(match[4]||"").slice(0,180);
+  if(/SignatureDoesNotMatch|InvalidAccessKeyId/i.test(serviceCode))return {
+   error:"B2_SIGNATURE_INVALID",
+   detail:"A assinatura S3 foi rejeitada. Confirme B2_KEY_ID, B2_APPLICATION_KEY, região eu-central-003 e endpoint. O estado do upload foi preservado.",
+   service_code:serviceCode||null,
+   service_message:serviceMessage||null,
+   retryable:true,
+   preserve_upload_state:true
+  };
   return {
    error:"B2_ACCESS_FORBIDDEN",
-   detail:"O Backblaze B2 devolveu HTTP 403. Isto pode indicar conta suspensa/restrita ou permissões/escopo insuficientes da chave. Confirme primeiro o estado da conta B2 na consola e só depois as capacidades readFiles/writeFiles da chave. Não elimine nem reinicie a sessão: o estado do upload foi preservado para retoma.",
+   detail:"O Backblaze B2 devolveu HTTP 403. Isto pode indicar conta suspensa/restrita ou permissões/escopo insuficientes da chave. Confirme primeiro o estado da conta B2 na consola e depois as capacidades readFiles/writeFiles e o prefixo autorizado (library/ e media/). Não elimine nem reinicie a sessão: o estado do upload foi preservado para retoma.",
+   service_code:serviceCode||null,
+   service_message:serviceMessage||null,
    retryable:true,
    preserve_upload_state:true
   };
