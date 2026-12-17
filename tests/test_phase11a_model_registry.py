@@ -38,6 +38,10 @@ class Phase11AModelRegistryTests(unittest.TestCase):
     def test_model_registry_is_exposed_without_secrets(self):
         self.assertIn('model_registry:getModelRegistrySnapshot(env)', self.worker)
         self.assertIn('free_quota_status:standardEligible||advancedEligible?', self.worker)
+        self.assertIn('"z-ai/glm-5.3:free": "OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED"', mothership)
+        self.assertIn('"nvidia/nemotron-3-ultra-550b-a55b:free": "OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED"', mothership)
+        self.assertIn('OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "true"', self.wrangler)
+        self.assertIn('OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "true"', self.wrangler)
         self.assertIn('model_quota_confirmed_but_provider_policy_blocked', self.worker)
         self.assertIn('model_free_quota_unconfirmed', self.worker)
         self.assertNotIn('GEMINI_API_KEY:', self.worker)
