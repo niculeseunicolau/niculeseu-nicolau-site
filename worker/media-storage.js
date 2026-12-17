@@ -197,6 +197,14 @@ export function createBackblazeB2Adapter(env = {}) {
   const accessKey = String(env.B2_KEY_ID).trim();
   const secretKey = String(env.B2_APPLICATION_KEY);
   const pathStyle = String(env.B2_PATH_STYLE || "true").toLowerCase() !== "false";
+  if (String(env.TIGRIS_ACCESS_KEY_ID || "").trim()) {
+    if (accessKey.length !== 32 || !accessKey.startsWith("tid_")) {
+      throw new Error("TIGRIS_ACCESS_KEY_ID_INVALID_LENGTH_OR_FORMAT");
+    }
+    if (!String(env.TIGRIS_SECRET_ACCESS_KEY || "").startsWith("tsec_")) {
+      throw new Error("TIGRIS_SECRET_ACCESS_KEY_INVALID_FORMAT");
+    }
+  }
 
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i.test(bucket)) {
     throw new Error("B2_BUCKET_NAME_INVALID");
