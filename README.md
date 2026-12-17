@@ -55,9 +55,13 @@ A criação de agentes adicionais está bloqueada. Perfis de trabalho presentes 
 
 ## Modelos e integrações de IA
 
-### Z.AI — fornecedor principal previsto
+### Ordem de fornecedores e canais
 
-A integração de código usa a API de Chat Completions da Z.AI:
+A direcção operacional definida é Gemini como IA Mãe, Groq como segundo fornecedor e Z.AI como terceiro fornecedor. Workers AI permanece como rota de reserva adicional no código; a última IA suplente dedicada ainda não está configurada. A ordem de fallback só pode operar quando credencial, modelo exacto, quota gratuita e política de custo estiverem confirmados.
+
+O botão **Testar ligação** usa o canal `advanced` por defeito para validar o modelo principal (Gemini `gemini-3.8-flash`) e aceita `standard` quando explicitamente indicado. Este teste continua bloqueado enquanto a elegibilidade gratuita do fornecedor não estiver confirmada.
+
+A integração Z.AI usa a API de Chat Completions:
 
 | Canal / finalidade | Modelo |
 |---|---|
@@ -71,7 +75,7 @@ A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas coluna
 
 ### Outros fornecedores
 
-- Gemini, Groq e Cloudflare Workers AI permanecem sujeitos a flags próprias de elegibilidade e política de custo. Não são fallback automático enquanto a gratuitidade aplicável à conta e ao modelo exacto não estiver confirmada.
+- Gemini e Groq têm secret bindings presentes, mas billing/quota continuam `unknown` e as flags de gratuitidade estão `false`; a política de dados da Gemini também não foi aceite. Workers AI tem binding `AI`, mas quota gratuita e ausência de overage não estão confirmadas. Nenhum dos três é elegível para execução neste momento.
 - Não existe fallback pago.
 - Tavily fica bloqueado enquanto a quota gratuita e a ausência de overage não estiverem confirmadas.
 - O serviço Z.AI GLM-ASR é distinto dos modelos GLM Flash e tem tarifário próprio. A transcrição automática de áudio não está activada sob a regra de custo zero.

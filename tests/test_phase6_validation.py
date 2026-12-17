@@ -66,7 +66,7 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("request.max_tokens=2400", workers_ai)
         self.assertIn("request.temperature=0.1", workers_ai)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
-        self.assertIn('{allowFallback:false}', worker)
+        self.assertIn('{allowFallback:false,channel}', worker)
         self.assertNotIn("Boolean(env.GEMINI_API_KEY&&env.GROQ_API_KEY)", worker)
         self.assertIn("integration.test_%", worker)
         self.assertIn("architecture.initialized", worker)
@@ -154,7 +154,7 @@ const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",d
 const scoutPrompt = buildAgentExecutionPrompt({code:"SCOUT",name:"Scout",department:"Research",purpose:"Research",skills_json:"[]",instructions:""}, "Market scan", "Approved context", "training");
 if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("web.search")) process.exit(3);
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (analystRuntime.model !== "gemini-3.8-flash" || analystRuntime.allowFallback !== true) process.exit(4);
+if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) process.exit(4);
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
 if (scoutRuntime.provider !== "groq" || scoutRuntime.model !== "openai/gpt-oss-20b" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) process.exit(5);
 const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});

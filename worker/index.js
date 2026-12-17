@@ -5,9 +5,9 @@ import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
-import { normalizeProviderUsage, classifyProviderError } from "./usage.js";
+import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText, extractWorkersAiText } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
-import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
+import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -349,10 +349,11 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
- gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.8-flash","gemini-3.5-flash-lite"])}),
  groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
  zai:Object.freeze({credential:"ZAI_API_KEY",freeQuotaFlag:"ZAI_FREE_QUOTA_CONFIRMED",defaultModel:"glm-4.7-flash",taskModels:Object.freeze({fast:"glm-4.7-flash",complex:"glm-4.5-flash",evaluator:"glm-4.7-flash",vision:"glm-4.6v-flash"}),fallbackModels:Object.freeze([])}),
- workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])})
+ workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])}),
+  openrouter:Object.freeze({credential:"OPENROUTER_API_KEY",freeQuotaFlag:"OPENROUTER_FREE_QUOTA_CONFIRMED",defaultModel:"openrouter/free",fallbackModels:Object.freeze([])})
 });
 function getProviderModel(env,provider,taskClass="default",channel="standard"){
  const config=MODEL_REGISTRY[provider];if(!config)return null;
@@ -398,7 +399,7 @@ function getModelRegistrySnapshot(env){
 }
 function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
- const provider=["gemini","groq","zai","workers_ai"].includes(agent.model_provider)?agent.model_provider:"gemini";
+ const provider=["gemini","groq","zai","workers_ai","openrouter"].includes(agent.model_provider)?agent.model_provider:"gemini";
  const channel=resolveExecutionChannel({requestedChannel:agent.execution_channel,agentCode:agent.code,modelClass:profile.model_class,title:agent.title,description:agent.description});
  const taskClass=channel==="advanced"?"complex":"fast";
  const model=getProviderModel(env,provider,taskClass,channel);
@@ -440,9 +441,9 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  if(provider==="groq"){
   if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
   const m=model||getProviderModel(env,"groq",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
-  const r=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:3});
+  const r=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:prompt}],temperature:0.25,max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"Groq",timeoutMs:options.timeoutMs||60000,maxAttempts:1});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("Groq HTTP "+r.status+": "+(d.error?.message||"request failed"));
-  const answer=d.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error("Groq devolveu resposta vazia");
+  const answer=extractOpenAICompatibleText(d,"groq");
   return {provider:"groq",model:m,answer,usage:normalizeProviderUsage("groq",d)};
  }
  if(provider==="zai"){
@@ -462,12 +463,10 @@ async function callModelProvider(env,provider,model,prompt,options={}){
     max_tokens:options.maxOutputTokens||3000,
     ...(options.jsonMode?{response_format:{type:"json_object"}}:{})
    }),
-  },{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:3});
+  },{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error("Z.AI HTTP "+r.status+": "+String(d.error?.message||d.message||"request failed").slice(0,260));
-  const raw=d.choices?.[0]?.message?.content;
-  const answer=typeof raw==="string"?raw.trim():Array.isArray(raw)?raw.map(x=>x?.text||"").join("\n").trim():"";
-  if(!answer)throw new Error("Z.AI devolveu resposta vazia");
+  const answer=extractOpenAICompatibleText(d,"zai");
   return {provider:"zai",model:m,answer,usage:normalizeProviderUsage("zai",d)};
  }
  if(provider==="gemini"){
@@ -477,17 +476,23 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   const modelErrors=[];
   for(let index=0;index<modelCandidates.length;index++){
    const m=modelCandidates[index];
-   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{temperature:0.25,maxOutputTokens:options.maxOutputTokens||(options.jsonMode?3000:6000),...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
+   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{...(m==="gemini-4-hydrogen"?{thinkingConfig:{thinkingLevel:"HIGH"}}:{temperature:0.25}),maxOutputTokens:options.maxOutputTokens||(options.jsonMode?3000:6000),...(options.jsonMode?{responseMimeType:"application/json"}:{})}};
    let r;
-   try{r=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)},{provider:"Gemini",timeoutMs:90000,maxAttempts:3});}
+   try{r=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)},{provider:"Gemini",timeoutMs:90000,maxAttempts:1});}
    catch(error){if(index<modelCandidates.length-1&&[404,429,503].includes(Number(error.status))){modelErrors.push(String(error.message||error));continue;}throw error;}
    const d=await r.json().catch(()=>({}));
-   const candidate=d.candidates?.[0]||{};
-   const answer=(candidate.content?.parts||[]).map(p=>p.text||"").join("\n").trim();
-   if(!answer)throw new Error("Gemini devolveu resposta vazia");
+   const answer=extractGeminiText(d);
    return {provider:"gemini",model:m,answer,usage:normalizeProviderUsage("gemini",d),model_fallback_from:index?requestedModel:null,model_fallback_reason:index?modelErrors.join(" | "):null};
   }
   throw new Error("GEMINI_MODEL_CHAIN_FAILED");
+ }
+  if(provider==="openrouter"){
+  if(!env.OPENROUTER_API_KEY)throw new Error("OPENROUTER_NOT_CONFIGURED");
+  if(model!=="openrouter/free")throw new Error("OPENROUTER_FREE_MODEL_ONLY");
+  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model:"openrouter/free",messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
+  const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("OpenRouter HTTP "+r.status+": "+String(d.error?.message||"request failed").slice(0,260));
+  const answer=extractOpenAICompatibleText(d,"openrouter");
+  return {provider:"openrouter",model:d.model||"openrouter/free",answer,usage:normalizeProviderUsage("openrouter",d)};
  }
  if(provider==="workers_ai"){
   if(!env.AI)throw new Error("WORKERS_AI_NOT_CONFIGURED");
@@ -499,9 +504,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
    request.temperature=0.1;
   }
   const d=await env.AI.run(m,request);
-  const rawAnswer=d.response??d.result?.response??d;
-  if(rawAnswer===undefined||rawAnswer===null||rawAnswer==="")throw new Error("Workers AI devolveu resposta vazia");
-  const answer=typeof rawAnswer==="string"?rawAnswer:JSON.stringify(rawAnswer);
+  const answer=extractWorkersAiText(d);
   return {provider:"workers_ai",model:m,answer,usage:normalizeProviderUsage("workers_ai",d)};
  }
  throw new Error("Fornecedor de IA não suportado: "+provider);
@@ -616,7 +619,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
    if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
    const startedAt=Date.now();let response;
-   try{response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:3});}
+   try{response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:1});}
    catch(error){await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);throw error;}
    const data=await response.json().catch(()=>({}));
    const results=(Array.isArray(data.results)?data.results:[]).map(item=>{
@@ -730,7 +733,7 @@ async function recordProviderUsage(env,event){
 }
 
 async function runModel(env,provider,model,prompt,options={}){
- const requested=["gemini","groq","zai","workers_ai"].includes(provider)?provider:"gemini";
+ const requested=["gemini","groq","zai","workers_ai","openrouter"].includes(provider)?provider:"gemini";
  const channel=normalizeExecutionChannel(options.channel)||"standard";
  const policy=channelPolicy(channel);
  const allowFallback=options.allowFallback!==false;
@@ -743,7 +746,7 @@ async function runModel(env,provider,model,prompt,options={}){
   if(!providerBillingIsFree(env,requested))throw new Error(requested.toUpperCase()+"_FREE_ONLY_POLICY_NOT_CONFIRMED");
   throw new Error(requested.toUpperCase()+"_MODEL_NOT_ELIGIBLE_FOR_CHANNEL");
  }
- const fallbackOrder=requested==="groq"?["gemini","zai","workers_ai"]:requested==="gemini"?["zai","workers_ai","groq"]:requested==="zai"?["gemini","workers_ai","groq"]:["zai","gemini","groq"];
+ const fallbackOrder=providerFallbackOrder(requested);
  const order=allowFallback?[...(available.includes(requested)?[requested]:[]),...fallbackOrder.filter(candidate=>available.includes(candidate))]:[requested];
  if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");
  const errors=[];
@@ -996,17 +999,74 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase7bRequired=["0013_founder_reviewable_company_knowledge","0014_durable_task_dispatch"];
    const phase14Required=["0019_operational_archive_editorial_and_retry_recovery"];
    const phase15Required=["0020_social_hub_dispatch"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required];
-   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>"?").join(",")+")").bind(...required).all();
+   const phase21Required=["0021_event_driven_read_tools"];
+   const phase22Required=["0022_public_repository_read_tool"];
+   const phase23Required=["0023_provider_usage_daily_telemetry"];
+   const phase24Required=["0024_reusable_production_pipelines"];
+   const phase25Required=["0025_owned_media_assets"];
+   const phase26Required=["0026_unified_media_library"];
+   const phase27Required=["0027_provider_resilience"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required];
+   const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
-   const phase5Missing=missing.filter(id=>phase5Required.includes(id)),phase6Missing=missing.filter(id=>phase6Required.includes(id)),phase7Missing=missing.filter(id=>phase7Required.includes(id)),phase7bMissing=missing.filter(id=>phase7bRequired.includes(id)),phase14Missing=missing.filter(id=>phase14Required.includes(id)),phase15Missing=missing.filter(id=>phase15Required.includes(id));
-   const evaluatorReady=configuredModelProviders(env).length>=2;
-   const checks={database:"ok",phase5_migrations:phase5Missing.length?"pending":"ready",phase6_knowledge:phase6Missing.length?"pending":"ready",phase7_agent_execution:phase7Missing.length?"pending":"ready",phase7b_task_dispatch:phase7bMissing.length?"pending":"ready",phase14_operational_recovery:phase14Missing.length?"pending":"ready",phase15_social_hub:phase15Missing.length?"pending":"ready",independent_training_evaluator:evaluatorReady?"ready":"not_configured",configured_ai_providers:configuredModelProviders(env).length};
-   const blockers=[...(phase5Missing.length?["phase5_migrations"]:[]),...(phase6Missing.length?["phase6_knowledge"]:[]),...(phase7Missing.length?["phase7_agent_execution"]:[]),...(phase7bMissing.length?["phase7b_task_dispatch"]:[]),...(phase14Missing.length?["phase14_operational_recovery"]:[]),...(phase15Missing.length?["phase15_social_hub"]:[])];
-   if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,blockers},503);
-   return json({status:"ok",checks});
-  }catch{return json({status:"unavailable"},503)}
+   const missingFor=group=>missing.filter(id=>group.includes(id));
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required);
+   const tableGroups={
+    phase23:["provider_usage_daily"],
+    phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
+    phase25:["media_assets"],
+    phase26:["media_library_assets","media_library_upload_parts","media_asset_analyses","media_asset_drafts","media_task_links"],
+    phase27:["provider_health"]
+   };
+   const requiredTables=Object.values(tableGroups).flat();
+   const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
+   const tablePresent=new Set((tableRows.results||[]).map(row=>row.name));
+   const missingTables=requiredTables.filter(name=>!tablePresent.has(name));
+   const missingTablesFor=group=>tableGroups[group].filter(name=>!tablePresent.has(name));
+   const repoTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='repo.read_file' AND enabled=1").first();
+   const repoGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE tool_key='repo.read_file' AND enabled=1").first();
+   const activeTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1").first();
+   const providerCount=configuredModelProviders(env).length;
+   const evaluatorReady=providerCount>=2;
+   const checks={
+    database:"ok",
+    phase5_migrations:phase5Missing.length?"pending":"ready",
+    phase6_knowledge:phase6Missing.length?"pending":"ready",
+    phase7_agent_execution:phase7Missing.length?"pending":"ready",
+    phase7b_task_dispatch:phase7bMissing.length?"pending":"ready",
+    phase14_operational_recovery:phase14Missing.length?"pending":"ready",
+    phase15_social_hub:phase15Missing.length?"pending":"ready",
+    phase21_event_driven_tools:phase21Missing.length?"pending":"ready",
+    phase22_repository_read:phase22Missing.length||!Number(repoTool?.total)||!Number(repoGrants?.total)?"pending":"ready",
+    phase23_provider_usage:phase23Missing.length||missingTablesFor("phase23").length?"pending":"ready",
+    phase24_reusable_pipelines:phase24Missing.length||missingTablesFor("phase24").length||Number(activeTemplates?.total||0)<5?"pending":"ready",
+    phase25_owned_media_assets:phase25Missing.length||missingTablesFor("phase25").length?"pending":"ready",
+    phase26_unified_media_library:phase26Missing.length||missingTablesFor("phase26").length?"pending":"ready",
+    phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
+    media_storage:env.MEDIA_BUCKET?"ready":"not_configured",
+    independent_training_evaluator:evaluatorReady?"ready":"not_configured",
+    configured_ai_providers:providerCount
+   };
+   const blockers=[
+    ...(phase5Missing.length?["phase5_migrations"]:[]),
+    ...(phase6Missing.length?["phase6_knowledge"]:[]),
+    ...(phase7Missing.length?["phase7_agent_execution"]:[]),
+    ...(phase7bMissing.length?["phase7b_task_dispatch"]:[]),
+    ...(phase14Missing.length?["phase14_operational_recovery"]:[]),
+    ...(phase15Missing.length?["phase15_social_hub"]:[]),
+    ...(phase21Missing.length?["phase21_event_driven_tools"]:[]),
+    ...(phase22Missing.length||checks.phase22_repository_read!=="ready"?["phase22_repository_read"]:[]),
+    ...(phase23Missing.length||missingTablesFor("phase23").length?["phase23_provider_usage"]:[]),
+    ...(phase24Missing.length||missingTablesFor("phase24").length||Number(activeTemplates?.total||0)<5?["phase24_reusable_pipelines"]:[]),
+    ...(phase25Missing.length||missingTablesFor("phase25").length?["phase25_owned_media_assets"]:[]),
+    ...(phase26Missing.length||missingTablesFor("phase26").length?["phase26_unified_media_library"]:[]),
+    ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[])
+   ];
+   const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(env.MEDIA_BUCKET?[]:["r2_media_storage_not_configured"])];
+   if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,missing_tables:missingTables,blockers,feature_blockers:featureBlockers},503);
+   return json({status:"ok",checks,feature_blockers:featureBlockers});
+  }catch(error){return json({status:"unavailable",detail:String(error?.message||error).slice(0,180)},503)}
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...securityHeaders,...cors}});
@@ -1588,7 +1648,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
     const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));
-    const pendingMigrations=["0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience"].filter(id=>!appliedMigrations.has(id));
+    const pendingMigrations=["0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage"].filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
@@ -1617,7 +1677,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/agents"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();const agents=(r.results||[]).map(agent=>({...agent,operating_profile:getAgentOperatingProfile(agent.code)}));return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();const agents=(r.results||[]).map(agent=>{const operatingProfile=getAgentOperatingProfile(agent.code);const provider=["gemini","groq","zai","workers_ai","openrouter"].includes(agent.model_provider)?agent.model_provider:"gemini";const executionChannel=resolveExecutionChannel({agentCode:agent.code,modelClass:operatingProfile.model_class});const taskClass=executionChannel==="advanced"?"complex":"fast";const eligible=eligibleProviders(env,executionChannel,MODEL_REGISTRY,(candidate,lane)=>getProviderModel(env,candidate,lane==="advanced"?"complex":"fast",lane));const effectiveProvider=eligible.includes(provider)?provider:providerFallbackOrder(provider).find(candidate=>eligible.includes(candidate))||null;const effectiveModel=effectiveProvider?getProviderModel(env,effectiveProvider,taskClass,executionChannel):null;return {...agent,operating_profile:getAgentOperatingProfile(agent.code),effective_provider:effectiveProvider,effective_model:effectiveModel||agent.model_id,effective_model_channel:executionChannel,effective_model_ready:Boolean(effectiveProvider)}});return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/documents"&&request.method==="GET"){
   try{
@@ -1875,18 +1935,21 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/integrations/test"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const provider=String(body.provider||"gemini");
-  if(!["gemini","groq","zai","workers_ai","tavily"].includes(provider))return json({error:"Invalid provider"},422);
+  if(!["gemini","groq","zai","workers_ai","openrouter","tavily"].includes(provider))return json({error:"Invalid provider"},422);
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="groq"&&!env.GROQ_API_KEY)return json({error:"GROQ_API_KEY not configured"},503);
   if(provider==="zai"&&!env.ZAI_API_KEY)return json({error:"ZAI_API_KEY not configured"},503);
   if(provider==="workers_ai"&&!env.AI)return json({error:"Workers AI binding not configured"},503);
+  if(provider==="openrouter"&&!env.OPENROUTER_API_KEY)return json({error:"OPENROUTER_API_KEY not configured"},503);
   if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503);
   if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
+  const channel=provider==="tavily"?"standard":(body.channel===undefined?"advanced":normalizeExecutionChannel(body.channel));
+  if(!channel)return json({error:"Invalid execution channel"},422);
   const testStartedAt=Date.now();
   try{
    if(provider==="tavily"){
     if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
-    const response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:3});
+    const response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:1});
     const data=await response.json().catch(()=>({}));
     const resultCount=Array.isArray(data.results)?data.results.length:0;
     if(resultCount<1)throw new Error("TAVILY_NO_RESULTS");
@@ -1894,12 +1957,18 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste Tavily concluído com resultado real",payload:{provider:"tavily",result_count:resultCount}});
     return json({ok:true,provider:"tavily",model:"search-basic",response:"Pesquisa real concluída; "+resultCount+" resultado(s)."});
    }
-   const result=await runModel(env,provider,getProviderModel(env,provider),"Responde apenas: ligação operacional confirmada.",{allowFallback:false});
-   await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+result.model,payload:{provider:result.provider,model:result.model}});
-   return json({ok:true,provider:result.provider,model:result.model,response:result.answer});
+   const defaultModel=getProviderModel(env,provider,channel==="advanced"?"complex":"fast",channel);
+   const model=body.model===undefined?defaultModel:String(body.model||"").trim();
+   if(!model)return json({error:"MODEL_REQUIRED"},422);
+   if(!modelAllowedForChannel(channel,provider,model))return json({error:"MODEL_NOT_ALLOWED_FOR_CHANNEL",provider,channel,model},422);
+   if(!providerBillingIsFree(env,provider))return json({error:"FREE_ONLY_POLICY_NOT_CONFIRMED",provider,channel,model},409);
+   if(!modelFreeQuotaIsConfirmed(env,provider,channel,model))return json({error:"MODEL_FREE_QUOTA_NOT_CONFIRMED",provider,channel,model},409);
+   const result=await runModel(env,provider,model,"Responde apenas: ligação operacional confirmada.",{allowFallback:false,channel});
+   await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+channel+" / "+result.model,payload:{provider:result.provider,channel,model:result.model}});
+   return json({ok:true,provider:result.provider,channel,model:result.model,response:result.answer});
   }catch(e){
    if(provider==="tavily")await recordProviderHealth(env,"tavily","standard",false,Date.now()-testStartedAt,e);
-   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,error:String(e.message).slice(0,300)}}).catch(()=>{});
+   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,channel,error:String(e.message).slice(0,300)}}).catch(()=>{});
    return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502);
   }
  }
@@ -2217,12 +2286,21 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const last=latest[provider]||null,health=healthByProvider[provider]||[],circuitOpen=health.some(item=>item.circuit_open);
    return {configured,execution_enabled:eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state:!configured?"NÃO CONFIGURADO":!eligible.has(provider)?"BLOQUEADO · POLÍTICA GRATUITA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO"};
   };
+  const geminiModelTestOptions=[
+   {model:"gemini-3.5-flash-lite",channel:"standard"},
+   {model:"gemini-3.8-flash",channel:"standard"},
+   {model:"gemini-4-hydrogen",channel:"advanced"}
+  ].map(option=>{
+   const eligible=providerCredentialIsPresent(env,"gemini")&&providerBillingIsFree(env,"gemini")&&modelFreeQuotaIsConfirmed(env,"gemini",option.channel,option.model);
+   return {...option,free_quota_confirmed:modelFreeQuotaIsConfirmed(env,"gemini",option.channel,option.model),eligible,blocked_reason:eligible?null:!providerCredentialIsPresent(env,"gemini")?"GEMINI_API_KEY_MISSING":!providerBillingIsFree(env,"gemini")?"GEMINI_FREE_ONLY_POLICY_NOT_CONFIRMED":"MODEL_FREE_QUOTA_NOT_CONFIRMED"};
+  });
   return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
-   gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
+   gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),model_test_options:geminiModelTestOptions,default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    groq:{...status("groq",Boolean(env.GROQ_API_KEY)),model:getProviderModel(env,"groq")},
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
    workers_ai:{...status("workers_ai",Boolean(env.AI)),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},
    tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),state:!env.TAVILY_API_KEY?"NÃO CONFIGURADO":!tavilyFreeOnlyAllowed(env)?"CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA":status("tavily",true).state,mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
+   openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"},
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
    notion:{...status("notion",false),mode:"A integrar"}
   }});

@@ -1,14 +1,14 @@
 # Pechoty Entertainment — Inventário e Matriz de Fechamento da Plataforma
 
 **Data da verificação:** 16 de Dezembro de 2026  
-**Branch de trabalho:** `audit/platform-closure-inventory-2026-12-16`  
-**Base verificada:** `main` — `dae039c5e46b6b3c8772940e112896a483ec7699`  
+**Branch de trabalho:** `docs/production-state-sync-20261216`  
+**Base verificada:** `main`, snapshot de produção às 19:01 UTC em 16-12-2026  
 **Âmbito:** inventário de leitura, consolidação e critérios de aceitação.  
-**Natureza desta entrega:** documentação. Não altera código de execução, D1, secrets, bindings, quotas, fornecedores, R2, Pages ou Worker.
+**Natureza desta entrega:** sincronização documental após as PRs #72 e #73; os parsers de fornecedores e a rota `/health` foram corrigidos e publicados. Esta actualização documental não altera D1, secrets, quotas ou R2.
 
 ## 1. Resultado executivo
 
-A PR #58 está integrada na `main`. O Pages e o Worker foram construídos e publicados a partir do commit de merge. O Worker está na versão 163 com 100% do tráfego; o Pages tem deployment de produção concluído com sucesso. A CI do commit de merge terminou em sucesso.
+As PRs #72 (descodificação segura de respostas de IA), #73 (readiness da rota `/health`), #74/#75 (sincronização documental) e #76 (teste do canal correcto de IA) estão integradas na `main`. A CI de todas as PRs terminou em sucesso; o Pages publicou automaticamente o commit mais recente.
 
 A aplicação privada possui **16 páginas internas** numa única shell administrativa, implementada sobretudo em `admin.html`, com backend no Worker e persistência em D1. A página pública existe em `index.html`; login, convite/MFA e recuperação de palavra-passe são fluxos de acesso, não páginas funcionais adicionais.
 
@@ -18,38 +18,43 @@ A aplicação privada possui **16 páginas internas** numa única shell administ
 
 | Elemento | Evidência observada | Estado |
 |---|---|---|
-| PR #58 | Merged; commit `dae039c5e46b6b3c8772940e112896a483ec7699` | Confirmado |
-| Branch principal | `main` no SHA acima | Confirmado |
-| GitHub Actions | Run `49723541368`, conclusão `success` | Confirmado |
-| Worker | `niculeseu-company-api`, versão 163, deployment `c191bb96-84c3-4d6b-81b0-2173e716a996`, 100% do tráfego | Confirmado |
-| Pages | `niculeseu-nicolau-site`, deployment `bb3db6e6-d35f-4b89-af7d-8c363d121301`, conclusão `success` | Confirmado |
-| D1 | `niculeseu-company-crm`, ID `fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77` | Confirmado |
-| Agentes | 12 registos activos, sem criação/remoção nesta auditoria | Confirmado |
-| Bookmark D1 | Bookmark actual obtido por leitura da API | Evidência de ponto temporal; **não é exportação nem prova de restauro** |
-| R2 | API devolve 403 / código 10042: activar R2 pelo Dashboard | Bloqueado |
-| Binding R2 | Ausente no Worker versão 163 | Bloqueado |
-| Media assets | Tabela ausente e migration 0025 não registada no ledger | Bloqueado |
+| Branch principal | `main`, commit `f9b26f61e83b3f79ea88bdae0439efd01e474b77` | Confirmado |
+| GitHub Actions | PR #73 run `49878327351`, PR #74 run `49878890947` e PR #76 run `49879659813`, conclusão `success` | Confirmado |
+| Worker | `niculeseu-company-api`, versão 179, ID `46ddb632-bc37-48ce-b7e0-6619143b5888`, deployment `d1594c7e-b730-4118-8760-4210ee86334b`, 100% do tráfego | Confirmado |
+| Pages | Projecto `niculeseu-nicolau-site`, deploy automático da branch `main`; último deploy verificado concluiu `success` | Confirmado |
+| D1 | `niculeseu-company-crm`, ID `fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77`, 60 tabelas | Confirmado |
+| Agentes | 12 registos activos e 12 códigos distintos | Confirmado |
+| Operação D1 | 15 tarefas (8 concluídas, 2 falhadas, 5 pendentes), 59 eventos, 0 leads | Confirmado |
+| Pipelines | 5 templates activos; migrations 0024 e tabelas presentes | Confirmado |
+| Migrations | Ledger de produção aplicado até `0027_provider_resilience` | Confirmado |
+| Health | `/health` devolve `status=ok`; fases 21–27 `ready` | Confirmado |
+| Fornecedores IA | `configured_ai_providers=0`; bloqueio por política de quota gratuita | Bloqueado |
+| R2 | API devolve 403 / código 10042; binding `MEDIA_BUCKET` ausente | Bloqueado |
+| Biblioteca D1 | Tabelas 0025/0026 presentes; 0 assets | Schema pronto; armazenamento bloqueado |
+| Backup | Export SQL concluído, mas não descarregado nem restaurado | **Não certificado para recuperação** |
 
-A consulta à D1 foi estritamente de leitura: todas as queries utilizadas reportaram `changed_db=false` e `rows_written=0`.
+As consultas D1 desta auditoria foram de leitura (`changed_db=false`, `rows_written=0`). As migrations 0022–0027 já tinham timestamps de aplicação em produção às 18:46 UTC, antes desta execução; não foram aplicadas por esta auditoria.
 
 ### 1.2 Divergência documental encontrada
 
-O `README.md` ainda contém referências antigas à PR #58 como “em validação” e ao deployment anterior do Worker versão 162/commit `d0e6c460…`. Essas linhas já não correspondem ao estado confirmado em 16 de Dezembro de 2026 (main `dae039c…`, Worker versão 163 e Pages/Worker publicados para esse commit). A actualização do README fica registada como tarefa de consolidação documental; não foi alterado nesta fase para manter o inventário como entrega isolada.
+O `README.md` tinha IDs de deployment e estados de migrations desactualizados. Esta branch corrige a referência para o deployment Pages `099bd2ec…`, Worker versão 177 e ledger D1 até 0027; a alteração será publicada após CI e merge.
 
 ## 2. Estado real das migrations
 
-O ledger de produção contém migrations até `0021_event_driven_read_tools`. Os ficheiros seguintes existem no repositório `main`, mas não estão aplicados na D1 de produção:
+O ledger de produção contém migrations até `0027_provider_resilience`. As seis migrations finais estão aplicadas e as respectivas tabelas foram consultadas directamente:
 
-| Migration no repositório | Objectivo | Evidência de produção | Consequência |
+| Migration | Objectivo | Evidência de produção | Estado |
 |---|---|---|---|
-| `0022_public_repository_read_tool.sql` | Adicionar ferramenta limitada `repo.read_file` e grants | Ausente do ledger; registo não existe no catálogo D1 | Agentes não têm essa ferramenta registada em produção |
-| `0023_provider_usage_daily_telemetry.sql` | Criar agregados diários de utilização de modelos | Ausente do ledger; tabela `provider_usage_daily` ausente | O painel não dispõe desta fonte de telemetria em D1 |
-| `0024_reusable_production_pipelines.sql` | Criar templates e execuções de pipelines reutilizáveis | Ausente do ledger; `pipeline_templates`, `pipeline_runs` e `pipeline_run_steps` ausentes | Os fluxos reutilizáveis existem no código mas não têm as tabelas de produção |
-| `0025_owned_media_assets.sql` | Criar o registo privado `media_assets` | Ausente do ledger; tabela `media_assets` ausente | Biblioteca multimédia não pode persistir metadados |
+| `0022_public_repository_read_tool.sql` | Ferramenta limitada `repo.read_file` e grants | Catálogo activo e 6 grants | Aplicada |
+| `0023_provider_usage_daily_telemetry.sql` | Telemetria diária de modelos | Tabela `provider_usage_daily`; 0 linhas até agora | Aplicada |
+| `0024_reusable_production_pipelines.sql` | Templates e execuções de pipelines | 3 tabelas e 5 templates activos | Aplicada |
+| `0025_owned_media_assets.sql` | Registo privado `media_assets` | Tabela presente; 0 assets | Aplicada |
+| `0026_unified_media_library.sql` | Biblioteca, uploads multipart, análises, rascunhos e ligações | 5 tabelas presentes | Aplicada |
+| `0027_provider_resilience.sql` | Saúde persistente e circuit breaker | `provider_health` presente; 0 eventos | Aplicada |
 
-As migrations 0019 e 0020 estão presentes no ledger. Não se deve reaplicar migrations antigas nem inferir a ordem dos dois ficheiros históricos `0003`.
+Não reaplicar migrations antigas nem inferir a ordem dos dois ficheiros históricos `0003`. A D1 de preview/restore-test não é uma cópia restaurada da produção.
 
-**Backup:** existe um segundo recurso D1 com o nome `niculeseu-company-crm-restore-test-20261212`, mas o nome e os metadados não provam que contém um backup íntegro nem que foi restaurado com sucesso. O bookmark consultado também não é um backup exportado. Não foi criado export nesta auditoria. Antes de qualquer migration de produção é necessário obter uma exportação utilizável, conservar o artefacto, restaurá-lo em ambiente isolado e comparar esquema/contagens.
+**Backup:** a exportação SQL de produção foi concluída pela Cloudflare depois da aplicação das migrations 0022–0027. O URL temporário foi emitido, mas o ficheiro não foi descarregado e restaurado numa D1 isolada. Por isso, a exportação está gerada, mas a recuperação ainda não está certificada. Não fazer alterações destrutivas ou reestruturações de dados até obter um ficheiro recuperável e comparar esquema e contagens após restauro.
 
 ## 3. Inventário exacto da interface
 
@@ -59,17 +64,17 @@ A ordem abaixo reproduz os grupos e botões da navegação em `admin.html`. A co
 |---:|---|---|---|---|---|
 | 1 | **Visão geral** — `overview` | Centro de comando; pipeline comercial, princípios, actividade, aprovações do Fundador; actualizar | `/api/admin/overview`, `/api/admin/events`, `/api/admin/approvals`, `/api/admin/metrics/autonomy` | MOTHER, ANALYST, OPERATIONS | **EM TESTES** — dados e API existem; falta navegação autenticada e validação dos números mostrados contra a fonte |
 | 2 | **Conversar com IA Mãe** — `chat` | Chat, escolha do canal Standard/Advanced, histórico, nova conversa e envio | `/api/admin/ai/chat` | MOTHER | **BLOQUEADA** — todos os fornecedores permanecem inelegíveis pela política de quota gratuita; não houve chamada real nesta verificação |
-| 3 | **Nave-mãe · Canais IA** — `mothership` | Estado dos canais, matriz agente/canal, matriz agente/ferramenta, uso de modelos e regras de encaminhamento | `/api/admin/mothership` | MOTHER, OPERATIONS, ANALYST | **BLOQUEADA** — flags de elegibilidade estão fechadas; telemetria `0023` ausente; configuração de modelos difere entre policy e registry |
+| 3 | **Nave-mãe · Canais IA** — `mothership` | Estado dos canais, matriz agente/canal, matriz agente/ferramenta, uso de modelos e regras de encaminhamento | `/api/admin/mothership` | MOTHER, OPERATIONS, ANALYST | **BLOQUEADA** — migrations e telemetria estão prontas; nenhum fornecedor é elegível porque billing/quota/data-policy permanecem por confirmar |
 | 4 | **Equipa de agentes** — `agents` | Lista dos 12 agentes e respectivas configurações; actualizar | `/api/admin/agents` | OPERATIONS, MOTHER | **EM TESTES** — 12 registos activos confirmados na D1; falta provar a experiência autenticada e a competência individual em execução |
 | 5 | **Salas virtuais** — `departments` | Equipas/agentes, produtividade, fila/bloqueios/evidências, aprovações, actividade e mensagens internas; centro de quotas | `/api/admin/department-messages`, `/api/admin/approvals`, `/api/admin/events`, `/api/admin/tasks`, `/api/admin/metrics/autonomy`, `/api/admin/mothership` | OPERATIONS, MOTHER, ADMIN | **EM TESTES** — persistência e permissões requerem teste de envio/leitura entre agentes; consumo/quotas não pode apresentar estimativas como valores reais |
 | 6 | **Memória empresarial** — `knowledge` | Base de conhecimento, memória operacional, rascunhos, revisão, histórico e proveniência | `/api/admin/knowledge`, `/api/admin/memory` | MOTHER, RESEARCH, ADMIN, OPERATIONS | **EM TESTES** — migrations 0011 e 0018/19 aplicadas conforme ledger; falta testar criação, aprovação, indexação, controlo de acesso e recuperação |
-| 7 | **Tarefas e execução** — `tasks` | Distribuição de objectivo pela IA Mãe, criação manual, fila, dependências, retry/revisão e fluxos reutilizáveis | `/api/admin/orchestrate`, `/api/admin/tasks`, `/api/admin/pipelines`, `/api/admin/approvals` | MOTHER, OPERATIONS, agentes atribuídos | **BLOQUEADA** — a fila existente está em D1, mas as tabelas da migration 0024 não existem; execução de modelos não está elegível |
+| 7 | **Tarefas e execução** — `tasks` | Distribuição de objectivo pela IA Mãe, criação manual, fila, dependências, retry/revisão e fluxos reutilizáveis | `/api/admin/orchestrate`, `/api/admin/tasks`, `/api/admin/pipelines`, `/api/admin/approvals` | MOTHER, OPERATIONS, agentes atribuídos | **EM TESTES** — migration 0024 aplicada e cinco templates activos; execução autónoma continua bloqueada pela ausência de fornecedor elegível |
 | 8 | **Documentos gerados** — `documents` | Lista, abertura e pré-visualização de artefactos | `/api/admin/documents` | ADMIN, CREATOR, PRODUCER, OPERATIONS | **EM TESTES** — endpoint e migration 0018 existem; tabela `documents` tinha zero registos na consulta; falta percurso real de criação/abertura |
-| 9 | **Biblioteca multimédia** — `media` | Upload, lista, pré-visualização/reprodução e remoção auditada de imagens/áudio | `/api/admin/media-assets` | PRODUCER, CREATOR, ADMIN | **BLOQUEADA** — D1 0025 ausente, R2 desactivado/403, binding ausente, quota e overage por confirmar; botão deve continuar desactivado |
+| 9 | **Biblioteca multimédia** — `media` | Upload, lista, pré-visualização/reprodução e remoção auditada de imagens/áudio | `/api/admin/media-assets` | PRODUCER, CREATOR, ADMIN | **BLOQUEADA** — D1 0025/0026 aplicadas e tabelas prontas; R2 desactivado/403 e binding ausente impedem armazenamento e upload |
 | 10 | **CRM e leads** — `leads` | Lista e pesquisa/filtro de leads, estado comercial | `/api/admin/leads`; ferramentas `crm.lead.read` e `crm.lead.create` | SCOUT (identificação), SALES (qualificação), ANALYST (métricas) | **EM TESTES** — catálogo dá grants de leitura/criação a papéis definidos; D1 tinha zero leads; falta provar criação, origem, deduplicação e ciclo de actualização |
 | 11 | **Conteúdo e campanhas** — `editorial` | Pacote editorial com canal, audiência, objectivo, gancho, guião, legenda, prompts, fontes, tráfego pago e pedido de aprovação | `/api/admin/editorial-packages`, `/api/admin/approvals` | MARKETING, CREATOR, PRODUCER, ANALYST | **EM TESTES** — schema operacional 0019 existe; tabela tinha zero pacotes; não existe prova de geração multiformato, revisão e handoff completo |
 | 12 | **Hub Social** — `socialhub` | Preparar despacho, seleccionar canais, lista de provedores e fila por rede; registo manual do resultado | `/api/admin/social-hub`, `/api/admin/social-hub/jobs` | MARKETING, ADMIN, ANALYST | **BLOQUEADA** para publicação automática — migration 0020 suporta outbox e handoff manual; não prova autenticação oficial, agendamento externo ou publicação em rede |
-| 13 | **Integrações** — `integrations` | Cartões e estado para Gemini, Groq, Workers AI, Tavily, WhatsApp e Notion; teste de ligação onde existe adaptador | `/api/admin/integrations`, `/api/admin/integrations/test` | OPERATIONS, MOTHER | **BLOQUEADA** — credencial não significa quota, permissão, ligação testada ou capacidade operacional; WhatsApp não tem webhook/envio implementados e Notion está “A integrar” |
+| 13 | **Integrações** — `integrations` | Cartões e estado para Gemini, Groq, Z.AI, Workers AI, Tavily, WhatsApp e Notion; teste de ligação onde existe adaptador | `/api/admin/integrations`, `/api/admin/integrations/test` | OPERATIONS, MOTHER | **BLOQUEADA** — Gemini/Groq sem quota gratuita confirmada, Z.AI sem `ZAI_API_KEY`, Workers AI sem política de custo confirmada; WhatsApp não tem webhook/envio implementados e Notion está “A integrar” |
 | 14 | **Formação dos agentes** — `training` | Currículos, casos práticos, treino e avaliação independente | `/api/admin/training`, `/api/admin/agents` | OPERATIONS, ANALYST, agente treinado e avaliador independente | **BLOQUEADA** — 12 módulos existem mas todos em `draft`; duas execuções de treino falharam; fornecedor/elegibilidade não estão disponíveis |
 | 15 | **Atendimento e marcações** — `customers` | Espaços de cliente, serviços, horários, webchat, pedidos de marcação e caixa de entrada/resposta | `/api/admin/customer-workspaces`, `/api/admin/department-messages` (mensagens internas), endpoints de atendimento/webchat/appointments no Worker | SUPPORT, COMMUNITY, SALES, ADMIN | **BLOQUEADA** como canal comercial activo — D1 tinha zero workspaces, conversas e marcações; webchat depende de modelo elegível; WhatsApp não está implementado |
 | 16 | **Segurança e permissões** — `security` | Contas/equipa, convites, MFA, sessões, papéis, permissões, auditoria e decisões internas | `/api/admin/security/overview`, `/api/admin/security/roles`, `/api/admin/security/agent-permissions`, `/api/admin/security/audit`, `/api/admin/users`, `/api/admin/users/invitations` | ADMIN, OPERATIONS; decisão final do Fundador | **EM TESTES** — controlos e rotas existem; falta teste autenticado de ponta a ponta para convite, MFA, recuperação, revogação e isolamento de papéis |
@@ -89,12 +94,12 @@ A interface contém referências a 54 caminhos de API distintos, incluindo auten
 
 | Dependência | Estado confirmado | Módulos afectados |
 |---|---|---|
-| Provider de texto | Gemini, Groq e binding AI configurados no Worker, mas flags de billing/quota/modelo estão falsas; nenhum fornecedor elegível | Chat, MOTHER, orquestração, treino, atendimento, execução de agentes |
+| Provider de texto | Gemini e Groq têm secrets; Workers AI tem binding; Z.AI está sem `ZAI_API_KEY`. Billing/quota/data-policy não confirmados; 0 fornecedores elegíveis | Chat, MOTHER, orquestração, treino, atendimento, execução de agentes |
 | Pesquisa web | Tavily com secret binding presente, mas `TAVILY_FREE_QUOTA_CONFIRMED=false` e `TAVILY_PAID_OVERAGE_DISABLED=false`; handler falha fechado | SCOUT, RESEARCH, CRM/prospecção |
-| Pipeline reutilizável | Código e testes na main; migration 0024 e tabelas ausentes em D1 | Tarefas e execução, produção, campanhas, serviço comercial |
-| Telemetria de provider | Código de telemetria existe; migration 0023/tabela ausente | Nave-Mãe, quotas e relatórios de uso |
-| Repository read tool | Código allowlisted; migration 0022 e registo/grants ausentes em D1 | SCOUT/RESEARCH/MOTHER e ferramenta interna de leitura |
-| Biblioteca privada | Código existe; migration 0025, tabela e R2 ausentes | Biblioteca multimédia, produção |
+| Pipeline reutilizável | Migration 0024 aplicada; 5 templates activos e tabelas presentes; sem execuções registadas | Tarefas e execução, produção, campanhas, serviço comercial |
+| Telemetria de provider | Migration 0023 aplicada; tabela presente, ainda sem linhas de utilização | Nave-Mãe, quotas e relatórios de uso |
+| Repository read tool | Migration 0022 aplicada; ferramenta activa e 6 grants presentes | SCOUT/RESEARCH/MOTHER e ferramenta interna de leitura |
+| Biblioteca privada | Migrations 0025/0026 e tabelas presentes; R2 e binding ausentes | Biblioteca multimédia, produção |
 | Redes sociais | Hub Social é outbox/handoff manual, sem execução automática validada | MARKETING, distribuição |
 | WhatsApp | A UI identifica que webhook/envio não estão implementados; não classificar como ligado | SUPPORT, COMMUNITY, atendimento |
 | Notion | Cartão existente, backend reporta “A integrar” | Conhecimento e documentação |
@@ -109,8 +114,9 @@ A D1 tinha, no momento da consulta:
 - 2 execuções de treino com estado `failed`.
 - 13 ferramentas no catálogo: 7 com `enabled=1`, 6 com `enabled=0`.
 - Ferramentas desactivadas: `audio.transcribe`, `booking.confirm`, `booking.request.create`, `image.generate`, `messaging.send`, `payment.execute`.
-- 8 tarefas `completed`, 2 `failed` e 5 `pending`.
-- Zero leads, espaços de cliente, conversas de cliente, marcações, pacotes editoriais e documentos na consulta efectuada.
+- 15 tarefas: 8 `completed`, 2 `failed` e 5 `pending`.
+- 59 eventos operacionais.
+- Zero leads e zero assets multimédia; 5 templates de pipeline activos. A ausência de registos não prova que o fluxo funcional foi validado.
 
 A contagem de tarefas não demonstra autonomia: é necessário identificar a origem de cada tarefa, runs, agentes executores, aprovação humana, verificação independente, resultado e evidência. Não calcular nem publicar uma percentagem de autonomia a partir de totais agregados sem essa validação.
 
@@ -143,10 +149,10 @@ Os 12 registos estão activos; a existência do registo e de uma lista de skills
 
 | Canal | Uso previsto | Policy actual | Elegibilidade em produção |
 |---|---|---|---|
-| Standard | Pesquisa, texto, síntese, classificação, CRM e tarefas correntes | Gemini `gemini-3.5-flash-lite`; Groq `openai/gpt-oss-20b`; Workers AI `@cf/zai-org/glm-4.7-flash` | Todos inelegíveis: quota/billing/model flags false |
-| Advanced | Raciocínio, planeamento, análise complexa, código e trabalho multimédia | Gemini `gemini-3.8-flash`; Groq `openai/gpt-oss-20b`; Workers AI `@cf/zai-org/glm-4.7-flash` | Todos inelegíveis: quota/billing/model flags false |
+| Standard | Pesquisa, texto, síntese, classificação, CRM e tarefas correntes | Gemini `gemini-3.5-flash-lite`; Groq `openai/gpt-oss-20b`; Z.AI `glm-4.7-flash`; Workers AI `@cf/zai-org/glm-4.7-flash` | Todos inelegíveis: quota/billing/model flags false; Z.AI sem secret |
+| Advanced | Raciocínio, planeamento, análise complexa, código e trabalho multimédia | Gemini `gemini-3.8-flash`; Groq `openai/gpt-oss-20b`; Z.AI `glm-4.5-flash`; Workers AI `@cf/zai-org/glm-4.7-flash` | Todos inelegíveis: quota/billing/model flags false; Z.AI sem secret |
 
-O código tem ainda um default Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, diferente do modelo GLM indicado pela policy de canais. Essa divergência deve ser resolvida antes de qualquer activação.
+O registry mantém `@cf/meta/llama-3.3-70b-instruct-fp8-fast` como fallback default, mas a policy activa dos canais Standard/Advanced selecciona explicitamente `@cf/zai-org/glm-4.7-flash`. O fallback Llama não é o modelo seleccionado enquanto a policy de canal estiver presente; ambos continuam inelegíveis até quota e billing gratuitos serem confirmados.
 
 ### 6.2 Identificadores solicitados
 
@@ -168,9 +174,7 @@ O modelo Groq `llama-3.3-70b-versatile` ainda aparece em alguns registos D1 lega
 
 ### 6.3 IAs de apoio / contingência
 
-Não foram encontrados dois fornecedores secundários independentes registados como backups operacionais. O router actual contém fallback **entre os três fornecedores principais** (Gemini, Groq e Workers AI), apenas para fornecedores configurados, modelos permitidos e quotas gratuitas explicitamente confirmadas. Como nenhuma cadeia é elegível, esse fallback não está activo na prática.
-
-A documentação lista QwenCloud como candidato não integrado, Qwen Chat como avaliação manual e Teamily AI como avaliação manual sem API/connector suportado verificado para este Worker. Não os classificar como backups ligados. O nome e o contrato das duas IAs secundárias pretendidas têm de ser recuperados da decisão histórica antes de se propor qualquer implementação.
+A ordem de fornecedor pretendida é Gemini → Groq → Z.AI, com Workers AI como reserva adicional no router actual. A última IA suplente dedicada ainda não está identificada/configurada. O fallback só pode operar com secret, modelo permitido, billing gratuito e quota do modelo confirmados. Actualmente nenhum fornecedor está elegível; Z.AI tem flags de gratuitidade mas não possui `ZAI_API_KEY`.
 
 ## 7. SCOUT, copywriting e produção
 
@@ -184,9 +188,10 @@ A documentação lista QwenCloud como candidato não integrado, Qwen Chat como a
 
 | Serviço/capacidade | Evidência observada | Estado real |
 |---|---|---|
-| Gemini | Secret binding presente; handler e chamada real no código; flags gratuitas false | CONFIGURADO · BLOQUEADO POR POLÍTICA/QUOTA |
-| Groq | Secret binding presente; handler OpenAI-compatible; flags gratuitas false | CONFIGURADO · BLOQUEADO POR POLÍTICA/QUOTA |
-| Workers AI | Binding `AI` presente; handler de texto; flags gratuitas false | CONFIGURADO · BLOQUEADO POR POLÍTICA/QUOTA |
+| Gemini | Secret binding presente; modelo Advanced `gemini-3.8-flash`; billing unknown, quota false e aceitação da política de dados false | CONFIGURADO · BLOQUEADO POR POLÍTICA/QUOTA |
+| Groq | Secret binding presente; modelo GPT-OSS 20B no registry; billing unknown e quota false | CONFIGURADO · BLOQUEADO POR POLÍTICA/QUOTA |
+| Z.AI | Flags gratuitas true e modelos definidos; `ZAI_API_KEY` ausente | NÃO CONFIGURADO · SEM CHAMADA REAL |
+| Workers AI | Binding `AI` presente; quota gratuita e ausência de overage false | CONFIGURADO · BLOQUEADO POR POLÍTICA/QUOTA |
 | Tavily | Secret binding presente; pesquisa e teste manual guardados por flags false | CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA |
 | WhatsApp | UI declara webhook/envio não implementados | NÃO OPERACIONAL |
 | Notion | UI declara integração a integrar; endpoint reporta configured false | NÃO CONFIGURADO |
@@ -197,29 +202,28 @@ O Social Hub é um registo/outbox e um fluxo de handoff manual. `Autorizar execu
 
 ## 9. Biblioteca multimédia — critérios de fechamento
 
-Estado actual: **BLOQUEADA**.
+Estado actual: **BLOQUEADA POR ARMAZENAMENTO**. As migrations 0025/0026 e tabelas D1 estão aplicadas; R2 continua desactivado e sem binding.
 
 Para fechar este módulo, cumprir pela ordem:
-1. Export D1 verificável com artefacto descarregado e hash registado.
-2. Restauro do export num D1 isolado e comparação de tabelas/contagens.
-3. Revisão de custo/overage R2 e confirmação expressa do Fundador antes de activar R2.
-4. Activar R2 no Dashboard, criar bucket e validar política de custo.
-5. Configurar binding R2 no Worker através de branch e PR; nenhum deploy até autorização específica.
-6. Aplicar migration 0025 apenas depois do backup/restauro confirmado e autorização específica para produção.
-7. Validar upload, MIME/assinatura, tamanho, SHA-256, idempotência, propriedade, auditoria, leitura, reprodução, quarentena, remoção e recuperação.
-8. Testar também falhas parciais D1/R2 e confirmar ausência de objectos órfãos/metadados sem ficheiro.
-9. Só depois mostrar `storage_ready=true` e marcar o módulo FECHADO E VALIDADO.
+1. Descarregar o export SQL já gerado, conservar o ficheiro e calcular SHA-256.
+2. Restaurar o export numa D1 isolada e comparar esquema/contagens com produção.
+3. Obter aprovação expressa do Fundador para activar a subscrição R2, pois a franquia gratuita não impede overage.
+4. Activar R2, criar bucket privado e definir limites de armazenamento/uso no Worker.
+5. Configurar binding `MEDIA_BUCKET` e secrets S3 apenas por branch/PR; nunca expor credenciais.
+6. Validar upload, MIME/assinatura, tamanho, SHA-256, idempotência, propriedade, auditoria, leitura, reprodução, quarentena, remoção e recuperação.
+7. Testar falhas parciais D1/R2 e confirmar ausência de objectos órfãos/metadados sem ficheiro.
+8. Só depois mostrar `storage_ready=true` e marcar o módulo FECHADO E VALIDADO.
 
 A existência de uma franquia gratuita não é garantia de custo máximo zero se houver overage. Até haver controlo suficiente de custos, R2 permanece desligado.
 
 ## 10. Sequência de fechamento após este inventário
 
 1. **Inspecção autenticada e visual:** desbloquear sessão de browser para validar a UI, controlos, responsividade, acessibilidade e erros no fluxo real. A inspeção não foi concluída nesta fase.
-2. **Fechar a base de governação sem migrar produção:** especificar fontes de verdade, estados, aprovações e critérios por módulo.
+2. **Consolidar a governação após as migrations 0022–0027:** confirmar fontes de verdade, estados, aprovações e critérios por módulo; não reabrir migrations já aplicadas.
 3. **Corrigir dependências já identificadas em branch:** reconciliar registry/model map e nomes legados; fechar gaps de UI/API; não introduzir duplicações.
 4. **Treinar os 12 agentes:** aprofundar currículos e rubricas existentes, começando por SCOUT/RESEARCH, CREATOR e SALES, com fornecedor elegível apenas quando 0 USD estiver demonstrado.
 5. **Fechar módulos independentes por fluxo:** memória/documentos, CRM, editorial, salas e segurança antes de declarar integração completa.
-6. **Pipelines:** migration 0024 só depois de backup/restore e autorização; testar pipeline ponta a ponta com tarefas reais e agentes elegíveis.
+6. **Pipelines:** migration 0024 aplicada e cinco templates activos; testar pipeline ponta a ponta quando existir fornecedor elegível, sem executar publicação ou compromisso externo.
 7. **Integrações externas:** só depois do fechamento funcional; inventariar e testar cada API, autenticação, permissões, quota, consumidor e saída.
 8. **Biblioteca multimédia:** seguir os nove critérios da secção anterior.
 9. **Testes integrados:** login/MFA, cada aba, os 12 agentes, router, ferramentas, persistência, permissões, falhas, recuperação e evidência.
@@ -227,15 +231,14 @@ A existência de uma franquia gratuita não é garantia de custo máximo zero se
 
 ## 11. Registo de segurança desta auditoria
 
-- Nenhuma alteração foi feita em D1.
-- Nenhuma migration foi aplicada.
-- R2 não foi activado; nenhum bucket criado.
-- Nenhum secret foi lido ou exposto.
-- Nenhuma chamada de inferência Gemini, Groq ou Workers AI foi efectuada.
-- Nenhuma consulta Tavily foi efectuada.
-- Nenhum envio WhatsApp/email, contacto de lead, publicação social, pagamento ou compromisso comercial foi executado.
-- Nenhuma alteração em produção foi publicada por esta auditoria.
-- A única alteração desta entrega é este ficheiro documental numa branch isolada.
+- Nenhuma escrita D1 foi efectuada nesta execução; as migrations 0022–0027 já estavam aplicadas antes desta auditoria.
+- R2 não foi activado e nenhum bucket foi criado.
+- Nenhum secret foi lido ou exposto; os bindings foram preservados durante os uploads do Worker.
+- Nenhuma chamada de inferência Gemini, Groq, Z.AI ou Workers AI foi efectuada.
+- O endpoint `/health` foi consultado e confirmou as fases 21–27 prontas, com bloqueios explícitos de IA e R2.
+- O código de descodificação de respostas, readiness das fases 21–27 e teste de integração com canal ADVANCED por defeito estão no Worker versão 179, publicado pelo GitHub integration; o health endpoint foi consultado e devolveu `status=ok`.
+- Nenhuma consulta Tavily, mensagem WhatsApp/email, contacto de lead, publicação social, pagamento ou compromisso comercial foi executado.
+- A exportação SQL foi gerada, mas ainda não foi descarregada/restaurada; backup não certificado para recuperação.
 
 ## 12. Referências de código e fontes
 
@@ -248,6 +251,10 @@ A existência de uma franquia gratuita não é garantia de custo máximo zero se
 - `migrations/0023_provider_usage_daily_telemetry.sql`
 - `migrations/0024_reusable_production_pipelines.sql`
 - `migrations/0025_owned_media_assets.sql`
+- `migrations/0026_unified_media_library.sql`
+- `migrations/0027_provider_resilience.sql`
+- `tests/provider-decoding.runtime.test.mjs`
+- `tests/test_phase24_health_readiness.py`
 - `docs/operating-model/phase-10-agent-schedules.md`
 - `docs/operating-model/phase-11-model-routing-tools-automation.md`
 - [Groq — Model Deprecations](https://console.groq.com/docs/deprecations)
@@ -259,4 +266,4 @@ A existência de uma franquia gratuita não é garantia de custo máximo zero se
 
 ---
 
-**Conclusão da Fase 1:** o inventário da aplicação, dos 16 separadores, dos 12 agentes, das dependências de D1/Cloudflare e das políticas de modelos foi registado. A certificação visual e interactiva fica explicitamente pendente; nenhuma página foi marcada como fechada apenas por existir no código ou passar CI.
+**Conclusão desta actualização:** o inventário reflecte o estado de produção após as PRs #72 e #73, incluindo migrations 0022–0027, Worker 177, Pages publicado e readiness real. A certificação visual/interactiva, a recuperação comprovada do backup, a activação segura de R2, as chamadas reais de fornecedores e os fluxos externos continuam pendentes; nenhuma página foi marcada como fechada apenas por existir no código ou passar CI.
