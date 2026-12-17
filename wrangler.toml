@@ -72,7 +72,7 @@ binding = "AI"
 #                 wrangler secret put B2_APPLICATION_KEY
 # Create a private bucket and a bucket-restricted application key with readFiles,
 # writeFiles and deleteFiles. The B2 adapter uses SigV4 and multipart uploads.
-# App-level upload guard stops tracked media at 9 GiB, below the 10 GB free allowance.
+# App-level upload guard stops tracked media at 8 GiB, below the 10 GB free allowance.
 # Never commit endpoint keys, bucket keys or application secrets.
 
 # Isolated preview bindings. Never point previews at production D1.

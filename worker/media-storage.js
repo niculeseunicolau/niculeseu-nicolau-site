@@ -100,7 +100,7 @@ export function isBackblazeB2Active(env = {}) {
   return !env.MEDIA_BUCKET && hasBackblazeB2Config(env);
 }
 
-export const B2_FREE_STORAGE_GUARD_BYTES = 9 * 1024 * 1024 * 1024;
+export const B2_FREE_STORAGE_GUARD_BYTES = 8 * 1024 * 1024 * 1024;
 
 export async function checkB2StorageHeadroom(env = {}, db, incomingBytes = 0) {
   if (!isBackblazeB2Active(env)) return { allowed: true, provider: env.MEDIA_BUCKET ? "r2" : "unconfigured" };
