@@ -260,7 +260,7 @@ td,th{padding:13px 11px}
 </section>
 <section id="page-socialhub" class="page hidden">
 <div class="page-head"><div><h1>Hub Social Pechoty</h1><p>Fila central, autorização do Fundador e registo individual de cada rede.</p></div><button id="refreshSocialHub" class="btn secondary">Actualizar</button></div>
-<div class="notice">O Hub prepara e controla despachos. Nesta versão, a ligação ao Metricool é assistida/manual: o Worker não tem credenciais nem chama a API Metricool. Autorizar aqui não publica nem agenda; apenas liberta o pacote para execução manual no Metricool. Registe cada resultado por rede após confirmar a operação externa.</div>
+<div class="notice">Metricool está ligado ao ChatGPT pelo conector oficial (MCP), disponível também no plano Free, sujeito aos limites da conta. O Worker da Pechoty não chama a API Metricool. O Hub mantém a aprovação, o histórico e a auditoria; depois da autorização, copie o briefing para o ChatGPT com Metricool ligado e crie apenas rascunhos no Metricool. A publicação/agendamento final continua sujeito à revisão e autorização do Fundador.</div>
 <div class="grid two" style="margin-top:16px">
  <div class="card">
   <h2 class="section-title">Preparar despacho</h2>
@@ -639,8 +639,9 @@ async function loadSocialHub(){
   $("socialProviders").innerHTML=(hub.providers||[]).map(provider=>'<div class="list-row"><div><strong>'+esc(provider.provider_key)+'</strong><div class="muted">'+esc(provider.description)+'</div></div><span class="pill '+(provider.status==="connected"?"green":"amber")+'">'+esc(provider.status==="manual_handoff_only"?"Encaminhamento manual":provider.status==="not_configured"?"Não configurado":provider.status)+'</span></div>').join("")||'<div class="empty">Nenhum provedor registado.</div>';
   $("socialJobs").innerHTML=socialHubJobs.length?socialHubJobs.map(job=>{
    const channelRows=(job.channels||[]).map(channel=>'<div class="list-row"><div><strong>'+esc(socialChannelLabels[channel.channel]||channel.channel)+'</strong><div class="muted">'+esc(socialChannelStatusLabels[channel.status]||channel.status)+(channel.external_post_id?' · Ref. '+esc(channel.external_post_id):"")+'</div>'+(channel.public_url?'<a href="'+esc(channel.public_url)+'" target="_blank" rel="noopener noreferrer">Abrir publicação</a>':"")+(channel.failure_reason?'<div class="error">'+esc(channel.failure_reason)+'</div>':"")+'</div>'+(hub.can_record&&["authorized_manual_handoff","partially_scheduled","scheduled","partially_published"].includes(job.status)&&channel.status!=="published"?'<button class="btn ghost" data-social-result="'+esc(job.id)+'" data-channel="'+esc(channel.channel)+'">Registar resultado</button>':"")+'</div>').join("");
-   const authorize=hub.can_authorize&&job.status==="awaiting_founder_authorization"?'<button class="btn primary" data-social-authorize="'+esc(job.id)+'">Autorizar execução manual</button>':"";
-   return '<div class="list-row" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong>'+esc(job.package_title)+'</strong><div class="muted">Provedor: Metricool · '+esc(new Date(job.scheduled_for).toLocaleString("pt-PT",{timeZone:"Africa/Luanda"}))+'</div><small class="muted">Criado: '+esc(new Date(job.created_at).toLocaleString("pt-PT",{timeZone:"Africa/Luanda"}))+' · Hash: '+esc(String(job.payload_hash||"").slice(0,16))+'…</small></div><span class="pill '+(job.status==="published"?"green":job.status==="awaiting_founder_authorization"?"amber":"blue")+'">'+esc(socialJobLabels[job.status]||job.status)+'</span></div><div class="list" style="margin-top:8px">'+channelRows+'</div><div style="margin-top:8px">'+authorize+'</div></div>';
+   const authorize=hub.can_authorize&&job.status==="awaiting_founder_authorization"?'<button class="btn primary" data-social-authorize="'+esc(job.id)+'">Autorizar execução assistida</button>':"";
+   const copyBrief=["authorized_manual_handoff","partially_scheduled","scheduled","partially_published"].includes(job.status)?'<button class="btn secondary" data-social-copy="'+esc(job.id)+'">Copiar briefing para Metricool</button>':"";
+   return '<div class="list-row" style="display:block"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><strong>'+esc(job.package_title)+'</strong><div class="muted">Provedor: Metricool · '+esc(new Date(job.scheduled_for).toLocaleString("pt-PT",{timeZone:"Africa/Luanda"}))+'</div><small class="muted">Criado: '+esc(new Date(job.created_at).toLocaleString("pt-PT",{timeZone:"Africa/Luanda"}))+' · Hash: '+esc(String(job.payload_hash||"").slice(0,16))+'…</small></div><span class="pill '+(job.status==="published"?"green":job.status==="awaiting_founder_authorization"?"amber":"blue")+'">'+esc(socialJobLabels[job.status]||job.status)+'</span></div><div class="list" style="margin-top:8px">'+channelRows+'</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+authorize+copyBrief+'</div></div>';
   }).join(""):'<div class="empty">Ainda não existem despachos sociais.</div>';
  }catch(error){$("socialJobs").innerHTML='<div class="empty">'+esc(error.message)+'</div>';$("socialProviders").textContent="Estado dos provedores indisponível."}
 }
@@ -655,6 +656,40 @@ $("socialDispatchForm").addEventListener("submit",async event=>{
  finally{$("socialPrepareButton").disabled=false}
 });
 $("socialJobs").addEventListener("click",async event=>{
+ const copy=event.target.closest("[data-social-copy]");
+ if(copy){
+  const job=socialHubJobs.find(item=>item.id===copy.dataset.socialCopy);
+  if(!job)return;
+  let channels=[];let content={};
+  try{channels=JSON.parse(job.channels_json||"[]")}catch{}
+  try{content=JSON.parse(job.package_content_json||"{}")}catch{}
+  const briefing=[
+   "PECHOTY — EXECUÇÃO ASSISTIDA NO METRICOOL",
+   "Marca: Pechoty (brandId 7950967)",
+   "Fuso horário: Africa/Luanda",
+   "Job ID Pechoty: "+job.id,
+   "Pacote: "+job.package_title,
+   "Campanha: "+(job.package_campaign||"—"),
+   "Público: "+(job.package_audience||"—"),
+   "Data e hora aprovadas: "+job.scheduled_for,
+   "Redes autorizadas: "+channels.join(", "),
+   "",
+   "Conteúdo aprovado (JSON):",
+   JSON.stringify(content,null,2),
+   "",
+   "INSTRUÇÕES:",
+   "1. Usa o conector oficial Metricool já ligado a este ChatGPT e confirma a marca Pechoty e as redes ligadas.",
+   "2. Adapta o conteúdo apenas ao formato e aos limites de cada rede, sem alterar factos, ofertas ou promessas.",
+   "3. Verifica se os ficheiros multimédia necessários estão realmente disponíveis. Não inventes URLs, vídeos, imagens, IDs de boards ou metadados em falta.",
+   "4. Se todos os requisitos estiverem disponíveis, cria um RASCUNHO por rede no Metricool com draft=true e autoPublish=false, usando a data aprovada e o fuso Africa/Luanda.",
+   "5. NÃO agendes, NÃO publiques, NÃO edites publicações existentes e NÃO envies para aprovação externa. Se não for possível guardar como rascunho, pára e explica.",
+   "6. Devolve os IDs e links dos rascunhos criados, as redes em falta e quaisquer requisitos que impeçam a criação.",
+   "7. Job autorizado no Hub Social apenas para preparação de rascunhos. Qualquer agendamento/publicação exige revisão final e autorização explícita do Fundador."
+  ].join("\n");
+  try{await navigator.clipboard.writeText(briefing);$("socialNotice").textContent="Briefing copiado. Cole-o num chat com o conector Metricool activo."}
+  catch(error){$("socialNotice").textContent="Não foi possível copiar automaticamente. Abra o detalhe do pacote e copie o conteúdo manualmente."}
+  return;
+ }
  const authorize=event.target.closest("[data-social-authorize]");
  if(authorize){
   const note=prompt("Confirme que reviu o conteúdo, as redes e a data planeada (mínimo 10 caracteres):");
