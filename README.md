@@ -57,9 +57,9 @@ A criação de agentes adicionais está bloqueada. Perfis de trabalho presentes 
 
 ### Ordem de fornecedores e canais
 
-A direcção operacional definida é Gemini como IA Mãe, Groq como segundo fornecedor e Z.AI como terceiro fornecedor. Workers AI permanece como rota de reserva adicional no código; a última IA suplente dedicada ainda não está configurada. A ordem de fallback só pode operar quando credencial, modelo exacto, quota gratuita e política de custo estiverem confirmados.
+A direcção operacional é Gemini como IA Mãe, com Z.AI e OpenRouter como fornecedores alternativos. Groq foi retirado do encaminhamento, dos testes e da configuração versionada; registos antigos de agentes que ainda indiquem Groq passam a usar Gemini. Workers AI permanece apenas como fornecedor de texto de reserva no código, não como motor de geração multimédia. A ordem de fallback só opera quando credencial, modelo exacto, quota gratuita e política de custo estiverem confirmados. Make AI é uma camada de agentes/orquestração accionada por cenário/webhook, não um endpoint de inferência OpenAI-compatível que possa substituir Groq por simples troca de URL.
 
-O botão **Testar ligação** usa o canal `advanced` por defeito para validar o modelo principal (Gemini `gemini-3.8-flash`) e aceita `standard` quando explicitamente indicado. Este teste continua bloqueado enquanto a elegibilidade gratuita do fornecedor não estiver confirmada.
+O botão **Testar ligação** valida o modelo seleccionado: Gemini `gemini-3.8-flash` no canal `standard` e Gemini `gemini-4-hydrogen` no canal `advanced`. Este teste continua bloqueado enquanto a elegibilidade gratuita do fornecedor não estiver confirmada.
 
 A integração Z.AI usa a API de Chat Completions:
 
@@ -82,7 +82,7 @@ A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas coluna
 - **Tavily:** Secret presente; quota gratuita e bloqueio de overage configurados. Falta prova de uma pesquisa real.
 - **Z.AI:** Secret presente e modelos Flash configurados; falta prova de uma chamada real.
 - Não existe fallback pago. `provider_health` e `provider_usage_daily` estavam vazias na auditoria, pelo que ainda não há evidência persistida de testes recentes.
-- O serviço Z.AI GLM-ASR, geração de imagem/vídeo e ferramentas de grounding pagas não são activados sob a regra de custo zero.
+- O serviço Z.AI GLM-ASR e a API de geração Higgsfield não são activados automaticamente: a API Higgsfield usa saldo pré-pago em USD. Canva e Adobe permanecem destinos de produção assistida pelos conectores ligados, sem alegar geração automática no Worker.
 
 ## Biblioteca multimédia e produção editorial
 
@@ -96,7 +96,7 @@ O código da Fase 17 prepara ingestão multipart privada, validação do tipo re
 | Documento | PDF, DOCX, XLSX, PPTX, JSONL | 100 MB |
 | Texto estruturado | TXT, Markdown, CSV | 1 MB |
 
-O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
+O fluxo é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
 
 **Estado de produção:** a migration `0026_unified_media_library` está aplicada e a estrutura da biblioteca existe. O adaptador Backblaze B2 usa a API S3 compatível, Signature V4, HTTPS, uploads multipart e o bucket privado `pechoty2` na região `eu-central-003`. A activação depende da criação de uma Application Key limitada ao bucket e da configuração dos Secrets `B2_KEY_ID` e `B2_APPLICATION_KEY` no Worker. A guarda da aplicação limita o armazenamento acompanhado a 8 GiB, abaixo da franquia de armazenamento de 10 GB anunciada para contas elegíveis; operações e transferência também devem respeitar as quotas/condições da conta. Até à configuração e teste das credenciais, os uploads permanecem bloqueados. R2 continua desactivado. A migration 0029, anteriormente criada para Tigris, permanece apenas como estrutura histórica sem utilização; não será removida para evitar alteração destrutiva do histórico D1.
 
