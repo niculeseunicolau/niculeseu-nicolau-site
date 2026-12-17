@@ -66,7 +66,7 @@ UPDATE agent_training_modules SET competencies_json='["negociação consultiva",
 -- Retire optional providers that are not used by the approved social workflow.
 -- Preserve rows for audit/history; the UI hides retired providers.
 UPDATE social_hub_providers
-SET status='retired',
+SET status='disabled',
     description='Descontinuado do fluxo operacional Pechoty; registo histórico preservado.',
     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
 WHERE provider_key IN ('buffer','zernio') AND status='not_configured';
