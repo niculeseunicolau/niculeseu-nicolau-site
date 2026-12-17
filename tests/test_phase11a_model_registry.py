@@ -36,6 +36,7 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         self.assertIn('if(!order.length)throw new Error("AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER");', self.worker)
 
     def test_model_registry_is_exposed_without_secrets(self):
+        mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
         self.assertIn('model_registry:getModelRegistrySnapshot(env)', self.worker)
         self.assertIn('free_quota_status:standardEligible||advancedEligible?', self.worker)
         self.assertIn('"z-ai/glm-5.3:free": "OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED"', mothership)
