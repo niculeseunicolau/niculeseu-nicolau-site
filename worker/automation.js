@@ -20,7 +20,7 @@ function localClock(now, timezone) {
 export function isAutomationDue(schedule, now = new Date()) {
   if (!schedule || schedule.enabled === 0 || schedule.enabled === "0") return null;
   const time = String(schedule.local_time || "");
-  if (!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)) return null;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
   let local;
   try {
     local = localClock(now, String(schedule.timezone || "Africa/Luanda"));
