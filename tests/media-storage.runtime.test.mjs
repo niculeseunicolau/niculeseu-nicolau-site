@@ -99,7 +99,7 @@ test("B2 multipart upload supports create, part, completion and abort", async ()
   assert.equal(calls[0].url.search, "?uploads=");
   assert.equal(calls[1].url.searchParams.get("partNumber"), "1");
   assert.equal(calls[1].url.searchParams.get("uploadId"), "upload-123");
-  assert.match(String(calls[2].body), /<PartNumber>1<\\/PartNumber>/);
+  assert.match(new TextDecoder().decode(calls[2].body), /<PartNumber>1<\\/PartNumber>/);
   assert.equal(calls[3].method, "DELETE");
 });
 
