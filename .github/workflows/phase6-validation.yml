@@ -7,6 +7,8 @@ on:
       - "worker/pipelines.js"
       - "worker/mothership.js"
       - "worker/media.js"
+      - "worker/media-library.js"
+      - "worker/media-storage.js"
       - "wrangler.toml"
       - "worker/verification.js"
       - "admin.html"
