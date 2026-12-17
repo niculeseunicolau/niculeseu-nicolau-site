@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { enqueueDueAgentAutomationSchedules, isAutomationDue, syncAgentAutomationRuns } from "../worker/automation.js";
+
+test("daily schedules become due at the configured local time", () => {
+  const schedule = { frequency: "daily", local_time: "08:00", timezone: "Africa/Luanda", enabled: 1 };
+  assert.equal(isAutomationDue(schedule, new Date("2026-12-18T06:59:00Z")), null);
+  assert.equal(isAutomationDue(schedule, new Date("2026-12-18T07:00:00Z")), "2026-12-18");
+});
+
+test("weekday schedules skip weekends", () => {
+  const schedule = { frequency: "weekdays", local_time: "08:00", timezone: "Africa/Luanda", enabled: 1 };
+  assert.equal(isAutomationDue(schedule, new Date("2026-12-19T09:00:00Z")), null);
+  assert.equal(isAutomationDue(schedule, new Date("2026-12-18T09:00:00Z")), "2026-12-18");
+});
+
+test("daily ideation creates a dependent RESEARCH then CREATOR pair once per local date", async () => {
+  const calls = [];
+  const runs = new Map();
+  const db = {
+    prepare(sql) {
+      const statement = {
+        args: [],
+        bind(...args) { this.args = args; return this; },
+        async all() {
+          if (sql.includes("FROM agent_automation_schedules")) {
+            return { results: [{ schedule_key: "daily_idea_to_copy", title: "Ideação diária para Copywriter", agent_code: "RESEARCH", frequency: "daily", local_time: "08:00", timezone: "Africa/Luanda", enabled: 1 }] };
+          }
+          return { results: [] };
+        },
+        async first() {
+          if (sql.includes("FROM agent_automation_runs")) return runs.get(this.args[0] + "|" + this.args[1]) || null;
+          return null;
+        },
+        async run() {
+          if (sql.includes("INSERT OR IGNORE INTO agent_automation_runs")) {
+            const [id, scheduleKey, runDate, firstTaskId, lastTaskId] = this.args;
+            const key = scheduleKey + "|" + runDate;
+            if (runs.has(key)) return { meta: { changes: 0 } };
+            runs.set(key, { id, first_task_id: firstTaskId, last_task_id: lastTaskId, status: "queued" });
+            return { meta: { changes: 1 } };
+          }
+          return { meta: { changes: 1 } };
+        }
+      };
+      return statement;
+    }
+  };
+  const enqueueTask = async (_env, agentCode, details) => {
+    calls.push({ agentCode, details });
+    return { queued: true, task_id: agentCode === "RESEARCH" ? "research-task" : "copy-task", reused: false };
+  };
+  const env = { DB: db };
+  const now = new Date("2026-12-18T09:00:00Z");
+  const first = await enqueueDueAgentAutomationSchedules(env, { now, enqueueTask });
+  assert.equal(first.queued, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].agentCode, "RESEARCH");
+  assert.equal(calls[1].agentCode, "CREATOR");
+  assert.equal(calls[0].details.executionChannel, "advanced");
+  assert.equal(calls[1].details.parentTaskId, "research-task");
+  const second = await enqueueDueAgentAutomationSchedules(env, { now, enqueueTask });
+  assert.equal(second.queued, 0);
+  assert.equal(second.skipped, 1);
+  assert.equal(calls.length, 2);
+});
+
+test("automation ledger synchronisation is safe when its migration is absent", async () => {
+  const env = { DB: { prepare() { return { run: async () => { throw new Error("no such table"); } }; } } };
+  assert.equal(await syncAgentAutomationRuns(env), false);
+  assert.deepEqual(await enqueueDueAgentAutomationSchedules(env, { enqueueTask: async () => ({}) }), {
+    status: "schema_unavailable", queued: 0, reused: 0, skipped: 0
+  });
+});
