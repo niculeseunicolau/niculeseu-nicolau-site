@@ -30,6 +30,10 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
         self.assertIn('"X-Request-Id":requestId', ADMIN)
         self.assertIn('requestId:originalRequestId+":derived"', ADMIN)
 
+    def test_failed_chunk_response_keeps_server_session_metadata_for_resume_decision(self):
+        self.assertIn('error.status=response.status;error.data=data;throw error', ADMIN)
+        self.assertIn('error.data?.upload_state==="pending_upload"', ADMIN)
+
     def test_private_previews_use_authenticated_content_routes(self):
         self.assertIn('function mediaContentUrl(id){return API+"/api/admin/media-library/assets/"+encodeURIComponent(id)+"/content"}', ADMIN)
         self.assertIn('<audio controls preload="none"', ADMIN)
