@@ -5,7 +5,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class Phase17ProviderAndStorageContracts(unittest.TestCase):
-    def test_selected_zai_flash_models_are_the_only_confirmed_free_api_models(self):
+    def test_confirmed_free_models_are_exact_and_paid_paths_remain_blocked(self):
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
         for flag in (
             'ZAI_FREE_QUOTA_CONFIRMED = "true"',
@@ -20,10 +20,11 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         self.assertIn('TAVILY_PAID_OVERAGE_DISABLED = "true"', wrangler)
         self.assertIn('OPENROUTER_BILLING_MODE = "free"', wrangler)
         self.assertIn('OPENROUTER_PAID_OVERAGE_DISABLED = "true"', wrangler)
-        self.assertIn('OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED = "true"', wrangler)
+        self.assertIn('OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "true"', wrangler)
+        self.assertIn('OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "true"', wrangler)
+        self.assertIn('OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED = "false"', wrangler)
         self.assertIn('OPENROUTER_BILLING_MODE = "free"', wrangler)
         self.assertIn('OPENROUTER_PAID_OVERAGE_DISABLED = "true"', wrangler)
-        self.assertIn('OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED = "true"', wrangler)
 
     def test_audio_transcription_is_not_silently_sent_to_paid_provider(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")

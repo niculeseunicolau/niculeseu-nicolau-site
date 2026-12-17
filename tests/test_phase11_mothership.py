@@ -62,8 +62,10 @@ const tools = [
   {tool_key:"image.generate"},
   {tool_key:"audio.transcribe"}
 ];
-const scoutStandard = filterChannelTools(tools, "SCOUT", "standard", {TAVILY_API_KEY:"configured"});
-assert(scoutStandard.map(x=>x.tool_key).join(",") === "knowledge.search,web.search", "SCOUT standard tools must be restricted");
+const scoutWithoutFreeControls = filterChannelTools(tools, "SCOUT", "standard", {TAVILY_API_KEY:"configured"});
+assert(scoutWithoutFreeControls.map(x=>x.tool_key).join(",") === "knowledge.search", "Tavily must stay blocked until its free quota and paid-overage controls are confirmed");
+const scoutStandard = filterChannelTools(tools, "SCOUT", "standard", {TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"});
+assert(scoutStandard.map(x=>x.tool_key).join(",") === "knowledge.search,web.search", "SCOUT may use web search only under confirmed free-only policy");
 const producerAdvanced = filterChannelTools(tools, "PRODUCER", "advanced", {
   MEDIA_BUCKET:{}, AI:{},
   WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",

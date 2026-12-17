@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleMediaLibraryRequest } from "../worker/media-library.js";
+import { handleMediaLibraryRequest, classifyMediaStorageFailure } from "../worker/media-library.js";
 
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status});
 const url=path=>new URL("https://unit.test"+path);
@@ -150,4 +150,29 @@ test("inline text documents remain limited to one megabyte",async()=>{
   original_filename:"notes.txt",content_type:"text/plain",size_bytes:1024*1024+1
  }});
  assert.equal(response.status,422);
+});
+
+ 
+test("B2 HEAD/GET 403 reports access forbidden without falsely asserting missing readFiles",()=>{
+ const result=classifyMediaStorageFailure(new Error("B2_S3_HEAD_OBJECT_FAILED:403"));
+ assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
+ assert.equal(result.required_capability,undefined);
+ assert.match(result.detail,/conta suspensa\/restrita/);
+ assert.equal(result.preserve_upload_state,true);
+ assert.equal(result.retryable,true);
+});
+
+test("B2 multipart write 403 reports access forbidden without falsely asserting missing writeFiles",()=>{
+ const result=classifyMediaStorageFailure(new Error("B2_S3_COMPLETE_MULTIPART_FAILED:403"));
+ assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
+ assert.equal(result.required_capability,undefined);
+ assert.match(result.detail,/capacidades readFiles\/writeFiles/);
+ assert.equal(result.preserve_upload_state,true);
+});
+
+test("unknown media failures preserve the original detail without inventing a fix",()=>{
+ const result=classifyMediaStorageFailure(new Error("MEDIA_FINAL_SIZE_MISMATCH"));
+ assert.equal(result.error,"MEDIA_UPLOAD_COMPLETION_FAILED");
+ assert.match(result.detail,/MEDIA_FINAL_SIZE_MISMATCH/);
+ assert.equal(result.retryable,false);
 });

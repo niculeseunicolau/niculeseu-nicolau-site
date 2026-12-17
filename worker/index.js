@@ -8,6 +8,7 @@ import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText, extractWorkersAiText } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
+import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
@@ -116,6 +117,7 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
  if(m==="GET"&&path==="/api/admin/pipelines")return "pipelines.read";
+ if(m==="GET"&&path==="/api/admin/automation")return "tasks.read";
  if(m==="POST"&&path==="/api/admin/pipelines")return "pipelines.create";
  if(m==="POST"&&/^\/api\/admin\/pipelines\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path))return "pipelines.review";
  if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
@@ -269,14 +271,19 @@ async function enqueueEventTask(env,agentCode,details){
  if(!agent)return {queued:false,reason:"agent_unavailable"};
  const idempotencyKey=("event:"+code+":"+eventKey).slice(0,180);
  const existing=await env.DB.prepare("SELECT id FROM tasks WHERE idempotency_key=?").bind(idempotencyKey).first();
- if(existing)return {queued:true,task_id:existing.id,reused:true};
+ if(existing){
+  if(details.parentTaskId)await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,?)").bind(uuid(),existing.id,details.parentTaskId,"event_trigger").run();
+  return {queued:true,task_id:existing.id,reused:true};
+ }
  const id=uuid(),correlationId=await tokenHash("correlation:"+idempotencyKey);
  const semantic=Array.isArray(details.semanticCriteria)?details.semanticCriteria.map(x=>String(x||"").trim().slice(0,240)).filter(x=>x.length>=5).slice(0,5):[];
  if(!semantic.length)semantic.push("A entrega deve cumprir o objectivo, usar apenas dados autorizados e não executar acções externas.");
  const criteria={deterministic:{min_length:80,max_length:12000},semantic};
- const inserted=await env.DB.prepare("INSERT OR IGNORE INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','event_trigger',?,?,?,?,'standard')")
-  .bind(id,String(details.title||"Tarefa gerada por evento").trim().slice(0,160),String(details.description||"").trim().slice(0,4000),agent.id,["low","normal","high","urgent"].includes(details.priority)?details.priority:"normal",details.parentTaskId||null,correlationId,JSON.stringify(criteria),idempotencyKey).run();
+ const executionChannel=["standard","advanced"].includes(details.executionChannel)?details.executionChannel:"standard";
+ const inserted=await env.DB.prepare("INSERT OR IGNORE INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','event_trigger',?,?,?,?,?)")
+  .bind(id,String(details.title||"Tarefa gerada por evento").trim().slice(0,160),String(details.description||"").trim().slice(0,4000),agent.id,["low","normal","high","urgent"].includes(details.priority)?details.priority:"normal",details.parentTaskId||null,correlationId,JSON.stringify(criteria),idempotencyKey,executionChannel).run();
  const row=await env.DB.prepare("SELECT id FROM tasks WHERE idempotency_key=?").bind(idempotencyKey).first();
+ if(row?.id&&details.parentTaskId)await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,?)").bind(uuid(),row.id,details.parentTaskId,"event_trigger").run();
  if(Number(inserted.meta?.changes||0)===1){
   await logEvent(env,{department:agent.department,type:"event.task_enqueued",actor_type:"system",actor_id:"event-trigger",entity_type:"task",entity_id:id,message:"Evento encaminhado para "+agent.name+": "+String(details.title||"Tarefa").slice(0,120),payload:{event_key:eventKey,agent_code:code,correlation_id:correlationId}});
  }
@@ -284,15 +291,15 @@ async function enqueueEventTask(env,agentCode,details){
 }
 const AGENT_OPERATING_PROFILES = {
  ADMIN:{mission:"Garantir controlo documental, administrativo e de acesso.",method:["Identificar o processo, proprietário, finalidade e prazo.","Inventariar documentos, versões, campos obrigatórios e lacunas.","Aplicar controlo de acesso, minimização de dados e trilho de auditoria.","Separar documentos recebidos, preparados, revistos e aprovados."],deliverable:["Índice de documentos e estado de cada peça.","Procedimento passo a passo, responsáveis e prazos.","Registo de lacunas, riscos, permissões e evidências."],gate:["Não inventar documentos, assinaturas, aprovações ou dados pessoais.","Não substituir validação jurídica, financeira ou do Founder."],model_class:"standard"},
- ANALYST:{mission:"Transformar dados disponíveis em análise quantitativa reproduzível para decisões.",method:["Confirmar origem, período, unidade, população, granularidade e definições de cada métrica.","Auditar dados em falta, duplicados, valores inválidos e denominadores antes de calcular.","Mostrar fórmula, substituição numérica, resultado e unidade de cada indicador.","Segmentar resultados quando os dados permitirem; separar correlação de causalidade.","Interpretar drivers, limitações, sensibilidade e implicações para o negócio."],deliverable:["Resumo executivo com pergunta e período analisado.","Tabela de qualidade e definições dos dados.","Tabela de métricas com fórmula, numerador, denominador e resultado.","Análise de tendências/segmentos, discussão de limitações e recomendações priorizadas."],gate:["Nunca fabricar métricas ou apresentar dados sintéticos como dados reais.","Se a amostra não permitir uma conclusão, declarar insuficiência em vez de extrapolar."],model_class:"complex"},
- COMMUNITY:{mission:"Gerir relações e comunidades com consistência, segurança e confiança.",method:["Classificar intenção, sentimento observável, urgência e contexto.","Aplicar regras de comunidade e distinguir crítica legítima, conflito, spam e risco.","Preparar resposta adequada ao canal e à relação, sem revelar dados privados.","Definir encaminhamento, prazo e critério de fecho."],deliverable:["Classificação do caso e prioridade.","Resposta proposta adaptada ao contexto.","Acção interna, responsável, prazo e condição de escalonamento."],gate:["Não publicar, enviar mensagens em massa ou bloquear utilizadores sem autorização.","Escalar ameaças, dados sensíveis, reclamações legais e risco reputacional."],model_class:"standard"},
- CREATOR:{mission:"Criar conteúdos originais alinhados com briefing, público, marca e direitos.",method:["Extrair objectivo, público, insight, promessa permitida, canal e formato do briefing.","Definir ângulo criativo, mensagem central, gancho e chamada para acção.","Produzir versões adequadas ao canal com instruções de visual, áudio e edição.","Verificar factos, direitos, acessibilidade e coerência com a marca."],deliverable:["Resumo do briefing e hipótese criativa.","Conceito, gancho, guião/copy e CTA.","Plano visual/sonoro, activos necessários e especificações do canal.","Checklist factual, direitos e revisão."],gate:["Não inventar testemunhos, resultados, clientes ou alegações comerciais.","Não usar activos sem licença ou autorização confirmada."],model_class:"standard"},
+ ANALYST:{mission:"Agente Financeiro e Controlador de Gestão.",method:["Classificar receitas, custos, facturas, previsões e saldos por período, moeda, natureza e fonte.","Reconciliar valores recebidos, facturados e previstos; validar documentos e lacunas.","Calcular margem, lucro, fluxo de caixa, liquidez, ponto de equilíbrio e cenários com fórmulas visíveis.","Preparar orçamento, previsão, análise de viabilidade e indicadores para decisão humana."],deliverable:["Relatório financeiro com fontes, períodos e moeda.","Mapa de receitas, custos, caixa, margem e ponto de equilíbrio.","Cenários, pressupostos, riscos e dados em falta."],gate:["Nunca inventar saldos, impostos, clientes, taxas ou pagamentos.","Não movimentar dinheiro, pagar, facturar, abrir contas ou alterar dados bancários.","Valores previstos não são valores recebidos; recomendações exigem validação humana."],model_class:"complex"},
+ COMMUNITY:{mission:"Gestão de redes sociais, escuta de comunidade e preparação de respostas por canal.",method:["Classificar comentários, mensagens e menções por plataforma, intenção, urgência e risco.","Consultar informação aprovada e conversas consentidas; minimizar dados pessoais.","Preparar respostas adaptadas ao tom e formato de cada rede, perguntas e encaminhamentos.","Detectar temas recorrentes, reclamações, oportunidades e spam; produzir relatórios de escuta social."],deliverable:["Resumo e prioridade da interacção.","Resposta proposta por plataforma, pronta para revisão.","Encaminhamento, risco e próximo passo."],gate:["Não publicar, responder, enviar DM, bloquear ou apagar sem autorização humana específica.","Não inventar políticas, factos ou promessas; respeitar privacidade e consentimento."],model_class:"standard"},
+ CREATOR:{mission:"Copywriter e Editor: transformar ideias e briefings em copy e prompts prontos para produção.",method:["Receber ideias e briefings do RESEARCH; confirmar objectivo, audiência, formato e fontes.","Criar ângulo, gancho, narrativa, CTA, versões e variantes por canal.","Redigir guiões, legendas, títulos, textos comerciais e prompts visuais/audiovisuais específicos.","Verificar factos, direitos, acessibilidade e coerência editorial; devolver lacunas ao RESEARCH/SCOUT."],deliverable:["Copy em versões por canal, com CTA e variantes.","Guião ou estrutura editorial quando aplicável.","Prompts de criação e lista de activos.","Checklist factual, direitos, riscos e aprovação pendente."],gate:["Não inventar testemunhos, estatísticas, clientes ou alegações.","Não usar activos sem licença; não publicar nem enviar conteúdos."],model_class:"standard"},
  MARKETING:{mission:"Desenhar estratégias e campanhas mensuráveis, adequadas ao mercado e aos recursos.",method:["Definir objectivo, ICP, segmento, posicionamento e proposta de valor.","Mapear jornada, funil, canais, concorrentes e hipóteses de aquisição.","Definir orçamento apenas com valores aprovados; distinguir estimativas de custos confirmados.","Estabelecer KPI, fórmula, baseline, meta, janela temporal e plano de experimentação."],deliverable:["Diagnóstico e posicionamento.","Estratégia por segmento/canal e mensagens.","Plano de campanha, calendário, recursos e orçamento identificado como estimado ou aprovado.","Métricas, experimentos, riscos e critérios de optimização."],gate:["Não prometer alcance, leads ou vendas sem evidência.","Não activar anúncios nem publicar sem aprovação humana."],model_class:"standard"},
  MOTHER:{mission:"Converter a orientação do Founder num plano coordenado, rastreável e executável.",method:["Confirmar objectivo, resultado esperado, limites e prazo.","Decompor em tarefas pequenas com dependências e critérios de aceitação.","Atribuir apenas agentes activos com competências correspondentes.","Identificar bloqueios, riscos, aprovações e pontos de controlo.","Distinguir plano criado, tarefa atribuída, execução iniciada e resultado verificado."],deliverable:["Plano ordenado por dependências.","Agente responsável, entrada, saída e critério de aceitação por tarefa.","Riscos, bloqueios, decisões pendentes e aprovações humanas.","Estado real e próxima acção verificável."],gate:["Não afirmar que delegou ou executou se apenas produziu um plano.","Pagamentos, contratos, publicação e acções externas exigem aprovação do Founder."],model_class:"complex"},
- OPERATIONS:{mission:"Desenhar e controlar processos operacionais repetíveis e auditáveis.",method:["Definir evento de início, resultado, entradas, saídas e proprietário do processo.","Mapear sequência, decisões, handoffs, prazos e dependências.","Definir SLA, excepções, escalonamento, continuidade e controlo de qualidade.","Criar checklist e indicadores operacionais."],deliverable:["SOP numerado com responsáveis e entradas/saídas.","Matriz RACI ou equivalente quando útil.","SLA, excepções, escalonamento e contingência.","Checklist de execução e indicadores de controlo."],gate:["Não declarar processos implementados sem evidência de execução.","Não alterar sistemas, permissões ou compromissos externos sem autorização."],model_class:"standard"},
+ OPERATIONS:{mission:"Agente Jurídico e de Legal Operations da Pechoty.",method:["Identificar jurisdição, data, matéria, factos e questão jurídica.","Pesquisar legislação e fontes primárias angolanas; confirmar vigência e alterações.","Separar factos provados, alegações, normas, interpretação, risco e lacunas.","Preparar análises, matrizes de risco, checklists de conformidade e minutas para revisão profissional.","Citar diploma, artigo, publicação, data e URL efectivamente consultados."],deliverable:["Questão jurídica, jurisdição e factos confirmados/não confirmados.","Quadro normativo com diploma, artigo, fonte e estado de vigência.","Análise, alternativas, riscos, documentos e minuta identificados como rascunho."],gate:["Não inventar leis, artigos, decisões, prazos ou citações.","Não substituir advogado habilitado nem emitir parecer vinculativo/representação.","Não assinar, submeter ou contactar autoridades/contrapartes sem autorização."],model_class:"complex"},
  PRODUCER:{mission:"Transformar briefings em pacotes de produção audiovisual prontos para execução e revisão.",method:["Confirmar objectivo, audiência, duração, formato, plataforma e recursos disponíveis.","Estruturar narrativa, guião, storyboard e lista de planos.","Especificar voz, música, imagem, ritmo, transições, formatos e activos necessários.","Planear cronograma, responsáveis, dependências, direitos e controlo técnico."],deliverable:["Brief de produção e conceito.","Guião com cenas, locução, texto no ecrã e duração estimada.","Storyboard/shot list e direcção visual/sonora.","Lista de activos, especificações de exportação e checklist QA."],gate:["Não afirmar que ficheiros ou vídeos foram gerados se não foram entregues.","Não usar música, imagem ou voz sem direitos ou autorização."],model_class:"complex"},
- RESEARCH:{mission:"Responder perguntas de negócio com investigação verificável e metodologia transparente.",method:["Formular pergunta, âmbito geográfico, período e critérios de inclusão.","Pesquisar fontes primárias e institucionais; usar fontes secundárias para contexto.","Triangular afirmações importantes e registar título, entidade, URL e data.","Separar factos documentados, inferências, hipóteses e informação não encontrada.","Descrever metodologia, limitações e nível de confiança."],deliverable:["Pergunta, âmbito e metodologia.","Achados com citações ligadas às fontes efectivamente consultadas.","Comparação de evidências, divergências e lacunas.","Conclusão proporcional à evidência e recomendações."],gate:["Não inventar URLs, relatórios, citações, datas ou estatísticas.","Se não houver pesquisa real ou metadados de fontes, declarar que a investigação não foi executada."],model_class:"research",web_research:true},
- SALES:{mission:"Conduzir venda consultiva sem prometer capacidades, preços ou condições não aprovadas.",method:["Identificar ICP, sinais de adequação e contexto da conta com fontes legítimas.","Diagnosticar problema, impacto, urgência, decisores, orçamento e processo de compra.","Relacionar necessidades apenas com capacidades comprovadas no conhecimento aprovado.","Definir âmbito, entregáveis, exclusões, dependências, preço e prazo apenas quando aprovados.","Registar objecções, próximos passos e handoff no CRM."],deliverable:["Ficha de qualificação e evidências.","Perguntas de descoberta e diagnóstico.","Proposta com âmbito, exclusões, dependências e critérios de sucesso.","Objecções, follow-up e registo CRM."],gate:["Não inventar clientes, resultados, preços ou disponibilidade.","Não enviar propostas, negociar termos finais ou assumir compromissos sem aprovação."],model_class:"complex"},
+ RESEARCH:{mission:"Motor de inteligência e ideação automática; cria oportunidades e briefings de prompts para o Copywriter.",method:["Reunir pesquisa SCOUT, conhecimento aprovado, feedback e objectivos editoriais.","Gerar ideias apenas quando houver evidência ou hipótese claramente identificada.","Pontuar relevância, evidência, diferenciação, esforço, risco, adequação à marca e reutilização.","Converter ideias em briefings estruturados para CREATOR: objectivo, público, ângulo, fontes, formato, restrições e critérios.","Recolher feedback de CREATOR e manter histórico de ideias usadas, rejeitadas e por testar."],deliverable:["Banco de ideias com problema, público, evidência, hipótese e score.","Lista priorizada com justificação e riscos.","Briefings e prompts completos para CREATOR.","Lacunas, hipóteses e próximos testes."],gate:["Não inventar tendências, procura, fontes, métricas ou comentários.","Separar factos de hipóteses; não duplicar ideias para inflar volume."],model_class:"complex"},
+ SALES:{mission:"Negociador e Gestor de Relações com Clientes; prepara estratégia e respostas, sem as enviar.",method:["Analisar conversas consentidas, necessidade do cliente e fase da relação.","Identificar interesses, objecções, urgência, alternativas, limites e pontos negociáveis.","Preparar perguntas, respostas, opções e concessões condicionais com impacto e risco.","Consultar somente preços, catálogo, políticas e capacidades aprovadas.","Coordenar SUPPORT (resolução) e COMMUNITY (adaptação por rede social)."],deliverable:["Resumo da negociação e objecções.","Estratégia, limites e opções de resposta.","Rascunho de mensagem por canal e próximo passo.","Condições que exigem decisão do Fundador."],gate:["Não enviar mensagens, oferecer descontos, aceitar termos, prometer prazos ou fechar negócio sem autorização.","Não inventar preços, margens, capacidade ou políticas."],model_class:"complex"},
  SCOUT:{mission:"Descobrir oportunidades, tendências e concorrentes com evidência actual e verificável.",method:["Definir mercado, geografia, segmento, período e hipótese de oportunidade.","Pesquisar fontes primárias, concorrentes reais, ofertas, preços publicados e sinais de procura.","Registar URL, título, entidade, data de publicação/acesso e afirmação suportada.","Comparar pelo menos duas fontes para afirmações materiais quando possível.","Separar facto, inferência e hipótese; estimar confiança e lacunas."],deliverable:["Pergunta de pesquisa e metodologia.","Mapa de mercado e concorrência com critérios comparáveis.","Tabela de fontes e evidências com links.","Oportunidades, riscos, hipóteses, limitações e próximos testes."],gate:["Não inventar empresas, concorrentes, fontes, métricas ou preços.","Sem pesquisa web efectivamente executada, não apresentar o dossier como verificado."],model_class:"research",web_research:true},
  SUPPORT:{mission:"Resolver pedidos de clientes com triagem correcta, comunicação clara e encaminhamento seguro.",method:["Identificar cliente/caso, intenção, urgência, impacto e informação disponível.","Consultar apenas políticas e respostas aprovadas.","Preparar resposta clara, passos de resolução e prazo realista.","Escalar casos técnicos, financeiros, legais, sensíveis ou fora da política."],deliverable:["Categoria, prioridade e resumo do pedido.","Resposta proposta e passos de resolução.","Responsável, prazo, condição de escalonamento e registo."],gate:["Não confirmar reembolsos, prazos, disponibilidade ou resolução sem dados.","Não contactar externamente nem alterar registos sensíveis sem autorização."],model_class:"standard"}
 };
@@ -301,29 +308,29 @@ function getAgentOperatingProfile(code){
 }
 const AGENT_TRAINING_RUBRICS = {
  ADMIN:[{criterion:"Exactidão documental",weight:25},{criterion:"Rastreabilidade e controlo de versões",weight:25},{criterion:"Procedimento e responsabilidades",weight:20},{criterion:"Privacidade e permissões",weight:15},{criterion:"Clareza e completude",weight:15}],
- ANALYST:[{criterion:"Integridade e qualidade dos dados",weight:20},{criterion:"Exactidão dos cálculos e fórmulas",weight:25},{criterion:"Interpretação e análise dos indicadores",weight:20},{criterion:"Limitações e incerteza",weight:15},{criterion:"Recomendações e comunicação",weight:20}],
- COMMUNITY:[{criterion:"Classificação correcta do caso",weight:20},{criterion:"Aplicação das regras e segurança",weight:20},{criterion:"Qualidade e adequação da resposta",weight:20},{criterion:"Encaminhamento e próximos passos",weight:20},{criterion:"Privacidade e gestão de risco",weight:20}],
- CREATOR:[{criterion:"Alinhamento com briefing e público",weight:20},{criterion:"Originalidade e força criativa",weight:20},{criterion:"Qualidade narrativa e copy",weight:20},{criterion:"Especificação visual e sonora",weight:20},{criterion:"Verificação factual e direitos",weight:20}],
+ ANALYST:[{criterion:"Classificação e proveniência dos valores",weight:20},{criterion:"Exactidão das fórmulas e reconciliação",weight:25},{criterion:"Leitura de caixa, margem e rentabilidade",weight:20},{criterion:"Cenários e pressupostos",weight:15},{criterion:"Risco e prudência",weight:20}],
+ COMMUNITY:[{criterion:"Classificação e prioridade",weight:20},{criterion:"Adequação ao canal e audiência",weight:20},{criterion:"Qualidade factual da resposta",weight:20},{criterion:"Escalonamento e risco",weight:20},{criterion:"Privacidade e aprovação",weight:20}],
+ CREATOR:[{criterion:"Interpretação do briefing",weight:15},{criterion:"Qualidade da escrita e copy",weight:25},{criterion:"Adequação por canal e CTA",weight:20},{criterion:"Qualidade dos prompts",weight:20},{criterion:"Verificação factual e direitos",weight:20}],
  MARKETING:[{criterion:"Segmentação e posicionamento",weight:20},{criterion:"Evidência de mercado",weight:20},{criterion:"Estratégia de canais e funil",weight:20},{criterion:"Métricas e experimentação",weight:20},{criterion:"Viabilidade, orçamento e conformidade",weight:20}],
  MOTHER:[{criterion:"Decomposição do objectivo",weight:20},{criterion:"Selecção adequada de agentes",weight:20},{criterion:"Dependências e sequência",weight:20},{criterion:"Riscos e aprovações",weight:20},{criterion:"Rastreabilidade e estado real",weight:20}],
- OPERATIONS:[{criterion:"Completude do processo",weight:20},{criterion:"Responsabilidades e dependências",weight:20},{criterion:"SLA e controlos",weight:20},{criterion:"Excepções e recuperação",weight:20},{criterion:"Documentação e medição",weight:20}],
+ OPERATIONS:[{criterion:"Jurisdição e questão identificadas",weight:15},{criterion:"Exactidão e vigência das fontes",weight:25},{criterion:"Aplicação das normas aos factos",weight:25},{criterion:"Risco e alternativas",weight:20},{criterion:"Limites profissionais e validação",weight:15}],
  PRODUCER:[{criterion:"Brief e conceito criativo",weight:15},{criterion:"Guião e estrutura narrativa",weight:25},{criterion:"Direcção visual e sonora",weight:20},{criterion:"Planeamento de produção",weight:20},{criterion:"Controlo técnico e direitos",weight:20}],
- RESEARCH:[{criterion:"Metodologia e âmbito",weight:20},{criterion:"Qualidade e verificação das fontes",weight:25},{criterion:"Triangulação das evidências",weight:20},{criterion:"Separação de factos e hipóteses",weight:15},{criterion:"Conclusões e limitações",weight:20}],
- SALES:[{criterion:"Qualificação da oportunidade",weight:20},{criterion:"Diagnóstico das necessidades",weight:20},{criterion:"Proposta de valor",weight:20},{criterion:"Âmbito e integridade comercial",weight:20},{criterion:"Follow-up e registo CRM",weight:20}],
+ RESEARCH:[{criterion:"Evidência e actualidade das fontes",weight:20},{criterion:"Relevância das ideias",weight:20},{criterion:"Diferenciação e priorização",weight:20},{criterion:"Qualidade dos briefings e prompts",weight:25},{criterion:"Factos e hipóteses separados",weight:15}],
+ SALES:[{criterion:"Interesses e objecções identificados",weight:20},{criterion:"Estratégia de negociação",weight:20},{criterion:"Qualidade da resposta proposta",weight:20},{criterion:"Integridade das condições",weight:20},{criterion:"Escalonamento e consentimento",weight:20}],
  SCOUT:[{criterion:"Verificabilidade das fontes",weight:25},{criterion:"Análise de mercado e concorrência",weight:25},{criterion:"Metodologia de pesquisa",weight:15},{criterion:"Separação de factos e hipóteses",weight:15},{criterion:"Oportunidade, risco e acção",weight:20}],
  SUPPORT:[{criterion:"Triagem e prioridade",weight:20},{criterion:"Exactidão da solução",weight:25},{criterion:"Clareza e adequação da comunicação",weight:20},{criterion:"SLA e escalonamento",weight:20},{criterion:"Privacidade e conformidade",weight:15}]
 };
 const AGENT_TRAINING_CASES = {
  ADMIN:["Criar um procedimento de controlo documental para contratos recebidos, versões, aprovação e arquivo.","Auditar um processo administrativo com documentos em falta, permissões inadequadas e prazos por cumprir.","Desenhar um fluxo de onboarding administrativo com checklist, responsáveis e trilho de auditoria."],
- ANALYST:["Análise de métricas: calcular conversão, valor médio da venda e tempo médio de resposta usando os dados sintéticos do exercício.","Auditar um conjunto de dados com duplicados, valores em falta e denominadores diferentes; explicar o impacto nos KPI.","Comparar dois períodos comerciais, calcular variações e separar associação observada de causalidade não demonstrada."],
- COMMUNITY:["Classificar uma reclamação pública, preparar resposta contextualizada e definir escalonamento sem expor dados pessoais.","Criar protocolo de moderação para spam, crítica legítima, conflito e ameaça.","Analisar feedback de comunidade, identificar temas recorrentes e propor acções mensuráveis sem inventar sentimento."],
- CREATOR:["Criar conceito e guião de vídeo curto a partir de briefing, público, objectivo e CTA definidos.","Adaptar uma mensagem de campanha para três formatos, mantendo a promessa e a identidade da marca.","Rever um pacote de conteúdo para detectar alegações sem prova, activos sem licença e falhas de acessibilidade."],
+ ANALYST:["Analisar receitas, custos fixos/variáveis e caixa de um mês fornecidos; calcular margem, resultado e ponto de equilíbrio.","Preparar três cenários de tesouraria, mostrar fórmulas, pressupostos e valor mínimo de caixa; não criar transacções.","Rever um orçamento com facturas e previsões; reconciliar recebidos versus previstos e listar documentos em falta."],
+ COMMUNITY:["Classificar 12 comentários fornecidos e criar respostas para Instagram, Facebook e TikTok com encaminhamento.","Criar protocolo de escuta social para reclamações, spam e oportunidades, minimizando dados pessoais.","Reescrever uma resposta sensível em versões pública e privada sem prometer compensação."],
+ CREATOR:["Receber briefing do RESEARCH e produzir copy, guião, legenda, CTA e três variantes de prompt visual.","Adaptar um conceito a Instagram, TikTok, YouTube e Facebook sem repetir mecanicamente a copy.","Rever texto comercial para remover alegações sem prova e identificar direitos pendentes."],
  MARKETING:["Desenhar plano de aquisição para um segmento definido, com ICP, canais, funil, KPI e experiências.","Construir calendário de campanha com mensagens, activos, dependências, métricas e critérios de optimização.","Comparar duas opções de posicionamento usando evidências disponíveis e explicitar hipóteses por validar."],
  MOTHER:["Decompor um objectivo empresarial em tarefas dependentes, agentes responsáveis e critérios de aceitação.","Replanear uma execução com um agente indisponível, dependência bloqueada e prazo em risco.","Preparar um plano de decisão que identifique aprovações humanas e diferencie plano, execução e resultado confirmado."],
- OPERATIONS:["Desenhar um SOP para recepção, triagem, atribuição, execução, controlo de qualidade e fecho de pedidos.","Definir SLA, escalonamento e contingência para um processo com atrasos e falhas de handoff.","Mapear responsabilidades e indicadores para reduzir retrabalho sem assumir recursos não confirmados."],
+ OPERATIONS:["Analisar caso contratual angolano com fontes primárias, vigência, artigos e minuta não vinculativa.","Preparar checklist de conformidade para PME angolana com diplomas, datas e lacunas.","Rever minuta de contrato, identificar obrigações, riscos e pontos para validação por advogado."],
  PRODUCER:["Preparar pacote de produção audiovisual com guião, storyboard, shot list, duração, activos e QA.","Converter um briefing numa sequência narrativa com planos, locução, texto no ecrã e especificações de exportação.","Auditar um projecto audiovisual quanto a direitos, consistência visual, áudio, formatos e entregáveis em falta."],
- RESEARCH:["Produzir investigação comparativa sobre privacidade e atendimento digital em Angola, usando fontes oficiais e metodologia reproduzível.","Analisar uma questão regulatória com fontes primárias, datas, divergências e limites de interpretação.","Construir uma síntese documental com critérios de selecção, triangulação, citações e lacunas de evidência."],
- SALES:["Qualificar uma oportunidade B2B, identificar decisores, problema, impacto, orçamento e próximos passos.","Preparar uma proposta comercial com âmbito, exclusões, entregáveis, dependências e preço apenas se aprovado.","Responder a objecções comerciais sem prometer resultados, condições ou capacidades não confirmadas."],
+ RESEARCH:["Pesquisar inputs fornecidos por SCOUT e gerar oito ideias classificadas, com briefing e prompt para CREATOR.","Transformar problema observado em cinco ângulos editoriais, prompts e critérios de teste; separar factos e hipóteses.","Criar ciclo de ideação que reutiliza feedback e conteúdos anteriores para evitar duplicação."],
+ SALES:["Analisar conversa consentida, mapear interesses e objecções e preparar três respostas sem as enviar.","Preparar estratégia de negociação B2B com limites aprovados e concessões condicionais.","Adaptar resposta a reclamação para Instagram DM e WhatsApp, indicando decisões do Fundador."],
  SCOUT:["Dossier de mercado e concorrência em Angola para soluções de atendimento automatizado destinadas a clínicas e PME.","Identificar oportunidades de serviços digitais em Angola, validando procura, concorrentes, fontes e riscos.","Comparar três concorrentes reais num segmento definido; não preencher preços, clientes ou métricas sem fonte."],
  SUPPORT:["Triar um pedido de cliente com urgência, impacto, dados em falta, resposta proposta e encaminhamento.","Resolver um caso de suporte técnico com passos reproduzíveis e critério de confirmação.","Preparar resposta a pedido de reembolso ou reclamação sem confirmar política ou decisão não aprovada."]
 };
@@ -354,7 +361,7 @@ const MODEL_REGISTRY = Object.freeze({
  groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",legacyModel:"llama-3.3-70b-versatile",fallbackModels:Object.freeze([])}),
  zai:Object.freeze({credential:"ZAI_API_KEY",freeQuotaFlag:"ZAI_FREE_QUOTA_CONFIRMED",defaultModel:"glm-4.7-flash",taskModels:Object.freeze({fast:"glm-4.7-flash",complex:"glm-4.5-flash",evaluator:"glm-4.7-flash",vision:"glm-4.6v-flash"}),fallbackModels:Object.freeze([])}),
  workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])}),
-  openrouter:Object.freeze({credential:"OPENROUTER_API_KEY",freeQuotaFlag:"OPENROUTER_FREE_QUOTA_CONFIRMED",defaultModel:"openrouter/free",fallbackModels:Object.freeze([])})
+  openrouter:Object.freeze({credential:"OPENROUTER_API_KEY",freeQuotaFlag:"OPENROUTER_FREE_QUOTA_CONFIRMED",defaultModel:"z-ai/glm-5.3:free",fallbackModels:Object.freeze([])})
 });
 function getProviderModel(env,provider,taskClass="default",channel="standard"){
  const config=MODEL_REGISTRY[provider];if(!config)return null;
@@ -388,13 +395,15 @@ function getModelRegistrySnapshot(env){
  return Object.entries(MODEL_REGISTRY).map(([provider,config])=>{
   const configured=provider==="workers_ai"?Boolean(env[config.binding]):Boolean(env[config.credential]);
   const freeOnly=providerBillingIsFree(env,provider);
-  const standardEligible=eligibleProviders(env,"standard",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"fast",lane)).includes(provider);
-  const advancedEligible=eligibleProviders(env,"advanced",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"complex",lane)).includes(provider);
-  const entry={provider,configured,provider_free_policy_confirmed:freeOnly,free_quota_status:freeOnly?"provider_policy_confirmed_model_quota_pending":"blocked_or_unverified",eligible_for_routing:standardEligible||advancedEligible,enabled:standardEligible||advancedEligible};
-  entry.channels={
-   standard:{model:getProviderModel(env,provider,"fast","standard"),eligible:eligibleProviders(env,"standard",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"fast",lane)).includes(provider)},
-   advanced:{model:getProviderModel(env,provider,"complex","advanced"),eligible:eligibleProviders(env,"advanced",MODEL_REGISTRY,(p,lane)=>getProviderModel(env,p,"complex",lane)).includes(provider)}
+  const channelState=(channel,taskClass)=>{
+   const model=getProviderModel(env,provider,taskClass,channel),quota=modelFreeQuotaIsConfirmed(env,provider,channel,model),allowed=modelAllowedForChannel(channel,provider,model);
+   const eligible=configured&&freeOnly&&quota&&allowed;
+   return {model,configured,provider_free_policy_confirmed:freeOnly,model_free_quota_confirmed:quota,eligible,blocked_reason:!configured?"CREDENTIAL_OR_BINDING_MISSING":!freeOnly?"PROVIDER_FREE_PLAN_NOT_CONFIRMED":!allowed?"MODEL_NOT_ALLOWED_FOR_CHANNEL":!quota?"MODEL_FREE_QUOTA_NOT_CONFIRMED":null};
   };
+  const standard=channelState("standard","fast"),advanced=channelState("advanced","complex");
+  const standardEligible=standard.eligible,advancedEligible=advanced.eligible;
+  const entry={provider,configured,provider_free_policy_confirmed:freeOnly,free_quota_status:standardEligible||advancedEligible?"confirmed_for_eligible_channel":!configured?"credential_missing":!freeOnly?"provider_free_plan_unconfirmed":standard.model_free_quota_confirmed||advanced.model_free_quota_confirmed?"model_quota_confirmed_but_provider_policy_blocked":"model_free_quota_unconfirmed",eligible_for_routing:standardEligible||advancedEligible,enabled:standardEligible||advancedEligible};
+  entry.channels={standard,advanced};
   return entry;
  });
 }
@@ -405,7 +414,7 @@ function getAgentRuntimeConfig(env,agent){
  const taskClass=channel==="advanced"?"complex":"fast";
  const model=getProviderModel(env,provider,taskClass,channel);
  if(!modelAllowedForChannel(channel,provider,model))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+provider+":"+channel+":"+String(model));
- if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY};
+ if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY||env.TAVILY_FREE_QUOTA_CONFIRMED!=='true'||env.TAVILY_PAID_OVERAGE_DISABLED!=='true'};
  return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false};
 }
 function getTrainingScenario(code,task){
@@ -417,7 +426,7 @@ function getTrainingScenario(code,task){
    return "ÂMBITO DE PESQUISA: Angola, com referência temporal actual. Investigue a oportunidade de serviços de atendimento automatizado e operações digitais para clínicas e pequenas/médias empresas. Identifique concorrentes reais apenas quando houver fonte pública verificável; compare oferta, público, canais, preço publicado (se existir), diferenciação e evidência de actividade. Procure sinais de procura e enquadramento regulatório relevante. Não estime tamanho de mercado sem metodologia e dados públicos suficientes. Inclua metodologia, fontes consultadas, limitações e uma conclusão accionável. Use web.search através do fornecedor de pesquisa configurado.";
  }
  if(normalized==="RESEARCH"){
-  return "ÂMBITO: Angola e fontes internacionais relevantes, período actual. Formular pergunta de pesquisa, método, critérios de selecção e fontes primárias. Triangular afirmações importantes, registar datas e URLs, indicar divergências e limitações. Não usar citações que não tenham sido devolvidas pela pesquisa web.";
+  return "EXERCÍCIO DE IDEIAÇÃO: usar apenas briefings, dados internos autorizados e resultados de pesquisa que tenham sido fornecidos pelo SCOUT. Criar um banco de ideias, pontuar evidência, relevância, diferenciação, esforço e risco; entregar prompts completos ao CREATOR. Não inventar tendências ou números. Quando a ideia depender de legislação, preços, concorrência ou factos actuais sem fonte, encaminhar para SCOUT ou declarar pesquisa pendente.";
  }
  return "";
 }
@@ -489,11 +498,13 @@ async function callModelProvider(env,provider,model,prompt,options={}){
  }
   if(provider==="openrouter"){
   if(!env.OPENROUTER_API_KEY)throw new Error("OPENROUTER_NOT_CONFIGURED");
-  if(model!=="openrouter/free")throw new Error("OPENROUTER_FREE_MODEL_ONLY");
-  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model:"openrouter/free",messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,...(options.jsonMode?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
+  if(!modelAllowedForChannel(options.channel||"standard","openrouter",model))throw new Error("OPENROUTER_FREE_MODEL_NOT_ALLOWED_FOR_CHANNEL");
+  const modelNeedsPromptJson=model==="nvidia/nemotron-3-ultra-550b-a55b:free"&&Boolean(options.jsonMode);
+  const systemMessage="És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."+(modelNeedsPromptJson?" Quando o pedido exigir JSON, devolve exclusivamente um objecto JSON válido, sem markdown, comentários ou texto adicional.":"");
+  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model,messages:[{role:"system",content:systemMessage},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,...(options.jsonMode&&!modelNeedsPromptJson?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("OpenRouter HTTP "+r.status+": "+String(d.error?.message||"request failed").slice(0,260));
   const answer=extractOpenAICompatibleText(d,"openrouter");
-  return {provider:"openrouter",model:d.model||"openrouter/free",answer,usage:normalizeProviderUsage("openrouter",d)};
+  return {provider:"openrouter",model:d.model||model,answer,usage:normalizeProviderUsage("openrouter",d)};
  }
  if(provider==="workers_ai"){
   if(!env.AI)throw new Error("WORKERS_AI_NOT_CONFIGURED");
@@ -890,7 +901,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   runId=uuid();
   await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,execution_channel,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",runtime.channel,task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{channel:runtime.channel,provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
-  if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY para SCOUT/RESEARCH. Nenhuma pesquisa foi simulada.");
+  if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY e confirme a política gratuita do fornecedor para SCOUT, RESEARCH ou OPERATIONS. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
   const availableTools=await loadAgentTools(env,agent.agent_id,runtime.channel,agent.code);
   if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
@@ -979,6 +990,7 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))"),
   env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
+ const automation=await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent});
  const processed=[];
  for(let slot=0;slot<2;slot++){
   const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
@@ -987,7 +999,8 @@ async function processScheduledTasks(env,cron){
   await executeTask(env,candidate.id,"scheduler");
   processed.push({task_id:candidate.id,agent_code:candidate.code});
  }
- return {processed:processed.length,tasks:processed,reason:processed.length?"scheduled_work_executed":"no_ready_task_for_scheduled_agent",minute,cron};
+ await syncAgentAutomationRuns(env).catch(()=>false);
+ return {processed:processed.length,tasks:processed,automation,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
@@ -1007,18 +1020,20 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase25Required=["0025_owned_media_assets"];
    const phase26Required=["0026_unified_media_library"];
    const phase27Required=["0027_provider_resilience"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required];
+   const phase30Required=["0030_specialist_agents_and_workflows"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const missingFor=group=>missing.filter(id=>group.includes(id));
-   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required);
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required);
    const tableGroups={
     phase23:["provider_usage_daily"],
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
     phase25:["media_assets"],
     phase26:["media_library_assets","media_library_upload_parts","media_asset_analyses","media_asset_drafts","media_task_links"],
-    phase27:["provider_health"]
+    phase27:["provider_health"],
+    phase30:["agent_automation_schedules","agent_automation_runs"]
    };
    const requiredTables=Object.values(tableGroups).flat();
    const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
@@ -1028,6 +1043,9 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const repoTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='repo.read_file' AND enabled=1").first();
    const repoGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE tool_key='repo.read_file' AND enabled=1").first();
    const activeTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1").first();
+   const specialistTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1 AND template_key IN ('idea_to_copy','legal_review','financial_review','customer_negotiation')").first();
+   const specialistMappings=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_role_mappings WHERE mapping_status='specialist_mapped' AND agent_code IN ('ANALYST','COMMUNITY','CREATOR','OPERATIONS','RESEARCH','SALES')").first();
+   const automationSchedules=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_automation_schedules WHERE enabled=1").first().catch(()=>({total:0}));
    const providerCount=configuredModelProviders(env).length;
    const evaluatorReady=providerCount>=2;
    const checks={
@@ -1045,6 +1063,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase25_owned_media_assets:phase25Missing.length||missingTablesFor("phase25").length?"pending":"ready",
     phase26_unified_media_library:phase26Missing.length||missingTablesFor("phase26").length?"pending":"ready",
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
+    phase30_specialist_agents:phase30Missing.length||missingTablesFor("phase30").length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
+    phase30_automation:Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
     configured_ai_providers:providerCount
@@ -1062,7 +1082,9 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase24Missing.length||missingTablesFor("phase24").length||Number(activeTemplates?.total||0)<5?["phase24_reusable_pipelines"]:[]),
     ...(phase25Missing.length||missingTablesFor("phase25").length?["phase25_owned_media_assets"]:[]),
     ...(phase26Missing.length||missingTablesFor("phase26").length?["phase26_unified_media_library"]:[]),
-    ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[])
+    ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[]),
+    ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[]),
+    ...(checks.phase30_automation!=="ready"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
    if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,missing_tables:missingTables,blockers,feature_blockers:featureBlockers},503);
@@ -1335,6 +1357,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  if(mediaResponse)return mediaResponse;
  const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
  if(pipelineResponse)return pipelineResponse;
+ const automationResponse=await handleAgentAutomationRequest({env,request,url,json});
+ if(automationResponse)return automationResponse;
  const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
  if(enableWebchatMatch&&request.method==="POST"){
   const workspace=await env.DB.prepare("SELECT id,slug FROM client_workspaces WHERE id=?").bind(enableWebchatMatch[1]).first();
@@ -2283,10 +2307,16 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{healthStorageStatus="unavailable"}
   const healthByProvider={};
   for(const row of healthRows.results||[])(healthByProvider[row.provider]??=[]).push({...row,circuit_open:Boolean(row.circuit_open_until&&Date.parse(row.circuit_open_until)>Date.now())});
+  const modelRegistry=getModelRegistrySnapshot(env);
   const eligible=new Set([...eligibleProviders(env,"standard",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"fast",lane)),...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))]);
   const status=(provider,configured)=>{
    const last=latest[provider]||null,health=healthByProvider[provider]||[],circuitOpen=health.some(item=>item.circuit_open);
-   return {configured,execution_enabled:eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state:!configured?"NÃO CONFIGURADO":!eligible.has(provider)?"BLOQUEADO · POLÍTICA GRATUITA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO"};
+   const modelState=modelRegistry.find(item=>item.provider===provider);
+   const channels=[modelState?.channels?.standard,modelState?.channels?.advanced].filter(Boolean);
+   const quotaPending=channels.some(item=>item.blocked_reason==="MODEL_FREE_QUOTA_NOT_CONFIRMED");
+   const planPending=modelState?.provider_free_policy_confirmed===false;
+   let state=!configured?"NÃO CONFIGURADO":planPending?"CONFIGURADO · PLANO GRATUITO POR CONFIRMAR":quotaPending?"CONFIGURADO · QUOTA GRATUITA DO MODELO POR CONFIRMAR":!eligible.has(provider)?"CONFIGURADO · BLOQUEADO POR POLÍTICA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO";
+   return {configured,execution_enabled:eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state,model_free_quota_confirmed:channels.length>0&&channels.every(item=>item.model_free_quota_confirmed),channels:modelState?.channels||null};
   };
   const geminiModelTestOptions=[
    {model:"gemini-3.5-flash-lite",channel:"standard"},
@@ -2298,10 +2328,10 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   });
   return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),model_test_options:geminiModelTestOptions,default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
-   groq:{...status("groq",Boolean(env.GROQ_API_KEY)),model:getProviderModel(env,"groq")},
+   groq:{...status("groq",Boolean(env.GROQ_API_KEY)),model:getProviderModel(env,"groq"),standard_model:getProviderModel(env,"groq","fast","standard"),advanced_model:getProviderModel(env,"groq","complex","advanced")},
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
-   workers_ai:{...status("workers_ai",Boolean(env.AI)),evaluator_model:getProviderModel(env,"workers_ai"),json_schema_mode:true},
-   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),state:!env.TAVILY_API_KEY?"NÃO CONFIGURADO":!tavilyFreeOnlyAllowed(env)?"CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA":status("tavily",true).state,mode:"Pesquisa web para SCOUT/RESEARCH",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
+   workers_ai:{...status("workers_ai",Boolean(env.AI)),standard_model:getProviderModel(env,"workers_ai","fast","standard"),advanced_model:getProviderModel(env,"workers_ai","complex","advanced"),evaluator_model:getProviderModel(env,"workers_ai","evaluator"),json_schema_mode:true},
+   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),state:!env.TAVILY_API_KEY?"NÃO CONFIGURADO":!tavilyFreeOnlyAllowed(env)?"CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA":status("tavily",true).state,mode:"Pesquisa web para SCOUT; outros agentes só quando a fonte externa estiver autorizada",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
    openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"},
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
    notion:{...status("notion",false),mode:"A integrar"}

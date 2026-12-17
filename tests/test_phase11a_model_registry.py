@@ -13,16 +13,16 @@ class Phase11AModelRegistryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.worker = WORKER.read_text(encoding="utf-8")
         cls.wrangler = WRANGLER.read_text(encoding="utf-8")
+        cls.mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
 
     def test_registry_contains_only_existing_providers(self):
         for provider in ('gemini', 'groq', 'workers_ai'):
             self.assertIn(provider + ':Object.freeze(', self.worker)
 
     def test_free_quota_confirmation_is_required_for_routing(self):
-        mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
-        self.assertIn('env[flags[0]] !== "true" || env[flags[1]] !== "free"', mothership)
-        self.assertIn('WORKERS_AI_PLAN_FREE_CONFIRMED !== "true"', mothership)
-        self.assertIn('modelFreeQuotaIsConfirmed(env, provider, channel, model)', mothership)
+        self.assertIn('env[flags[0]] !== "true" || env[flags[1]] !== "free"', self.mothership)
+        self.assertIn('WORKERS_AI_PLAN_FREE_CONFIRMED !== "true"', self.mothership)
+        self.assertIn('modelFreeQuotaIsConfirmed(env, provider, channel, model)', self.mothership)
         for flag in (
             "GEMINI_FREE_QUOTA_CONFIRMED",
             "GROQ_FREE_QUOTA_CONFIRMED",
@@ -37,7 +37,13 @@ class Phase11AModelRegistryTests(unittest.TestCase):
 
     def test_model_registry_is_exposed_without_secrets(self):
         self.assertIn('model_registry:getModelRegistrySnapshot(env)', self.worker)
-        self.assertIn('free_quota_status:freeOnly?"provider_policy_confirmed_model_quota_pending":"blocked_or_unverified"', self.worker)
+        self.assertIn('free_quota_status:standardEligible||advancedEligible?', self.worker)
+        self.assertIn('"z-ai/glm-5.3:free": "OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED"', self.mothership)
+        self.assertIn('"nvidia/nemotron-3-ultra-550b-a55b:free": "OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED"', self.mothership)
+        self.assertIn('OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "true"', self.wrangler)
+        self.assertIn('OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "true"', self.wrangler)
+        self.assertIn('model_quota_confirmed_but_provider_policy_blocked', self.worker)
+        self.assertIn('model_free_quota_unconfirmed', self.worker)
         self.assertNotIn('GEMINI_API_KEY:', self.worker)
         self.assertNotIn('GROQ_API_KEY:', self.worker)
 
@@ -68,8 +74,7 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         self.assertNotIn('esc(a.model_id||"gemini-3.8-flash")', admin)
 
     def test_provider_fallback_order_is_shared_by_runtime_and_admin(self):
-        mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
-        self.assertIn("export function providerFallbackOrder(requested)", mothership)
+        self.assertIn("export function providerFallbackOrder(requested)", self.mothership)
         self.assertIn("const fallbackOrder=providerFallbackOrder(requested);", self.worker)
 
     def test_worker_javascript_syntax(self):

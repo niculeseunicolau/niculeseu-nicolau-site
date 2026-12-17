@@ -14,6 +14,25 @@ const TARGETS=[
  {platform:"whatsapp",agent:"COMMUNITY",label:"WhatsApp",goal:"mensagem curta e consentida, versão de estado, CTA; nunca enviar automaticamente"}
 ];
 const MAX_PART=10*1024*1024,MIN_PART=5*1024*1024;
+
+export function classifyMediaStorageFailure(error) {
+ const message=String(error?.message||error||"");
+ const match=message.match(/^B2_S3_([A-Z_]+)_FAILED:(\d{3})$/);
+ if(match&&Number(match[2])===403){
+  return {
+   error:"B2_ACCESS_FORBIDDEN",
+   detail:"O Backblaze B2 devolveu HTTP 403. Isto pode indicar conta suspensa/restrita ou permissões/escopo insuficientes da chave. Confirme primeiro o estado da conta B2 na consola e só depois as capacidades readFiles/writeFiles da chave. Não elimine nem reinicie a sessão: o estado do upload foi preservado para retoma.",
+   retryable:true,
+   preserve_upload_state:true
+  };
+ }
+ return {
+  error:"MEDIA_UPLOAD_COMPLETION_FAILED",
+  detail:message.slice(0,180),
+  retryable:false,
+  preserve_upload_state:true
+ };
+}
 const reply=(json,data,status=200)=>json(data,status);
 const parse=(v,f={})=>{try{return JSON.parse(v||"")}catch{return f}};
 const fileName=v=>String(v||"ficheiro").normalize("NFKC").split("/").join("_").split(String.fromCharCode(92)).join("_").replace(/[^\p{L}\p{N}._ -]/gu,"_").trim().slice(0,140)||"ficheiro";
@@ -227,7 +246,8 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   }catch(error){
    const message=String(error.message||error);
    if(message==="MEDIA_FILE_SIGNATURE_MISMATCH"){await mediaBucket.delete(asset.object_key).catch(()=>{});await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(asset.id).run().catch(()=>{});return reply(json,{error:message},415)}
-   return reply(json,{error:"MEDIA_UPLOAD_COMPLETION_FAILED",detail:message.slice(0,180)},503);
+   const failure=classifyMediaStorageFailure(error);
+   return reply(json,{...failure,upload_state:asset.status==="pending_upload"?"pending_upload":asset.status},503);
   }
  }
  if(list){
