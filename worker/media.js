@@ -1,3 +1,4 @@
+import { mediaStorageConfigured } from "./media-storage.js";
 /**
  * Pechoty media safety boundary.
  * This module deliberately contains no provider invocation and exposes no media tool.
@@ -26,7 +27,7 @@ export function mediaCapabilityStatus(env = {}, kind) {
   if (!model) return { enabled: false, state: "unsupported_media_kind", model: null };
   const checks = {
     workers_ai_binding: Boolean(env.AI),
-    media_bucket_binding: Boolean(env.MEDIA_BUCKET),
+    media_bucket_binding: mediaStorageConfigured(env),
     provider_free_quota: truthyFlag(env, "WORKERS_AI_FREE_QUOTA_CONFIRMED"),
     provider_billing_free: String(env.WORKERS_AI_BILLING_MODE || "") === "free",
     account_plan_free: truthyFlag(env, "WORKERS_AI_PLAN_FREE_CONFIRMED"),
