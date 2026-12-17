@@ -153,18 +153,20 @@ test("inline text documents remain limited to one megabyte",async()=>{
 });
 
  
-test("B2 HEAD/GET 403 is reported as missing readFiles capability without discarding upload state",()=>{
+test("B2 HEAD/GET 403 reports access forbidden without falsely asserting missing readFiles",()=>{
  const result=classifyMediaStorageFailure(new Error("B2_S3_HEAD_OBJECT_FAILED:403"));
- assert.equal(result.error,"B2_READ_FILES_PERMISSION_REQUIRED");
- assert.equal(result.required_capability,"readFiles");
+ assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
+ assert.equal(result.required_capability,undefined);
+ assert.match(result.detail,/conta suspensa\/restrita/);
  assert.equal(result.preserve_upload_state,true);
  assert.equal(result.retryable,true);
 });
 
-test("B2 multipart write 403 is reported as missing writeFiles capability",()=>{
+test("B2 multipart write 403 reports access forbidden without falsely asserting missing writeFiles",()=>{
  const result=classifyMediaStorageFailure(new Error("B2_S3_COMPLETE_MULTIPART_FAILED:403"));
- assert.equal(result.error,"B2_WRITE_FILES_PERMISSION_REQUIRED");
- assert.equal(result.required_capability,"writeFiles");
+ assert.equal(result.error,"B2_ACCESS_FORBIDDEN");
+ assert.equal(result.required_capability,undefined);
+ assert.match(result.detail,/capacidades readFiles\/writeFiles/);
  assert.equal(result.preserve_upload_state,true);
 });
 
