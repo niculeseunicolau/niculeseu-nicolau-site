@@ -17,6 +17,17 @@ class ProviderIntegrationChannelTests(unittest.TestCase):
         self.assertIn('{allowFallback:false,channel}', WORKER)
         self.assertIn('payload:{provider:result.provider,channel,model:result.model}', WORKER)
 
+    def test_explicit_model_selection_is_validated_before_the_provider_call(self):
+        self.assertIn('body.model===undefined?defaultModel:String(body.model||"").trim()', WORKER)
+        self.assertIn('if(!modelAllowedForChannel(channel,provider,model))', WORKER)
+        self.assertIn('if(!modelFreeQuotaIsConfirmed(env,provider,channel,model))', WORKER)
+        self.assertIn('{allowFallback:false,channel}', WORKER)
+
+    def test_gemini_model_selector_and_openrouter_are_exposed_in_admin(self):
+        self.assertIn('data-provider-model-select="gemini"', ADMIN)
+        self.assertIn('["OpenRouter · Free","openrouter",i.openrouter', ADMIN)
+        self.assertIn('model_test_options:geminiModelTestOptions', WORKER)
+
     def test_free_provider_post_requests_do_not_retry_rate_limits(self):
         # 429 responses on free APIs can consume daily request/credit limits.
         # Let runModel fall back to another eligible provider instead of retrying the same POST.
