@@ -160,7 +160,7 @@ test("B2 403 without provider code is non-retryable and preserves the upload rec
  assert.equal(result.operation,"HEAD_OBJECT");
  assert.equal(result.preserve_upload_state,true);
  assert.equal(result.retryable,false);
- assert.match(result.detail,/Account\\/Caps/);
+ assert.match(result.detail,/Account\/Caps/);
 });
 
 test("B2 AccessDenied preserves provider diagnostics without assuming which permission is missing",()=>{
