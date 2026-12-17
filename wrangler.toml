@@ -7,10 +7,12 @@ workers_dev = true
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_STANDARD_MODEL = "gemini-3.5-flash-lite"
 GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "openai/gpt-oss-20b"
 ZAI_STANDARD_MODEL = "glm-4.7-flash"
 ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
+TIGRIS_S3_ENDPOINT = "https://t3.storage.dev"
+TIGRIS_REGION = "auto"
 ZAI_FREE_QUOTA_CONFIRMED = "true"
 ZAI_BILLING_MODE = "free"
 ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "true"
@@ -31,7 +33,7 @@ WORKERS_AI_MODEL_FLUX_1_SCHNELL_FREE_CONFIRMED = "false"
 WORKERS_AI_MEDIA_FREE_QUOTA_CONFIRMED = "false"
 WORKERS_AI_PAID_OVERAGE_DISABLED = "false"
 GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "true"
-GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED = "false"
+GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED = "true"
 GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED = "true"
 GROQ_MODEL_OPENAI_GPT_OSS_20B_FREE_CONFIRMED = "false"
 WORKERS_AI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "true"
@@ -65,22 +67,24 @@ binding = "AI"
 # binding = "MEDIA_BUCKET"
 # bucket_name = "<private-bucket-name>"
 #
-# No-card S3-compatible alternative: Backblaze B2.
-# Worker vars: B2_S3_ENDPOINT=https://s3.<region>.backblazeb2.com
-#              B2_REGION=<region>  B2_BUCKET_NAME=<private-bucket-name>
-# Worker secrets: wrangler secret put B2_KEY_ID
-#                 wrangler secret put B2_APPLICATION_KEY
-# Create a private bucket and a bucket-restricted application key with readFiles,
-# writeFiles and deleteFiles. The B2 adapter uses SigV4 and multipart uploads.
-# App-level upload guard stops tracked media at 8 GiB, below the 10 GB free allowance.
-# Never commit endpoint keys, bucket keys or application secrets.
+# Preferred S3-compatible private storage: Tigris.
+# Worker vars: TIGRIS_S3_ENDPOINT=https://t3.storage.dev
+#              TIGRIS_REGION=auto  TIGRIS_BUCKET_NAME=<private-bucket-name>
+# Worker secrets: wrangler secret put TIGRIS_ACCESS_KEY_ID
+#                 wrangler secret put TIGRIS_SECRET_ACCESS_KEY
+# Create a dedicated private Standard-tier bucket and a bucket-scoped access key.
+# The adapter uses virtual-hosted SigV4, multipart uploads and fail-closed D1 guards.
+# Free-tier safety margins: 4 GiB storage, 8,000 Class A and 80,000 Class B requests/month.
+# Tigris free allowances are 5 GB, 10,000 Class A and 100,000 Class B requests/month.
+# Backblaze B2 remains a supported fallback through B2_S3_ENDPOINT/B2_REGION/B2_BUCKET_NAME,
+# B2_KEY_ID and B2_APPLICATION_KEY. Never commit credentials.
 
 # Isolated preview bindings. Never point previews at production D1.
 [previews.vars]
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_STANDARD_MODEL = "gemini-3.5-flash-lite"
 GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"
-GROQ_MODEL = "llama-3.3-70b-versatile"
+GROQ_MODEL = "openai/gpt-oss-20b"
 ZAI_STANDARD_MODEL = "glm-4.7-flash"
 ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
@@ -118,8 +122,8 @@ OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED = "true"
 
 [[previews.d1_databases]]
 binding = "DB"
-database_name = "niculeseu-company-crm-restore-test-20261212"
-database_id = "857d6fb1-6e61-47db-afb2-6e778678a6f8"
+database_name = "niculeseu-company-crm-restore-20261217"
+database_id = "5dbbc6e1-3c1e-4203-84fd-5c0ef35b98ef"
 
 [previews.ai]
 binding = "AI"
