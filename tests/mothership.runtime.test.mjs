@@ -10,9 +10,12 @@ test("Z.AI text channels allow only the two free text models",()=>{
  assert.equal(modelAllowedForChannel("standard","zai","glm-5.3-flash"),false);
 });
 
-test("OpenRouter is restricted to the free router on both execution channels",()=>{
- assert.equal(modelAllowedForChannel("standard","openrouter","openrouter/free"),true);
- assert.equal(modelAllowedForChannel("advanced","openrouter","openrouter/free"),true);
+test("OpenRouter uses only the specifically verified free model for each channel",()=>{
+ assert.equal(modelAllowedForChannel("standard","openrouter","z-ai/glm-5.3:free"),true);
+ assert.equal(modelAllowedForChannel("advanced","openrouter","nvidia/nemotron-3-ultra-550b-a55b:free"),true);
+ assert.equal(modelAllowedForChannel("standard","openrouter","nvidia/nemotron-3-ultra-550b-a55b:free"),false);
+ assert.equal(modelAllowedForChannel("advanced","openrouter","z-ai/glm-5.3:free"),false);
+ assert.equal(modelAllowedForChannel("advanced","openrouter","openrouter/free"),false);
  assert.equal(modelAllowedForChannel("advanced","openrouter","openrouter/paid-model"),false);
 });
 
