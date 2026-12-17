@@ -419,7 +419,7 @@ function getTrainingScenario(code,task){
    return "ÂMBITO DE PESQUISA: Angola, com referência temporal actual. Investigue a oportunidade de serviços de atendimento automatizado e operações digitais para clínicas e pequenas/médias empresas. Identifique concorrentes reais apenas quando houver fonte pública verificável; compare oferta, público, canais, preço publicado (se existir), diferenciação e evidência de actividade. Procure sinais de procura e enquadramento regulatório relevante. Não estime tamanho de mercado sem metodologia e dados públicos suficientes. Inclua metodologia, fontes consultadas, limitações e uma conclusão accionável. Use web.search através do fornecedor de pesquisa configurado.";
  }
  if(normalized==="RESEARCH"){
-  return "ÂMBITO: Angola e fontes internacionais relevantes, período actual. Formular pergunta de pesquisa, método, critérios de selecção e fontes primárias. Triangular afirmações importantes, registar datas e URLs, indicar divergências e limitações. Não usar citações que não tenham sido devolvidas pela pesquisa web.";
+  return "EXERCÍCIO DE IDEIAÇÃO: usar apenas briefings, dados internos autorizados e resultados de pesquisa que tenham sido fornecidos pelo SCOUT. Criar um banco de ideias, pontuar evidência, relevância, diferenciação, esforço e risco; entregar prompts completos ao CREATOR. Não inventar tendências ou números. Quando a ideia depender de legislação, preços, concorrência ou factos actuais sem fonte, encaminhar para SCOUT ou declarar pesquisa pendente.";
  }
  return "";
 }
@@ -1009,12 +1009,13 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase25Required=["0025_owned_media_assets"];
    const phase26Required=["0026_unified_media_library"];
    const phase27Required=["0027_provider_resilience"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required];
+   const phase30Required=["0030_specialist_agents_and_workflows"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const missingFor=group=>missing.filter(id=>group.includes(id));
-   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required);
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required);
    const tableGroups={
     phase23:["provider_usage_daily"],
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
@@ -1030,6 +1031,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const repoTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='repo.read_file' AND enabled=1").first();
    const repoGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE tool_key='repo.read_file' AND enabled=1").first();
    const activeTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1").first();
+   const specialistTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1 AND template_key IN ('idea_to_copy','legal_review','financial_review','customer_negotiation')").first();
+   const specialistMappings=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_role_mappings WHERE mapping_status='specialist_mapped' AND agent_code IN ('ANALYST','COMMUNITY','CREATOR','OPERATIONS','RESEARCH','SALES')").first();
    const providerCount=configuredModelProviders(env).length;
    const evaluatorReady=providerCount>=2;
    const checks={
@@ -1047,6 +1050,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase25_owned_media_assets:phase25Missing.length||missingTablesFor("phase25").length?"pending":"ready",
     phase26_unified_media_library:phase26Missing.length||missingTablesFor("phase26").length?"pending":"ready",
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
+    phase30_specialist_agents:phase30Missing.length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
     media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
     configured_ai_providers:providerCount
@@ -1064,7 +1068,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase24Missing.length||missingTablesFor("phase24").length||Number(activeTemplates?.total||0)<5?["phase24_reusable_pipelines"]:[]),
     ...(phase25Missing.length||missingTablesFor("phase25").length?["phase25_owned_media_assets"]:[]),
     ...(phase26Missing.length||missingTablesFor("phase26").length?["phase26_unified_media_library"]:[]),
-    ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[])
+    ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[]),
+    ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
    if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,missing_tables:missingTables,blockers,feature_blockers:featureBlockers},503);
