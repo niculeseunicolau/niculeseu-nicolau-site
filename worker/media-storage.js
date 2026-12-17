@@ -400,7 +400,7 @@ export function createBackblazeB2Adapter(env = {}) {
       amzDate,
       scope,
       await sha256(canonicalRequest)
-    ].join("\\n");
+    ].join("\n");
     const keyBytes = await signingKey(secretKey, date, region);
     const signature = hex(await hmac(keyBytes, stringToSign));
     return endpoint.protocol + "//" + host + path + "?" + query + "&X-Amz-Signature=" + signature;
