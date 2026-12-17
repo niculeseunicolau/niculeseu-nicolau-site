@@ -71,4 +71,30 @@ SET status='retired',
     updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
 WHERE provider_key IN ('buffer','zernio') AND status='not_configured';
 
+-- Recurring, idempotent internal ideation automation (no external side effects).
+CREATE TABLE IF NOT EXISTS agent_automation_schedules (
+ schedule_key TEXT PRIMARY KEY,
+ title TEXT NOT NULL,
+ agent_code TEXT NOT NULL,
+ frequency TEXT NOT NULL CHECK(frequency IN ('daily','weekdays')),
+ local_time TEXT NOT NULL,
+ timezone TEXT NOT NULL DEFAULT 'Africa/Luanda',
+ enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
+ created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS agent_automation_runs (
+ id TEXT PRIMARY KEY,
+ schedule_key TEXT NOT NULL REFERENCES agent_automation_schedules(schedule_key),
+ run_date TEXT NOT NULL,
+ first_task_id TEXT,
+ last_task_id TEXT,
+ status TEXT NOT NULL DEFAULT 'queued',
+ last_error TEXT,
+ created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ UNIQUE(schedule_key,run_date)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_automation_runs_schedule_date ON agent_automation_runs(schedule_key,run_date DESC);
+INSERT OR IGNORE INTO agent_automation_schedules(schedule_key,title,agent_code,frequency,local_time,timezone,enabled) VALUES('daily_idea_to_copy','Ideação diária para Copywriter','RESEARCH','daily','08:00','Africa/Luanda',1);
 INSERT OR IGNORE INTO d1_migrations(migration_id,checksum,description) VALUES('0030_specialist_agents_and_workflows',NULL,'Specialises existing 12 agents and adds four approval-gated workflows; preserves IDs and history; no external effects.');
