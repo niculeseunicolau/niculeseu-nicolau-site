@@ -1,3 +1,4 @@
+import { resolveMediaBucket } from "./media-storage.js";
 const LIMITS=Object.freeze({image:50*1024*1024,audio:250*1024*1024,video:200*1024*1024,document:100*1024*1024});
 const TYPES=Object.freeze({
  "image/png":"image","image/jpeg":"image","image/webp":"image","image/gif":"image","image/avif":"image",
@@ -112,6 +113,7 @@ async function queueWorkflow(env,asset,enqueueTask){
  return {analysis_task_id:analysis.task_id,draft_tasks:drafts};
 }
 export async function handleMediaLibraryRequest({env,request,url,session,json,logSecurity,enqueueTask}){
+ const mediaBucket=resolveMediaBucket(env);
  const path=url.pathname,p=path.split("/"),base="/api/admin/media-library";
  const start=path===base+"/uploads"&&request.method==="POST";
  const part=p.length===8&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="uploads"&&p[6]==="parts"&&request.method==="PUT";
@@ -125,7 +127,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
  const retryWorkflow=p.length===8&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="assets"&&p[6]==="analyze"&&p[7]==="retry"&&request.method==="POST";
  if(!start&&!part&&!complete&&!list&&!content&&!remove&&!getDrafts&&!editDraft&&!reviewDraft&&!retryWorkflow)return null;
  if(!session||session.role!=="founder"||!session.actor_id)return reply(json,{error:"FOUNDER_SESSION_REQUIRED"},403);
- if(!list&&(!env.MEDIA_BUCKET||typeof env.MEDIA_BUCKET.createMultipartUpload!=="function"))return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED",detail:"R2 privado não está activo ou não está ligado ao Worker."},503);
+ if(!list&&(!mediaBucket||typeof mediaBucket.createMultipartUpload!=="function"))return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED",detail:"R2 privado não está activo ou não está ligado ao Worker."},503);
  const owner=String(session.actor_id);
  if(start){
   let body;try{body=await request.json()}catch{return reply(json,{error:"INVALID_JSON"},400)}
@@ -146,12 +148,12 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   }
   const metadata={};if(kind==="image"&&dimensionsValid)metadata.image_dimensions=dimensions;
   const id=crypto.randomUUID(),objectKey="library/"+kind+"/"+id+"/"+filename,expiresAt=new Date(Date.now()+60*60*1000).toISOString();
-  let upload;try{upload=await env.MEDIA_BUCKET.createMultipartUpload(objectKey,{httpMetadata:{contentType:type,cacheControl:"private, no-store"},customMetadata:{owner_id:owner,asset_id:id,kind}})}catch(error){return reply(json,{error:"MEDIA_MULTIPART_CREATE_FAILED",detail:String(error.message||error).slice(0,160)},503)}
+  let upload;try{upload=await mediaBucket.createMultipartUpload(objectKey,{httpMetadata:{contentType:type,cacheControl:"private, no-store"},customMetadata:{owner_id:owner,asset_id:id,kind}})}catch(error){return reply(json,{error:"MEDIA_MULTIPART_CREATE_FAILED",detail:String(error.message||error).slice(0,160)},503)}
   try{
    await env.DB.prepare("INSERT INTO media_library_assets(id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status,upload_expires_at,metadata_json,parent_asset_id,is_derived) VALUES(?,?,?,?,?,?,?,?,?,'pending_upload',?,?,?,?)").bind(id,owner,kind,objectKey,type,filename,size,key,upload.uploadId,expiresAt,JSON.stringify(metadata),parentId,isDerived?1:0).run();
    await audit(logSecurity,env,session,"media.upload_started",{id},key,{kind,content_type:type,size_bytes:size});
   }catch(error){
-   await env.MEDIA_BUCKET.resumeMultipartUpload(objectKey,upload.uploadId).abort().catch(()=>{});
+   await mediaBucket.resumeMultipartUpload(objectKey,upload.uploadId).abort().catch(()=>{});
    await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(id,owner).run().catch(()=>{});
    return reply(json,{error:"MEDIA_UPLOAD_START_FAILED",detail:String(error.message||error).slice(0,160)},503);
   }
@@ -167,7 +169,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   if(expected<MIN_PART&&number!==totalParts)return reply(json,{error:"MEDIA_PART_TOO_SMALL"},422);
   let bytes;try{bytes=await readPart(request,expected)}catch(error){return reply(json,{error:String(error.message||error)},422)}
   try{
-   const upload=env.MEDIA_BUCKET.resumeMultipartUpload(asset.object_key,asset.upload_id),result=await upload.uploadPart(number,bytes);
+   const upload=mediaBucket.resumeMultipartUpload(asset.object_key,asset.upload_id),result=await upload.uploadPart(number,bytes);
    await env.DB.prepare("INSERT INTO media_library_upload_parts(asset_id,part_number,etag,size_bytes) VALUES(?,?,?,?) ON CONFLICT(asset_id,part_number) DO UPDATE SET etag=excluded.etag,size_bytes=excluded.size_bytes").bind(asset.id,number,result.etag,bytes.byteLength).run();
    return reply(json,{ok:true,part_number:number,etag:result.etag},200);
   }catch(error){return reply(json,{error:"MEDIA_PART_UPLOAD_FAILED",detail:String(error.message||error).slice(0,160)},503)}
@@ -179,14 +181,14 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   const expectedCount=Math.ceil(asset.size_bytes/MAX_PART),parts=rows.results||[];
   if(parts.length!==expectedCount||parts.some((x,i)=>Number(x.part_number)!==i+1||Number(x.size_bytes)!==Math.min(MAX_PART,asset.size_bytes-i*MAX_PART)))return reply(json,{error:"MEDIA_UPLOAD_PARTS_INCOMPLETE",expected_parts:expectedCount,received_parts:parts.length},409);
   try{
-   let head=await env.MEDIA_BUCKET.head(asset.object_key);
+   let head=await mediaBucket.head(asset.object_key);
    if(!head){
-    const upload=env.MEDIA_BUCKET.resumeMultipartUpload(asset.object_key,asset.upload_id);
+    const upload=mediaBucket.resumeMultipartUpload(asset.object_key,asset.upload_id);
     await upload.complete(parts.map(x=>({partNumber:Number(x.part_number),etag:x.etag})));
-    head=await env.MEDIA_BUCKET.head(asset.object_key);
+    head=await mediaBucket.head(asset.object_key);
    }
    if(!head||Number(head.size)!==Number(asset.size_bytes))throw new Error("MEDIA_FINAL_SIZE_MISMATCH");
-   const prefix=await env.MEDIA_BUCKET.get(asset.object_key,{range:{offset:0,length:64}});
+   const prefix=await mediaBucket.get(asset.object_key,{range:{offset:0,length:64}});
    if(!prefix)throw new Error("MEDIA_SIGNATURE_READ_FAILED");
    const bytes=new Uint8Array(await prefix.arrayBuffer());
    if(!validSignature(bytes,asset.content_type))throw new Error("MEDIA_FILE_SIGNATURE_MISMATCH");
@@ -222,7 +224,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename},workflow},201);
   }catch(error){
    const message=String(error.message||error);
-   if(message==="MEDIA_FILE_SIGNATURE_MISMATCH"){await env.MEDIA_BUCKET.delete(asset.object_key).catch(()=>{});await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(asset.id).run().catch(()=>{});return reply(json,{error:message},415)}
+   if(message==="MEDIA_FILE_SIGNATURE_MISMATCH"){await mediaBucket.delete(asset.object_key).catch(()=>{});await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(asset.id).run().catch(()=>{});return reply(json,{error:message},415)}
    return reply(json,{error:"MEDIA_UPLOAD_COMPLETION_FAILED",detail:message.slice(0,180)},503);
   }
  }
@@ -233,12 +235,12 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 200").bind(owner).all()
    :{results:[]};
   const legacy=await env.DB.prepare("SELECT id,kind,content_type,size_bytes,status,created_at FROM media_assets WHERE owner_id=? ORDER BY created_at DESC LIMIT 100").bind(owner).all().catch(()=>({results:[]}));
-  const storageReady=migrationReady&&Boolean(env.MEDIA_BUCKET&&typeof env.MEDIA_BUCKET.createMultipartUpload==="function"&&typeof env.MEDIA_BUCKET.get==="function"&&typeof env.MEDIA_BUCKET.delete==="function");
+  const storageReady=migrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function");
   return reply(json,{assets:rows.results||[],legacy_assets:legacy.results||[],migration_ready:migrationReady,required_migration:migrationReady?null:"0026_unified_media_library",storage_ready:storageReady,upload_limits:LIMITS},200);
  }
  if(content){
   if(asset.status!=="stored")return reply(json,{error:"MEDIA_ASSET_NOT_AVAILABLE"},404);
-  const object=await env.MEDIA_BUCKET.get(asset.object_key);
+  const object=await mediaBucket.get(asset.object_key);
   if(!object)return reply(json,{error:"MEDIA_OBJECT_NOT_FOUND"},404);
   await audit(logSecurity,env,session,"media.asset_accessed",asset,request.headers.get("CF-Ray"),{content_type:asset.content_type,size_bytes:asset.size_bytes});
   return new Response(object.body,{headers:{"Content-Type":asset.content_type,"Content-Length":String(asset.size_bytes),"Cache-Control":"private, no-store","Content-Disposition":"inline; filename*=UTF-8''"+encodeURIComponent(asset.original_filename),"X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin"}});
@@ -251,11 +253,11 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   try{await audit(logSecurity,env,session,"media.asset_delete_requested",asset,request.headers.get("X-Request-Id"),{previous_status:asset.status})}
   catch{return reply(json,{error:"MEDIA_AUDIT_PERSISTENCE_FAILED"},503)}
   if(asset.status==="pending_upload"&&asset.upload_id){
-   try{await env.MEDIA_BUCKET.resumeMultipartUpload(asset.object_key,asset.upload_id).abort()}catch{return reply(json,{error:"MEDIA_UPLOAD_ABORT_FAILED"},503)}
+   try{await mediaBucket.resumeMultipartUpload(asset.object_key,asset.upload_id).abort()}catch{return reply(json,{error:"MEDIA_UPLOAD_ABORT_FAILED"},503)}
   }
   if(asset.status==="stored"||asset.status==="quarantined"){
    await env.DB.prepare("UPDATE media_library_assets SET status='quarantined',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status IN ('stored','quarantined')").bind(asset.id,owner).run();
-   try{await env.MEDIA_BUCKET.delete(asset.object_key)}catch(error){return reply(json,{error:"MEDIA_DELETE_RECOVERY_REQUIRED",detail:String(error.message||error).slice(0,160)},503)}
+   try{await mediaBucket.delete(asset.object_key)}catch(error){return reply(json,{error:"MEDIA_DELETE_RECOVERY_REQUIRED",detail:String(error.message||error).slice(0,160)},503)}
   }
   const changed=await env.DB.prepare("UPDATE media_library_assets SET status='deleted',upload_id=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status IN ('pending_upload','quarantined','failed')").bind(asset.id,owner).run();
   if(Number(changed.meta?.changes||0)!==1)return reply(json,{error:"MEDIA_DELETE_STATE_CONFLICT"},409);
