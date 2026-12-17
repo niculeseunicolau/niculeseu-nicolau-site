@@ -33,7 +33,7 @@
 - Não cria novas migrações nem escreve na D1 de produção.
 - Não activa R2, não cria binding MEDIA_BUCKET, não chama modelos durante testes e não publica nem envia mensagens.
 - A allowlist do runtime mantém apenas os IDs gratuitos explicitamente aprovados para texto e visão; não aceita modelos externos fora dessa lista.
-- A biblioteca multimédia continua dependente da migration 0026 e do R2 privado. A funcionalidade está protegida e não é apresentada como operacional enquanto essas dependências não existirem.
+- A migration 0026 está aplicada e a estrutura da biblioteca está pronta. O armazenamento continua bloqueado até existir o binding privado `MEDIA_BUCKET`; R2 permanece desactivado para respeitar o orçamento de 0 USD.
 
 ## Validação
 - Testes Python cobrem a navegação, o Centro de Comando, os estados multimédia e a limpeza de artefactos.

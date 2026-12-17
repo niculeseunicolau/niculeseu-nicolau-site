@@ -28,4 +28,4 @@
 ## Configuração
 - Variáveis: AI_CIRCUIT_BREAKER_FAILURES=4 e AI_CIRCUIT_BREAKER_COOLDOWN_SECONDS=90.
 - Não são criadas novas chaves nem alteradas credenciais. As secrets existentes permanecem no Cloudflare.
-- Migration 0027 deve ser aplicada depois da exportação/backup e da validação de CI.
+- Migration 0027 foi aplicada em produção em 16-12-2026 depois do restauro isolado e da validação das migrações 0022–0027.

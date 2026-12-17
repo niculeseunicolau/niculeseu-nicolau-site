@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Armazenamento de ficheiros | R2 previsto, ainda não activado |
 | Fuso de operação | `Africa/Luanda` |
 
-Pages: produção em `https://niculeseu-nicolau-site.pages.dev`, com deploy automático a partir de `main`; última publicação verificada em 17-12-2026 com estado `success` (os IDs são efémeros e devem ser consultados no Cloudflare). Worker: versão 212 (`af193dd6-5b9e-4707-b28d-b57592511378`), 100% do tráfego; consultar o Cloudflare para o deployment actual. D1: 60 tabelas, 12 agentes activos, 15 tarefas (8 concluídas, 2 falhadas, 5 pendentes), 5 templates de pipeline; migrations 0021–0027 aplicadas. R2 continua por activar. Um deployment publicado não significa que todas as integrações externas estejam activas.
+O deployment de produção do Pages `c404cfb2-dfd8-41bf-b8b6-4394a0a67cf3` foi concluído com estado `success`, associado ao commit `0810e90d763efdc1b1924394f971a193fa11fefd`. O Worker `niculeseu-company-api` está na versão `0c2de81a-2bde-4da2-aed2-4813ef443104`, com 100% do tráfego no deployment `752775f8-e563-49f1-afc9-0dbdd89ca0d9`. Um deploy automático não significa que todas as integrações externas estejam activas.
 
 ## Experiência administrativa
 
@@ -71,7 +71,7 @@ A integração Z.AI usa a API de Chat Completions:
 
 A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas colunas de entrada, entrada em cache, armazenamento em cache e saída. Gratuito não significa ilimitado: a conta continua sujeita a quotas, concorrência, limites de ficheiro e políticas de utilização. A documentação de GLM-4.6V anuncia entrada multimodal para imagem, vídeo, texto e ficheiros, com contexto de 128K. Fontes oficiais: [preços Z.AI](https://docs.z.ai/guides/overview/pricing), [Chat Completions](https://docs.z.ai/api-reference/llm/chat-completion) e [GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v).
 
-**Estado da credencial:** `ZAI_API_KEY` ainda não existe nos bindings do Worker. Quando for disponibilizada, deve ser adicionada como Secret no Worker `niculeseu-company-api`, nunca em código, HTML, `wrangler.toml`, GitHub, D1 ou navegador. As flags de quota gratuita Z.AI estão configuradas, mas não existe chamada real validada sem a chave.
+**Credencial:** guardar `ZAI_API_KEY` como Secret no Worker `niculeseu-company-api`. Nunca guardar o valor em código, HTML, `wrangler.toml`, GitHub, D1 ou no navegador. A configuração de produção foi consultada: `ZAI_API_KEY` ainda não existe como Secret, pelo que as chamadas directas Z.AI permanecem bloqueadas até à configuração da chave Standard Model API. A presença da chave, por si só, não prova uma chamada bem-sucedida nem a quota disponível.
 
 ### Outros fornecedores
 
@@ -95,7 +95,7 @@ O código da Fase 17 prepara ingestão multipart privada, validação do tipo re
 
 O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
 
-**Estado de produção:** as migrations `0025` e `0026` e as tabelas de assets/biblioteca estão aplicadas em D1. Upload, pré-visualização e remoção continuam bloqueados porque R2 está desactivado na conta e não existe binding `MEDIA_BUCKET`. Não activar R2 sem aprovação financeira expressa e controlo verificável de overage; os limites incluídos não garantem custo máximo zero. Os registos antigos são preservados.
+**Estado de produção:** a migration `0026_unified_media_library` está aplicada e a estrutura da biblioteca existe. Uploads novos, pré-visualização e remoção continuam bloqueados porque não existe binding `MEDIA_BUCKET` e R2 está desactivado na conta. Não activar R2 enquanto não existir um caminho verificável de custo zero, pois os limites incluídos não garantem ausência de cobranças por overage. Os registos antigos não são apagados pela nova migration.
 
 Áudio pode ser recebido e guardado quando o armazenamento estiver disponível, mas não é apresentado como transcrito/analisado sem um fornecedor ASR efectivamente gratuito. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
 
@@ -118,7 +118,7 @@ O Fundador pode apagar um artefacto Markdown individual. A operação é auditad
 
 ## Estado da D1 de produção e migrações
 
-A última leitura directa da D1 de produção em 16-12-2026 confirmou o ledger até `0021_event_driven_read_tools`. Também confirmou 12 agentes activos. As consultas foram exclusivamente de leitura.
+A D1 de produção foi actualizada em 16-12-2026 até `0027_provider_resilience`. Antes da aplicação, um snapshot foi restaurado numa D1 isolada (`niculeseu-company-crm-restore-20261216`); as 48 tabelas e 355 registos do snapshot coincidiram nas contagens com a origem. As migrações `0022`–`0027` foram primeiro testadas nessa cópia e depois aplicadas em produção. Permanecem exactamente 12 agentes activos.
 
 | Migração | Objectivo | Estado em produção |
 |---|---|---|
@@ -134,16 +134,16 @@ A última leitura directa da D1 de produção em 16-12-2026 confirmou o ledger a
 | `0019_operational_archive_editorial_and_retry_recovery.sql` | Arquivo operacional, pacotes editoriais, recuperação de tentativas | Applied and verified |
 | `0020_social_hub_dispatch.sql` | Outbox e ledger de entrega do Social Hub | Applied and verified |
 | `0021_event_driven_read_tools.sql` | Ferramentas de leitura de eventos e dados autorizados | Aplicada |
-| `0022_public_repository_read_tool` | Ferramenta segura de leitura de repositório; 6 grants activos | Aplicada e verificada |
-| `0023_provider_usage_daily_telemetry` | Telemetria diária de utilização dos fornecedores | Aplicada; 0 registos de uso até agora |
-| `0024_reusable_production_pipelines` | Modelos e execuções de pipelines; 5 templates activos | Aplicada e verificada |
-| `0025_owned_media_assets` | Propriedade e gestão dos assets multimédia | Aplicada; 0 assets registados |
+| `0022_public_repository_read_tool` | Ferramenta segura de leitura de repositório | Aplicada e verificada |
+| `0023_provider_usage_daily_telemetry` | Telemetria diária de utilização dos fornecedores | Aplicada e verificada |
+| `0024_reusable_production_pipelines` | Modelos e execuções de pipelines | Aplicada e verificada |
+| `0025_owned_media_assets` | Propriedade e gestão dos assets multimédia | Aplicada e verificada |
 | `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Aplicada e verificada |
-| `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Aplicada; sem eventos de saúde registados |
+| `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Aplicada e verificada |
 
-**Estado actual do esquema:** o ledger de produção confirma as migrations `0022` a `0027` aplicadas em 16-12-2026. A D1 de produção contém 60 tabelas, 12 agentes activos, 15 tarefas e 5 templates de pipeline. A D1 de preview/restore-test não é uma cópia restaurada de produção e não deve ser tratada como backup.
+A D1 antiga de teste criada em 12-12 continua a ser uma cópia desactualizada e não deve ser usada como backup. A cópia isolada de 16-12 contém o snapshot de produção e as migrações `0022`–`0027` testadas; permanece separada da base operacional.
 
-**Backup e recuperação D1:** foi criada a base isolada `niculeseu-company-crm-restore-20261217`, separada da produção e das duas bases de recuperação anteriores. A cópia lógica directa validou 59 tabelas, 12 agentes, 15 tarefas, 59 eventos, 25 registos de migration e `PRAGMA foreign_key_check` sem violações; as contagens de todas as tabelas coincidiram com a origem. A exportação SQL oficial também foi concluída e produziu um URL assinado temporário, mas o ficheiro ainda não foi descarregado para arquivo durável. O restauro validado é uma cópia lógica D1-a-D1, não uma importação do ficheiro SQL.
+**Regra de recuperação:** a cópia isolada de 16-12 é a referência de restauro actual e foi validada por comparação das 48 tabelas e 355 registos. Está no mesmo fornecedor Cloudflare, não é uma cópia off-site. Antes de alterações destrutivas futuras, manter uma exportação SQL descarregada e preservada fora do serviço de origem, além da cópia D1 isolada; não confundir bookmark ou URL temporário com ficheiro de backup.
 
 
 O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restringe a execução dos agentes à janela operacional e valida as dependências de cada tarefa.
@@ -152,24 +152,7 @@ O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restr
 
 A Fase 18 adiciona um cliente HTTP partilhado com timeout, retry limitado, backoff exponencial, jitter e respeito por `Retry-After`. Erros de autenticação, autorização, modelo inexistente e payload inválido não são repetidos. Pedidos POST ambíguos não são repetidos automaticamente para evitar duplicação de execução ou consumo; o comportamento é conservador para não produzir custos inesperados.
 
-O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`, já aplicada em produção. O registo operacional confirma dois testes reais bem-sucedidos em 12-12-2026 (Gemini `gemini-3.8-flash` e Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`). Os três testes de 15-12-2026 para Gemini, Groq e Workers AI foram bloqueados antes da chamada externa por política gratuita não confirmada. Z.AI, OpenRouter e Tavily ainda não têm teste real registado. As tabelas `provider_health` e `provider_usage_daily` permanecem sem registos, pelo que não há telemetria recente que comprove a operação actual.
-
-**Estado de integrações:** Gemini 3.8 e Groq continuam bloqueados por quota gratuita não confirmada; Z.AI, OpenRouter e Tavily estão configurados, mas aguardam teste real. O painel suporta teste explícito de modelo/canal e valida a quota antes da chamada. A marca Pechoty tem Facebook, Instagram, Pinterest, TikTok e YouTube ligados ao Metricool. A API directa Metricool está disponível apenas nos planos Advanced/Custom; o MCP funciona também no Free. Por isso, a execução sem subscrição permanece no conector MCP/manual handoff com aprovação humana; o Worker não publica directamente. R2 mantém-se desligado; o adaptador B2 está preparado, mas aguarda bucket e chave privados.
-
-## Armazenamento privado e custo zero
-
-O binding R2 continua opcional e não foi activado porque a conta exige método de pagamento. Foi preparado um adaptador S3-compatible para Backblaze B2: quando o binding R2 existe, ele tem prioridade; caso contrário, o Worker usa B2 se todas as variáveis e segredos estiverem configurados. A interface multimédia existente não precisa de ser reconstruída.
-
-Backblaze anuncia os primeiros 10 GB de armazenamento sempre gratuitos, transacções API das classes A/B/C sem custo e saída gratuita até 3 vezes o armazenamento médio mensal. A Backblaze também declara que o registo B2 pode ser iniciado sem cartão de crédito. A entrega de ficheiros Pechoty passa pelo Worker Cloudflare, parceiro indicado pela Backblaze para saída gratuita. O adaptador utiliza operações S3 de leitura, escrita, multipart e eliminação; não expõe o bucket publicamente.
-
-O sistema bloqueia novos uploads B2 quando os registos de media atingem 8 GiB, deixando uma margem adicional face aos 10 GB gratuitos. Este limite é uma salvaguarda da aplicação baseada nos registos D1; não substitui os limites e condições do fornecedor.
-
-**Activação pendente de conta:** criar uma conta B2, activar B2 Cloud Storage, criar um bucket privado e uma Application Key restrita a esse bucket. Configurar no Worker as variáveis `B2_S3_ENDPOINT`, `B2_REGION`, `B2_BUCKET_NAME` e os segredos `B2_KEY_ID`, `B2_APPLICATION_KEY`. A chave deve ter permissões de leitura, escrita e eliminação. Nenhuma credencial é incluída no repositório.
-
-O adapter está implementado e coberto por testes com respostas S3 simuladas; não foi possível executar uma chamada real B2 porque ainda não existe bucket nem chave da conta Pechoty.
-
-A API pública do Metricool não está disponível nos planos Free/Starter; exige Advanced ou Custom. O MCP oficial está disponível em qualquer plano, incluindo Free. A integração directa Worker–Metricool só deve ser activada se existir uma credencial de API obtida num plano elegível; não se deve colocar uma credencial pessoal ou simular uma API gratuita.
-
+O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`, agora aplicada. A tabela está criada; os contadores serão preenchidos quando houver chamadas elegíveis aos fornecedores. Z.AI continua sem chamadas em produção enquanto `ZAI_API_KEY` não estiver configurada.
 
 ## Validação e desenvolvimento
 
@@ -194,12 +177,13 @@ The Pechoty company profile seeded as a draft for Founder review remains governe
 
 ## Fases recentes
 
-- **17 — Biblioteca multimédia:** migrations D1 0025/0026 aplicadas; utilização de ficheiros bloqueada até R2 ser activado com política de custo aprovada.
-- **18 — Resiliência de fornecedores:** retry, timeout e circuit breaker persistente implementados; migration 0027 aplicada. Falta validar falhas reais de fornecedores elegíveis.
-- **22–27 — Fecho de persistência:** ledger e tabelas confirmados em produção; health endpoint agora verifica migrations, tabelas, grants e templates.
-- **Descodificação de APIs:** parsers Gemini, Groq, Z.AI e Workers AI endurecidos; Gemini `thought` parts são excluídas e os formatos de usage são normalizados.
+- **17 — Biblioteca multimédia:** estrutura D1 e rascunhos por canal implementados; upload e pré-visualização aguardam R2.
+- **18 — Resiliência de fornecedores:** retry seguro, timeout e circuit breaker persistente implementados; migration 0027 aplicada.
 - **19 — Navegação por áreas:** navegação agrupada em espaços de trabalho.
 - **20 — Espaços unificados:** sete áreas principais e separadores contextuais, mantendo as 16 secções.
-- **21 — Centro de Comando:** prioridades operacionais derivadas de indicadores reais da D1 e configuração do Worker, encaminhando o Fundador para a acção correcta.
+- **21 — Centro de Comando:** prioridades operacionais e plano opcional da IA Mãe, com rota Z.AI exclusiva e sem fallback pago.
+- **22 — Normalização multimédia:** validação real dos bytes, dimensões e formatos antes da análise.
+- **23 — Consolidação:** navegação, limpeza de documentos auditada e preparação multimédia por canal.
+- **24 — Esquema operacional:** migrações `0022`–`0027` aplicadas após restauro isolado.
 
 A plataforma é liderada pelo Fundador. Uma funcionalidade só é considerada operacional quando o seu caminho completo — interface, API, permissões, persistência, auditoria, recuperação e validação — estiver comprovado.
