@@ -42,9 +42,11 @@ class MediaLibraryInterfaceTests(unittest.TestCase):
         self.assertIn('x.status==="stored"||x.status==="pending_upload"||x.status==="quarantined"', ADMIN)
         self.assertIn('status=\'quarantined\'', LIBRARY)
 
-    def test_upload_failure_preserves_idempotency_key_for_retry(self):
-        self.assertIn('catch(error){notice.textContent=error.message+" · O envio pode ser retomado usando a mesma sessão enquanto não expirar."}', ADMIN)
-        self.assertIn('fileInput.value="";mediaUploadRequestId="";await loadMediaAssets()', ADMIN)
+    def test_upload_failure_only_claims_resume_when_server_confirms_pending_session(self):
+        self.assertIn('options.onSession?.(start.asset_id,start)', ADMIN)
+        self.assertIn('error.data?.upload_state==="pending_upload"', ADMIN)
+        self.assertIn('error.data=d;throw error', ADMIN)
+        self.assertIn('mediaUploadRequestId="";notice.textContent=error.message', ADMIN)
         self.assertIn('finally{imageBitmap?.close?.();fileInput.disabled=false;button.disabled=!mediaStorageReady}', ADMIN)
 
     def test_deleted_or_quarantined_assets_are_not_offered_for_download(self):
