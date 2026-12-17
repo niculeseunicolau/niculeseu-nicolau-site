@@ -372,7 +372,7 @@ export function createBackblazeB2Adapter(env = {}) {
     const path = objectPath(key);
     const host = pathStyle ? endpoint.host : bucket + "." + endpoint.host;
     const now = new Date();
-    const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
     const date = amzDate.slice(0, 8);
     const scope = date + "/" + region + "/s3/aws4_request";
     const parameters = {
@@ -391,10 +391,10 @@ export function createBackblazeB2Adapter(env = {}) {
       "GET",
       path,
       query,
-      "host:" + host + "\\n",
+      "host:" + host + "\n",
       "host",
       "UNSIGNED-PAYLOAD"
-    ].join("\\n");
+    ].join("\n");
     const stringToSign = [
       "AWS4-HMAC-SHA256",
       amzDate,
