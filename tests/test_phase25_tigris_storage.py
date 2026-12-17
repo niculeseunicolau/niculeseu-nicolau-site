@@ -5,8 +5,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-class Phase25TigrisStorageTests(unittest.TestCase):
-    def test_tigris_usage_migration_is_additive_and_registered(self):
+class BackblazeStorageMigrationHistoryTests(unittest.TestCase):
+    def test_legacy_tigris_migration_is_additive_and_preserved(self):
         db = sqlite3.connect(":memory:")
         db.executescript(
             "CREATE TABLE d1_migrations("
@@ -21,30 +21,19 @@ class Phase25TigrisStorageTests(unittest.TestCase):
         self.assertIsNotNone(db.execute(
             "SELECT 1 FROM d1_migrations WHERE migration_id='0029_tigris_storage_usage'"
         ).fetchone())
-        db.execute(
-            "INSERT INTO tigris_storage_usage_monthly(usage_month,class_a_requests,class_b_requests) VALUES(?,?,?)",
-            ("2026-12", 7, 11),
-        )
-        self.assertEqual(db.execute(
-            "SELECT class_a_requests,class_b_requests FROM tigris_storage_usage_monthly WHERE usage_month='2026-12'"
-        ).fetchone(), (7, 11))
         self.assertNotRegex(migration.upper(), r"\\bDROP\\s+(TABLE|COLUMN)\\b")
 
-    def test_tigris_adapter_uses_private_s3_and_fail_closed_free_tier_guards(self):
+    def test_backblaze_is_the_only_external_s3_adapter(self):
         storage = (ROOT / "worker" / "media-storage.js").read_text(encoding="utf-8")
-        for marker in (
-            "createTigrisAdapter",
-            "TIGRIS_ACCESS_KEY_ID",
-            "TIGRIS_SECRET_ACCESS_KEY",
-            "TIGRIS_S3_ENDPOINT",
-            "B2_PATH_STYLE: \"false\"",
-            "reserveTigrisRequest",
-            "TIGRIS_FREE_STORAGE_GUARD_BYTES",
-            "TIGRIS_FREE_CLASS_A_REQUEST_GUARD",
-            "TIGRIS_FREE_CLASS_B_REQUEST_GUARD",
-        ):
-            self.assertIn(marker, storage)
-        self.assertIn('TIGRIS_S3_ENDPOINT = "https://t3.storage.dev"', (ROOT / "wrangler.toml").read_text(encoding="utf-8"))
+        self.assertIn("createBackblazeB2Adapter", storage)
+        self.assertIn("B2_S3_ENDPOINT", storage)
+        self.assertIn("B2_APPLICATION_KEY", storage)
+        self.assertNotIn("createTigrisAdapter", storage)
+        self.assertNotIn("TIGRIS_ACCESS_KEY_ID", storage)
+        wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
+        self.assertIn('B2_S3_ENDPOINT = "https://s3.eu-central-003.backblazeb2.com"', wrangler)
+        self.assertIn('B2_REGION = "eu-central-003"', wrangler)
+        self.assertIn('B2_BUCKET_NAME = "pechoty2"', wrangler)
 
     def test_preview_database_is_isolated_from_production(self):
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")

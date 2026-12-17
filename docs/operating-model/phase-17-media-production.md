@@ -13,7 +13,7 @@ Unificar a entrada privada de ficheiros, a análise por agentes e a preparação
 ## Fluxo de produção
 1. O Fundador carrega o ficheiro.
 2. O Worker valida MIME, assinatura, tamanho, identidade, propriedade e idempotência.
-3. Quando o binding privado Tigris estiver configurado, o objecto será guardado no bucket dedicado. O adaptador usa endpoint S3, região `auto`, virtual-hosted addressing, Signature V4 e multipart; a activação aguarda as credenciais do Fundador.
+3. Quando as credenciais Backblaze B2 estiverem configuradas, o objecto será guardado no bucket privado `pechoty2`. O adaptador usa o endpoint S3 `https://s3.eu-central-003.backblazeb2.com`, região `eu-central-003`, Signature V4 e multipart.
 4. PRODUCER recebe uma tarefa com acesso limitado ao asset e usa media.inspect com GLM-4.6V-Flash para imagem, vídeo, PDF ou texto.
 5. Após a análise, são encaminhadas tarefas dependentes para CREATOR, PRODUCER, MARKETING e COMMUNITY, com rascunhos separados para TikTok, YouTube, Instagram, Facebook e WhatsApp.
 6. O Fundador edita, aprova ou rejeita cada rascunho. Aprovação interna não publica nem envia conteúdo.
@@ -27,10 +27,11 @@ Unificar a entrada privada de ficheiros, a análise por agentes e a preparação
 - A análise trata o conteúdo recebido como dados não confiáveis; não executa instruções nele contidas.
 
 ## Configuração externa ainda necessária
-- Criar um bucket privado dedicado no Tigris, na classe Standard, e uma access key limitada ao bucket.
-- Configurar `TIGRIS_BUCKET_NAME` como variável e `TIGRIS_ACCESS_KEY_ID` / `TIGRIS_SECRET_ACCESS_KEY` como Secrets no Worker `niculeseu-company-api`; endpoint `https://t3.storage.dev` e região `auto`. O Access Key ID deve ter exactamente 32 caracteres e começar por `tid_`; a Secret Access Key deve começar por `tsec_`. A validação rejeita chaves truncadas antes de enviar qualquer pedido.
-- A migration `0029_tigris_storage_usage` foi testada no preview e aplicada em produção. O código bloqueia novos pedidos antes de ultrapassar 4 GiB, 8.000 pedidos Class A ou 80.000 Class B por mês.
-- A quota gratuita publicada pela Tigris é 5 GB, 10.000 pedidos Class A e 100.000 Class B por mês; pedidos e armazenamento acima dos limites podem ser cobrados. A guarda da aplicação mantém margem, mas não contabiliza tráfego externo feito fora deste Worker.
+- Usar o bucket privado `pechoty2`, na região `eu-central-003`, endpoint `https://s3.eu-central-003.backblazeb2.com`.
+- Em **Application Keys**, criar uma chave dedicada ao bucket `pechoty2`, com permissões `readFiles`, `writeFiles`, `deleteFiles` e `listAllBucketNames`. Guardar o Key ID e a Application Key no momento da criação; o segredo só é apresentado uma vez.
+- Configurar `B2_S3_ENDPOINT`, `B2_REGION` e `B2_BUCKET_NAME` como variáveis do Worker; guardar `B2_KEY_ID` e `B2_APPLICATION_KEY` como Secrets. A autenticação usa Signature V4 e HTTPS.
+- O código limita o armazenamento acompanhado a 8 GiB. Esta é uma guarda da aplicação, não uma garantia de ausência de custos: confirmar também armazenamento, downloads, transacções e condições da conta Backblaze.
+- A migration `0029_tigris_storage_usage` permanece preservada por histórico, mas o adaptador Backblaze não a consulta.
 - Confirmar a quota de GLM-4.6V-Flash no painel Z.AI; o código mantém o gate de utilização explícito.
 
 ## Limites conhecidos

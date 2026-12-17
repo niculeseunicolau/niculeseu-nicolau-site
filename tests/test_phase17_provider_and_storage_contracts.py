@@ -39,7 +39,8 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         self.assertIn('FOUNDER_SESSION_REQUIRED', library)
         self.assertIn('MEDIA_STORAGE_NOT_CONFIGURED', library)
         self.assertIn('"Cache-Control":"private, no-store"', library)
-        self.assertIn('binding privado Tigris', docs)
+        self.assertIn('bucket privado `pechoty2`', docs)
+        self.assertIn('B2_KEY_ID', docs)
 
     def test_qwen_is_not_registered_in_worker_runtime(self):
         for path in (ROOT / "worker").glob("*.js"):

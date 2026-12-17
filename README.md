@@ -13,7 +13,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Dados operacionais | Cloudflare D1 `niculeseu-company-crm` |
 | Orquestração | Uma IA Mãe (MOTHER), um Worker e uma base D1 |
 | Canais de execução | STANDARD e ADVANCED; são políticas lógicas, não sistemas separados |
-| Armazenamento de ficheiros | Adaptador Tigris S3 em validação; bucket e credenciais ainda pendentes |
+| Armazenamento de ficheiros | Backblaze B2 S3, bucket privado `pechoty2`; credenciais ainda pendentes |
 | Fuso de operação | `Africa/Luanda` |
 
 O deployment de produção do Pages `c404cfb2-dfd8-41bf-b8b6-4394a0a67cf3` foi concluído com estado `success`, associado ao commit `0810e90d763efdc1b1924394f971a193fa11fefd`. O Worker `niculeseu-company-api` está na versão `0c2de81a-2bde-4da2-aed2-4813ef443104`, com 100% do tráfego no deployment `752775f8-e563-49f1-afc9-0dbdd89ca0d9`. Um deploy automático não significa que todas as integrações externas estejam activas.
@@ -98,7 +98,7 @@ O código da Fase 17 prepara ingestão multipart privada, validação do tipo re
 
 O fluxo previsto é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
 
-**Estado de produção:** a migration `0026_unified_media_library` está aplicada e a estrutura da biblioteca existe. O adaptador Tigris está a ser acrescentado com S3 Signature V4, endereçamento virtual-hosted e multipart. A activação depende da criação de um bucket privado dedicado e da configuração dos Secrets `TIGRIS_ACCESS_KEY_ID` e `TIGRIS_SECRET_ACCESS_KEY`, além da variável `TIGRIS_BUCKET_NAME`. O código impõe margens de segurança de 4 GiB, 8.000 pedidos Class A e 80.000 Class B por mês, abaixo dos limites gratuitos publicados pela Tigris. Até à configuração e teste das credenciais, os uploads permanecem bloqueados. R2 continua desactivado. Os registos antigos não são apagados.
+**Estado de produção:** a migration `0026_unified_media_library` está aplicada e a estrutura da biblioteca existe. O adaptador Backblaze B2 usa a API S3 compatível, Signature V4, HTTPS, uploads multipart e o bucket privado `pechoty2` na região `eu-central-003`. A activação depende da criação de uma Application Key limitada ao bucket e da configuração dos Secrets `B2_KEY_ID` e `B2_APPLICATION_KEY` no Worker. A guarda da aplicação limita o armazenamento acompanhado a 8 GiB, abaixo da franquia de armazenamento de 10 GB anunciada para contas elegíveis; operações e transferência também devem respeitar as quotas/condições da conta. Até à configuração e teste das credenciais, os uploads permanecem bloqueados. R2 continua desactivado. A migration 0029, anteriormente criada para Tigris, permanece apenas como estrutura histórica sem utilização; não será removida para evitar alteração destrutiva do histórico D1.
 
 Áudio pode ser recebido e guardado quando o armazenamento estiver disponível, mas não é apresentado como transcrito/analisado sem um fornecedor ASR efectivamente gratuito. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
 
@@ -144,7 +144,7 @@ A D1 de produção foi actualizada até `0028_openrouter_provider_usage` em 17-1
 | `0026_unified_media_library` | Biblioteca multimédia, análises e rascunhos por canal | Aplicada e verificada |
 | `0027_provider_resilience` | Estado persistente de saúde e circuit breaker | Aplicada e verificada |
 | `0028_openrouter_provider_usage` | Permite telemetria diária do OpenRouter sem perder agregados anteriores | Aplicada e verificada em 17-12-2026 |
-| `0029_tigris_storage_usage` | Guarda mensal de pedidos Tigris Class A/B | Aplicada e verificada em 17-12-2026 |
+| `0029_tigris_storage_usage` | Tabela histórica criada durante avaliação Tigris; sem utilização pelo adaptador Backblaze | Aplicada e preservada; não utilizada |
 
 A D1 antiga de teste criada em 12-12 continua desactualizada e não deve ser usada como backup. A cópia isolada de 16-12 permanece preservada sem alterações; a cópia de 17-12 é ambiente de teste/preview e pode receber migrations de validação. Ambas permanecem separadas da base operacional.
 
