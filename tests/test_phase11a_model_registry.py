@@ -13,7 +13,7 @@ class Phase11AModelRegistryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.worker = WORKER.read_text(encoding="utf-8")
         cls.wrangler = WRANGLER.read_text(encoding="utf-8")
-        cls.mothership = self.mothership
+        cls.mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
 
     def test_registry_contains_only_existing_providers(self):
         for provider in ('gemini', 'groq', 'workers_ai'):
