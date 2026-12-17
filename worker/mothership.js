@@ -1,3 +1,4 @@
+import { mediaStorageConfigured } from "./media-storage.js";
 import { mediaCapabilityStatus } from "./media.js";
 /**
  * Pechoty Mothership Core
@@ -286,7 +287,7 @@ export function describeMothershipStatus(env, registry, modelResolver) {
         eligible: eligibleProviders(env, policy.id, registry, modelResolver).includes(provider)
       }))
     })),
-    media_storage: env.MEDIA_BUCKET ? "configured" : "not_configured",
+    media_storage: mediaStorageConfigured(env) ? "configured" : "not_configured",
     media_capabilities: {
       image_generation: mediaCapabilityStatus(env, "image"),
       audio_transcription: mediaCapabilityStatus(env, "transcription")
