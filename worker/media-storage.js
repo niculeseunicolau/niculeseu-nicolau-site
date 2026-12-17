@@ -101,31 +101,6 @@ export function isBackblazeB2Active(env = {}) {
 }
 
 export const B2_FREE_STORAGE_GUARD_BYTES = 8 * 1024 * 1024 * 1024;
-export const TIGRIS_FREE_STORAGE_GUARD_BYTES = 4 * 1024 * 1024 * 1024;
-export const TIGRIS_FREE_CLASS_A_REQUEST_GUARD = 8000;
-export const TIGRIS_FREE_CLASS_B_REQUEST_GUARD = 80000;
-
-export async function reserveTigrisRequest(db, method) {
-  const verb = String(method || "GET").toUpperCase();
-  if (verb === "DELETE") return { tracked: false, allowed: true };
-  if (!db || typeof db.prepare !== "function") throw new Error("TIGRIS_USAGE_GUARD_UNAVAILABLE");
-  const classB = verb === "GET" || verb === "HEAD";
-  const column = classB ? "class_b_requests" : "class_a_requests";
-  const limit = classB ? TIGRIS_FREE_CLASS_B_REQUEST_GUARD : TIGRIS_FREE_CLASS_A_REQUEST_GUARD;
-  const month = new Date().toISOString().slice(0, 7);
-  const sql = "INSERT INTO tigris_storage_usage_monthly(usage_month,class_a_requests,class_b_requests) " +
-    "VALUES(?,?,?) ON CONFLICT(usage_month) DO UPDATE SET " + column + "=" + column + "+1," +
-    "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE " + column + " < ? RETURNING " + column;
-  try {
-    const row = await db.prepare(sql).bind(month, classB ? 0 : 1, classB ? 1 : 0, limit).first();
-    if (!row) throw new Error("TIGRIS_FREE_" + (classB ? "CLASS_B" : "CLASS_A") + "_REQUEST_GUARD_REACHED");
-    return { tracked: true, allowed: true, month, request_class: classB ? "B" : "A", count: row[column] };
-  } catch (error) {
-    if (String(error?.message || error).startsWith("TIGRIS_FREE_")) throw error;
-    throw new Error("TIGRIS_USAGE_GUARD_UNAVAILABLE");
-  }
-}
-
 async function storedMediaBytes(db) {
   const usage = await db.prepare(
     "SELECT " +
