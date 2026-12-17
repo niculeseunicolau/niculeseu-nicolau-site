@@ -365,13 +365,55 @@ export function createBackblazeB2Adapter(env = {}) {
     };
   }
 
+  async function presignGet(key, expires = 600) {
+    if (!Number.isInteger(expires) || expires < 60 || expires > 3600) {
+      throw new Error("B2_PRESIGNED_EXPIRY_INVALID");
+    }
+    const path = objectPath(key);
+    const host = pathStyle ? endpoint.host : bucket + "." + endpoint.host;
+    const now = new Date();
+    const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+    const date = amzDate.slice(0, 8);
+    const scope = date + "/" + region + "/s3/aws4_request";
+    const parameters = {
+      "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      "X-Amz-Credential": accessKey + "/" + scope,
+      "X-Amz-Date": amzDate,
+      "X-Amz-Expires": String(expires),
+      "X-Amz-SignedHeaders": "host"
+    };
+    const query = Object.entries(parameters)
+      .map(([name, value]) => [awsEncode(name), awsEncode(value)])
+      .sort((left, right) => left[0].localeCompare(right[0]) || left[1].localeCompare(right[1]))
+      .map(([name, value]) => name + "=" + value)
+      .join("&");
+    const canonicalRequest = [
+      "GET",
+      path,
+      query,
+      "host:" + host + "\\n",
+      "host",
+      "UNSIGNED-PAYLOAD"
+    ].join("\\n");
+    const stringToSign = [
+      "AWS4-HMAC-SHA256",
+      amzDate,
+      scope,
+      await sha256(canonicalRequest)
+    ].join("\\n");
+    const keyBytes = await signingKey(secretKey, date, region);
+    const signature = hex(await hmac(keyBytes, stringToSign));
+    return endpoint.protocol + "//" + host + path + "?" + query + "&X-Amz-Signature=" + signature;
+  }
+
   return Object.freeze({
     put,
     get,
     head,
     delete: remove,
     createMultipartUpload,
-    resumeMultipartUpload
+    resumeMultipartUpload,
+    presignGet
   });
 }
 
