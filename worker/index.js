@@ -1044,7 +1044,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const repoGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE tool_key='repo.read_file' AND enabled=1").first();
    const activeTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1").first();
    const specialistTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1 AND template_key IN ('idea_to_copy','legal_review','financial_review','customer_negotiation')").first();
-   const specialistMappings=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_role_mappings WHERE mapping_status='specialist_mapped' AND agent_code IN ('ANALYST','COMMUNITY','CREATOR','OPERATIONS','RESEARCH','SALES')").first();
+   const specialistMappings=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_role_mappings WHERE mapping_status='legacy_mapped' AND domain_key IN ('finance_control','social_community','creative_copywriting','legal_compliance','intelligence_ideation','sales_negotiation') AND agent_code IN ('ANALYST','COMMUNITY','CREATOR','OPERATIONS','RESEARCH','SALES')").first();
    const automationSchedules=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_automation_schedules WHERE enabled=1").first().catch(()=>({total:0}));
    const providerCount=configuredModelProviders(env).length;
    const evaluatorReady=providerCount>=2;
