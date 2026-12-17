@@ -8,7 +8,7 @@ import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText, extractWorkersAiText } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
-import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns } from "./automation.js";
+import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
@@ -117,6 +117,7 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
  if(m==="GET"&&path==="/api/admin/pipelines")return "pipelines.read";
+ if(m==="GET"&&path==="/api/admin/automation")return "tasks.read";
  if(m==="POST"&&path==="/api/admin/pipelines")return "pipelines.create";
  if(m==="POST"&&/^\/api\/admin\/pipelines\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path))return "pipelines.review";
  if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
@@ -1356,6 +1357,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  if(mediaResponse)return mediaResponse;
  const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
  if(pipelineResponse)return pipelineResponse;
+ const automationResponse=await handleAgentAutomationRequest({env,request,url,json});
+ if(automationResponse)return automationResponse;
  const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
  if(enableWebchatMatch&&request.method==="POST"){
   const workspace=await env.DB.prepare("SELECT id,slug FROM client_workspaces WHERE id=?").bind(enableWebchatMatch[1]).first();
