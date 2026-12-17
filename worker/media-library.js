@@ -127,7 +127,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
  const retryWorkflow=p.length===8&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="assets"&&p[6]==="analyze"&&p[7]==="retry"&&request.method==="POST";
  if(!start&&!part&&!complete&&!list&&!content&&!remove&&!getDrafts&&!editDraft&&!reviewDraft&&!retryWorkflow)return null;
  if(!session||session.role!=="founder"||!session.actor_id)return reply(json,{error:"FOUNDER_SESSION_REQUIRED"},403);
- if(!list&&(!mediaBucket||typeof mediaBucket.createMultipartUpload!=="function"))return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED",detail:"R2 privado não está activo ou não está ligado ao Worker."},503);
+ if(!list&&(!mediaBucket||typeof mediaBucket.createMultipartUpload!=="function"))return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED",detail:"O armazenamento privado não está configurado ou não está ligado ao Worker."},503);
  const owner=String(session.actor_id);
  if(start){
   let body;try{body=await request.json()}catch{return reply(json,{error:"INVALID_JSON"},400)}

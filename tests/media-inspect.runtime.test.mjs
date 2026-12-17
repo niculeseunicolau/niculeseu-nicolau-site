@@ -338,3 +338,85 @@ test("GLM-4.6V receives DOCX and XLSX through file_url without mixing media bloc
   }
  }finally{globalThis.fetch=originalFetch}
 });
+
+
+test("B2-backed image inspection reads bytes from Backblaze instead of requiring an R2 binding", async () => {
+ const asset = mediaAsset({ content_type: "image/jpeg", original_filename: "source.jpg", size_bytes: 1024 });
+ const f = fixture({ asset, imageBytes: jpegBytes(1920, 1080) });
+ delete f.env.MEDIA_BUCKET;
+ Object.assign(f.env, {
+  B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
+  B2_REGION: "eu-central-003",
+  B2_BUCKET_NAME: "pechoty2",
+  B2_KEY_ID: "test-key-id",
+  B2_APPLICATION_KEY: "test-application-key"
+ });
+ const originalFetch = globalThis.fetch;
+ let providerPayload = null;
+ globalThis.fetch = async (url, init) => {
+  if (new URL(url).hostname === "s3.eu-central-003.backblazeb2.com") {
+   assert.equal(init.method, "GET");
+   assert.match(new Headers(init.headers).get("authorization") || "", /^AWS4-HMAC-SHA256/);
+   return new Response(jpegBytes(1920, 1080), { status: 200, headers: { "content-type": "image/jpeg" } });
+  }
+  providerPayload = JSON.parse(init.body);
+  return new Response(JSON.stringify({ choices: [{ message: { content: "Imagem analisada via B2" } }] }), { status: 200 });
+ };
+ try {
+  const result = await inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1", objective: "Analisar imagem" });
+  assert.equal(result.analysis, "Imagem analisada via B2");
+  assert.ok(providerPayload.messages[0].content.find(part => part.type === "image_url").image_url.url.startsWith("data:image/jpeg;base64,"));
+ } finally {
+  globalThis.fetch = originalFetch;
+ }
+});
+
+test("B2-backed video and PDF inspection use short-lived signed GET URLs", async () => {
+ const f = fixture({ asset: mediaAsset({
+  kind: "video", content_type: "video/mp4", original_filename: "clip.mp4",
+  object_key: "library/video/clip.mp4", size_bytes: 1024
+ }) });
+ delete f.env.MEDIA_BUCKET;
+ Object.assign(f.env, {
+  B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
+  B2_REGION: "eu-central-003",
+  B2_BUCKET_NAME: "pechoty2",
+  B2_KEY_ID: "test-key-id",
+  B2_APPLICATION_KEY: "test-application-key"
+ });
+ const originalFetch = globalThis.fetch;
+ let providerPayload = null;
+ globalThis.fetch = async (_url, init) => {
+  providerPayload = JSON.parse(init.body);
+  return new Response(JSON.stringify({ choices: [{ message: { content: "Vídeo analisado via B2" } }] }), { status: 200 });
+ };
+ try {
+  await inspectLinkedMedia(f.env, { assetId: "asset-1", taskId: "task-1", objective: "Analisar vídeo" });
+  const videoUrl = new URL(providerPayload.messages[0].content.find(part => part.type === "video_url").video_url.url);
+  assert.equal(videoUrl.hostname, "s3.eu-central-003.backblazeb2.com");
+  assert.equal(videoUrl.pathname, "/pechoty2/library/video/clip.mp4");
+  assert.ok(videoUrl.searchParams.has("X-Amz-Signature"));
+
+
+ const pdfFixture = fixture({ asset: mediaAsset({
+  kind: "document", content_type: "application/pdf", original_filename: "brief.pdf",
+  object_key: "library/document/brief.pdf", size_bytes: 2048
+ }) });
+ delete pdfFixture.env.MEDIA_BUCKET;
+ Object.assign(pdfFixture.env, {
+  B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
+  B2_REGION: "eu-central-003",
+  B2_BUCKET_NAME: "pechoty2",
+  B2_KEY_ID: "test-key-id",
+  B2_APPLICATION_KEY: "test-application-key"
+ });
+ providerPayload = null;
+ await inspectLinkedMedia(pdfFixture.env, { assetId: "asset-1", taskId: "task-1", objective: "Analisar PDF" });
+ const pdfUrl = new URL(providerPayload.messages[0].content.find(part => part.type === "file_url").file_url.url);
+ assert.equal(pdfUrl.hostname, "s3.eu-central-003.backblazeb2.com");
+ assert.equal(pdfUrl.pathname, "/pechoty2/library/document/brief.pdf");
+ assert.ok(pdfUrl.searchParams.has("X-Amz-Signature"));
+ } finally {
+  globalThis.fetch = originalFetch;
+ }
+});

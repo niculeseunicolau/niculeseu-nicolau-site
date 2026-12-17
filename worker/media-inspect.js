@@ -1,8 +1,15 @@
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { r2ReadUrl } from "./r2-presign.js";
+import { resolveMediaBucket } from "./media-storage.js";
 const on=value=>String(value??"").trim().toLowerCase()==="true";
 const FILE_URL_TYPES=new Set(["application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation","application/jsonl","application/x-ndjson"]);
+async function mediaReadUrl(env, objectKey, expires = 600) {
+ if (env.MEDIA_BUCKET) return r2ReadUrl(env, objectKey, expires);
+ const bucket = resolveMediaBucket(env);
+ if (bucket && typeof bucket.presignGet === "function") return bucket.presignGet(objectKey, expires);
+ throw new Error("MEDIA_SIGNED_READ_NOT_SUPPORTED");
+}
 function base64(bytes){let binary="";for(let offset=0;offset<bytes.length;offset+=0x8000)binary+=String.fromCharCode(...bytes.subarray(offset,offset+0x8000));return btoa(binary)}
 const JPEG_SOF_MARKERS=new Set([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf]);
 function readPngDimensions(bytes){
@@ -63,6 +70,7 @@ async function callZai(env,content){
 export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
  const asset=await env.DB.prepare("SELECT a.id,a.kind,a.object_key,a.content_type,a.original_filename,a.size_bytes,a.metadata_json FROM media_library_assets a JOIN media_task_links l ON l.asset_id=a.id WHERE a.id=? AND l.task_id=? AND a.status='stored' AND a.is_derived=0").bind(String(assetId||""),String(taskId||"")).first();
  if(!asset)throw new Error("MEDIA_ASSET_NOT_LINKED_TO_TASK");
+ const mediaBucket=resolveMediaBucket(env);
  const children=await env.DB.prepare("SELECT id,kind,object_key,content_type,original_filename,size_bytes,metadata_json FROM media_library_assets WHERE parent_asset_id=? AND is_derived=1 AND status='stored' ORDER BY created_at DESC LIMIT 1").bind(asset.id).all();
  const content=[{type:"text",text:[
   "Analisa este ficheiro recebido pela Pechoty Entertainment.",
@@ -83,7 +91,7 @@ export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
    throw new Error("MEDIA_IMAGE_DERIVATIVE_NOT_AVAILABLE");
   }
   for(const image of candidates){
-   const object=await env.MEDIA_BUCKET.get(image.object_key);
+   const object=await mediaBucket.get(image.object_key);
    if(!object)throw new Error("MEDIA_IMAGE_OBJECT_MISSING");
    const bytes=new Uint8Array(await object.arrayBuffer());
    const dimensions=readActualImageDimensions(bytes,image.content_type);
@@ -94,11 +102,11 @@ export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
  }else if(asset.kind==="video"){
   if(!["video/mp4","video/quicktime","video/x-matroska"].includes(asset.content_type))throw new Error("MEDIA_VIDEO_FORMAT_NOT_SUPPORTED_BY_GLM");
   if(Number(asset.size_bytes)>200*1024*1024)throw new Error("MEDIA_VIDEO_EXCEEDS_GLM_LIMIT");
-  content.push({type:"video_url",video_url:{url:await r2ReadUrl(env,asset.object_key,600)}});
+  content.push({type:"video_url",video_url:{url:await mediaReadUrl(env,asset.object_key,600)}});
  }else if(asset.kind==="document"){
-  if(FILE_URL_TYPES.has(asset.content_type))content.push({type:"file_url",file_url:{url:await r2ReadUrl(env,asset.object_key,600)}});
+  if(FILE_URL_TYPES.has(asset.content_type))content.push({type:"file_url",file_url:{url:await mediaReadUrl(env,asset.object_key,600)}});
   else{
-   const object=await env.MEDIA_BUCKET.get(asset.object_key);
+   const object=await mediaBucket.get(asset.object_key);
    if(!object)throw new Error("MEDIA_DOCUMENT_OBJECT_MISSING");
    const text=await object.text();
    content[0].text+="\n\nCONTEÚDO DO DOCUMENTO:\n"+text.slice(0,30000);
