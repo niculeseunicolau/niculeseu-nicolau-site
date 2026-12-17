@@ -346,6 +346,10 @@ export function createBackblazeB2Adapter(env = {}) {
           body: xml
         });
         await ensureSuccess(response, "COMPLETE_MULTIPART");
+        const completionXml = await response.text();
+        if (/<(?:Error|ErrorResponse)\\b/i.test(completionXml)) {
+          throw new Error("B2_MULTIPART_COMPLETION_REJECTED");
+        }
         return { completed: true };
       },
       async abort() {
