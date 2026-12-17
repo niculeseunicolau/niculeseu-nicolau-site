@@ -59,13 +59,21 @@ binding = "AI"
 # wrangler secret put TAVILY_API_KEY
 # wrangler secret put OPENROUTER_API_KEY
 
-# Private media integration (configure only after R2 is enabled and a private bucket exists):
+# Private media storage: R2 binding takes precedence when configured.
+# Cloudflare R2 remains optional and is not activated without a payment method.
 # [[r2_buckets]]
 # binding = "MEDIA_BUCKET"
 # bucket_name = "<private-bucket-name>"
-# wrangler secret put R2_ACCESS_KEY_ID
-# wrangler secret put R2_SECRET_ACCESS_KEY
-# Set R2_BUCKET_NAME and CF_ACCOUNT_ID as Worker vars; never commit S3 credentials.
+#
+# No-card S3-compatible alternative: Backblaze B2.
+# Worker vars: B2_S3_ENDPOINT=https://s3.<region>.backblazeb2.com
+#              B2_REGION=<region>  B2_BUCKET_NAME=<private-bucket-name>
+# Worker secrets: wrangler secret put B2_KEY_ID
+#                 wrangler secret put B2_APPLICATION_KEY
+# Create a private bucket and a bucket-restricted application key with readFiles,
+# writeFiles and deleteFiles. The B2 adapter uses SigV4 and multipart uploads.
+# App-level upload guard stops tracked media at 9 GiB, below the 10 GB free allowance.
+# Never commit endpoint keys, bucket keys or application secrets.
 
 # Isolated preview bindings. Never point previews at production D1.
 [previews.vars]
