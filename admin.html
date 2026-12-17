@@ -685,7 +685,7 @@ $("socialJobs").addEventListener("click",async event=>{
    "5. NÃO agendes, NÃO publiques, NÃO edites publicações existentes e NÃO envies para aprovação externa. Se não for possível guardar como rascunho, pára e explica.",
    "6. Devolve os IDs e links dos rascunhos criados, as redes em falta e quaisquer requisitos que impeçam a criação.",
    "7. Job autorizado no Hub Social apenas para preparação de rascunhos. Qualquer agendamento/publicação exige revisão final e autorização explícita do Fundador."
-  ].join("\\n");
+  ].join("\n");
   try{await navigator.clipboard.writeText(briefing);$("socialNotice").textContent="Briefing copiado. Cole-o num chat com o conector Metricool activo."}
   catch(error){$("socialNotice").textContent="Não foi possível copiar automaticamente. Abra o detalhe do pacote e copie o conteúdo manualmente."}
   return;
