@@ -443,7 +443,7 @@ const $=id=>document.getElementById(id);const labels={new:"Novo",contacted:"Cont
 function statusLabel(value,labels,fallback="Estado não confirmado"){return labels[value]||fallback}
 function agentStatusBadge(status){return status==="active"?'<span class="pill green">Activo</span>':'<span class="pill amber">Estado não confirmado</span>'}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-async function req(path,opts={}){const r=await fetch(API+path,{...opts,credentials:"same-origin",headers:{"Content-Type":"application/json",...opts.headers}});const d=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&!path.startsWith("/api/auth/")){$("appView").classList.add("hidden");$("loginView").classList.remove("hidden");$("loginError").textContent="A sessão expirou. Entre novamente."}const parts=[d.error||"Falha no pedido",`HTTP ${r.status}`,d.detail].filter(Boolean);throw new Error(parts.join(" — "))}return d}
+async function req(path,opts={}){const r=await fetch(API+path,{...opts,credentials:"same-origin",headers:{"Content-Type":"application/json",...opts.headers}});const d=await r.json().catch(()=>({}));if(!r.ok){if(r.status===401&&!path.startsWith("/api/auth/")){$("appView").classList.add("hidden");$("loginView").classList.remove("hidden");$("loginError").textContent="A sessão expirou. Entre novamente."}const parts=[d.error||"Falha no pedido",`HTTP ${r.status}`,d.detail].filter(Boolean);const error=new Error(parts.join(" — "));error.status=r.status;error.data=d;throw error}return d}
 function setSidebarOpen(open){const sidebar=$("sidebar"),button=$("mobileMenu");sidebar.classList.toggle("open",open);button.setAttribute("aria-expanded",String(open));button.setAttribute("aria-label",open?"Fechar menu de navegação":"Abrir menu de navegação")}
 let currentSessionRole="auditor";
 function applySessionRole(role){
@@ -1103,6 +1103,7 @@ async function uploadMediaFile(file,options={}){
  const requestId=options.requestId||mediaUploadRequestId||crypto.randomUUID();if(!options.requestId)mediaUploadRequestId=requestId;
  const start=await req("/api/admin/media-library/uploads",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({original_filename:file.name,content_type:mime,size_bytes:file.size,parent_asset_id:options.parent_asset_id||null,is_derived:options.is_derived===true,defer_analysis:options.defer_analysis===true,image_dimensions:options.image_dimensions||null})});
  if(start.reused&&start.status==="stored")return {reused:true,asset_id:start.asset_id};
+ options.onSession?.(start.asset_id,start);
  const chunkSize=Number(start.part_size)||10*1024*1024,total=Math.ceil(file.size/chunkSize);
  for(let index=0;index<total;index++){
   const chunk=file.slice(index*chunkSize,Math.min(file.size,(index+1)*chunkSize));
@@ -1123,7 +1124,7 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
  if(!mediaStorageReady){notice.textContent="Armazenamento privado indisponível.";return}
  const originalRequestId=mediaUploadRequestId||crypto.randomUUID();mediaUploadRequestId=originalRequestId;
  button.disabled=true;fileInput.disabled=true;
- let imageBitmap=null;
+ let imageBitmap=null,activeUploadAssetId=null,uploadSessionConfirmed=false;
  try{
   notice.textContent="A iniciar envio seguro…";
   const mime=mediaMime(file),isImage=mime.startsWith("image/"),isAudio=mime.startsWith("audio/");
@@ -1132,7 +1133,7 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
    try{if(typeof createImageBitmap!=="function")throw new Error("IMAGE_DECODER_UNAVAILABLE");imageBitmap=await createImageBitmap(file);imageDimensions={width:imageBitmap.width,height:imageBitmap.height};needsDerivative=!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024||imageBitmap.width>6000||imageBitmap.height>6000;}
    catch{needsDerivative=true;}
   }
-  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative||isAudio,image_dimensions:imageDimensions,analysis_reason:needsDerivative?"IMAGE_NORMALIZATION_REQUIRED":isAudio?"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED":null,analysis_reason_label:needsDerivative?"Original preservado; aguardando normalização JPEG para análise.":isAudio?"Áudio guardado; transcrição automática não está activa para manter o custo em 0 USD.":null});
+  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative||isAudio,image_dimensions:imageDimensions,analysis_reason:needsDerivative?"IMAGE_NORMALIZATION_REQUIRED":isAudio?"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED":null,analysis_reason_label:needsDerivative?"Original preservado; aguardando normalização JPEG para análise.":isAudio?"Áudio guardado; transcrição automática não está activa para manter o custo em 0 USD.":null,onSession:(id,start)=>{activeUploadAssetId=id;uploadSessionConfirmed=start.status==="pending_upload"||Boolean(start.upload_id)}});
   const assetId=result.asset?.id||result.asset_id;
   if(needsDerivative){
    if(!imageBitmap){notice.textContent="Ficheiro original guardado sem análise: o navegador não conseguiu descodificar a imagem para a normalizar.";fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();return;}
@@ -1159,7 +1160,12 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
   }
   notice.textContent=result.workflow?.error?"Ficheiro guardado; o encaminhamento para análise precisa de ser repetido.":result.workflow?.analysis_task_id?"Ficheiro guardado. Análise e cinco tarefas editoriais encaminhadas.":result.workflow?.reason==="AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"?"Áudio guardado. A transcrição automática aguarda um fornecedor gratuito confirmado.":"Ficheiro guardado.";
   fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();if(assetId)await loadMediaDrafts(assetId);
- }catch(error){notice.textContent=error.message+" · O envio pode ser retomado usando a mesma sessão enquanto não expirar."}
+ }catch(error){
+  const resumable=Boolean(activeUploadAssetId&&uploadSessionConfirmed&&error.data?.upload_state==="pending_upload");
+  if(resumable){notice.textContent=error.message+" · O registo da sessão foi preservado. A retoma depende de a sessão continuar válida no armazenamento."}
+  else{fileInput.value="";mediaUploadRequestId="";notice.textContent=error.message+" · Não existe uma sessão de envio confirmada para retomar. Seleccione novamente o ficheiro após corrigir a causa."}
+  await loadMediaAssets();
+ }
  finally{imageBitmap?.close?.();fileInput.disabled=false;button.disabled=!mediaStorageReady}
 });
 $("mediaAssetRows").addEventListener("click",async event=>{
@@ -1171,7 +1177,11 @@ $("mediaAssetRows").addEventListener("click",async event=>{
  const button=legacy?legacyButton:deleteButton;button.disabled=true;
  try{
   await req((legacy?"/api/admin/media-assets/":"/api/admin/media-library/assets/")+encodeURIComponent(id),{method:"DELETE",headers:{"X-Request-Id":crypto.randomUUID()}});
-  $("mediaUploadNotice").textContent="Ficheiro apagado e operação registada.";await loadMediaAssets();$("mediaAssetDetails").classList.add("hidden");
+  button.closest(".list-row")?.remove();
+  if(!$("mediaAssetRows").querySelector(".list-row"))$("mediaAssetRows").innerHTML='<div class="empty">Ainda não existem ficheiros na biblioteca.</div>';
+  $("mediaUploadNotice").textContent="Ficheiro removido da biblioteca. O histórico de auditoria permanece preservado.";
+  if($("mediaAssetDetails").dataset.assetId===id){$("mediaAssetDetails").classList.add("hidden");$("mediaAssetDetails").replaceChildren();}
+  await loadMediaAssets();
  }catch(error){$("mediaUploadNotice").textContent=error.message+" · Se ficou em quarentena, repita a remoção."}
  finally{button.disabled=false}
 });
