@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enqueueDueAgentAutomationSchedules, isAutomationDue, syncAgentAutomationRuns } from "../worker/automation.js";
+import { enqueueDueAgentAutomationSchedules, handleAgentAutomationRequest, isAutomationDue, syncAgentAutomationRuns } from "../worker/automation.js";
 
 test("daily schedules become due at the configured local time", () => {
   const schedule = { frequency: "daily", local_time: "08:00", timezone: "Africa/Luanda", enabled: 1 };
@@ -71,4 +71,34 @@ test("automation ledger synchronisation is safe when its migration is absent", a
   assert.deepEqual(await enqueueDueAgentAutomationSchedules(env, { enqueueTask: async () => ({}) }), {
     status: "schema_unavailable", queued: 0, reused: 0, skipped: 0
   });
+});
+
+test("automation status endpoint is read-only and reports missing migration", async () => {
+  let queried = "";
+  const env = { DB: { prepare(sql) {
+    queried = sql;
+    return { first: async () => null, all: async () => ({ results: [] }) };
+  } } };
+  const response = await handleAgentAutomationRequest({
+    env,
+    request: new Request("https://unit.test/api/admin/automation"),
+    url: new URL("https://unit.test/api/admin/automation"),
+    json: (data, status = 200) => new Response(JSON.stringify(data), { status })
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "migration_required");
+  assert.match(queried, /sqlite_master/);
+});
+
+test("automation status endpoint ignores unrelated methods and paths", async () => {
+  const args = {
+    env: { DB: { prepare() { throw new Error("must not query"); } } },
+    request: new Request("https://unit.test/api/admin/automation", { method: "POST" }),
+    url: new URL("https://unit.test/api/admin/automation"),
+    json: (data, status = 200) => new Response(JSON.stringify(data), { status })
+  };
+  assert.equal(await handleAgentAutomationRequest(args), null);
+  args.request = new Request("https://unit.test/api/admin/automation/other");
+  args.url = new URL("https://unit.test/api/admin/automation/other");
+  assert.equal(await handleAgentAutomationRequest(args), null);
 });
