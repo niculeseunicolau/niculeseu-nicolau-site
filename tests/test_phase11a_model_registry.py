@@ -49,16 +49,21 @@ class Phase11AModelRegistryTests(unittest.TestCase):
 
 
     def test_gemini_free_tier_models_are_explicitly_configured(self):
-        self.assertIn('GEMINI_STANDARD_MODEL = "gemini-3.5-flash-lite"', self.wrangler)
+        self.assertIn('GEMINI_STANDARD_MODEL = "gemini-3.8-flash"', self.wrangler)
         self.assertIn('GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"', self.wrangler)
         self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "true"', self.wrangler)
         self.assertIn('GEMINI_BILLING_MODE = "free"', self.wrangler)
         self.assertIn('GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "true"', self.wrangler)
         self.assertIn('GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED = "true"', self.wrangler)
 
+    def test_gemini_lite_is_not_selected_for_execution_channels(self):
+        self.assertIn('gemini: "gemini-3.8-flash"', self.mothership)
+        self.assertIn('gemini: "gemini-4-hydrogen"', self.mothership)
+        self.assertNotIn('gemini: "gemini-3.5-flash-lite"', self.mothership)
+
     def test_admin_displays_both_gemini_execution_channels(self):
         admin = (ROOT / "admin.html").read_text(encoding="utf-8")
-        self.assertIn('STANDARD: "+(i.gemini?.fast_model||"gemini-3.5-flash-lite")', admin)
+        self.assertIn('STANDARD: "+(i.gemini?.fast_model||"gemini-3.8-flash")', admin)
         self.assertIn('ADVANCED: "+(i.gemini?.complex_model||"gemini-4-hydrogen")', admin)
 
     def test_agent_cards_display_effective_fallback_provider_and_model(self):
