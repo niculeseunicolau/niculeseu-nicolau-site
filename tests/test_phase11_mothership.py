@@ -49,7 +49,7 @@ assert(!providerBillingIsFree(noBilling, "workers_ai"), "Workers AI requires exp
 const geminiFreeWithoutDataPolicy = {GEMINI_FREE_QUOTA_CONFIRMED:"true", GEMINI_BILLING_MODE:"free"};
 assert(!providerBillingIsFree(geminiFreeWithoutDataPolicy, "gemini"), "Gemini Free Tier must require explicit data policy acceptance");
 assert(providerBillingIsFree({...geminiFreeWithoutDataPolicy, GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true"}, "gemini"), "Gemini may route only after data policy acceptance");
-const freeWorkers = {...noBilling, WORKERS_AI_PLAN_FREE_CONFIRMED:"true"};
+const freeWorkers = {...noBilling, WORKERS_AI_PLAN_FREE_CONFIRMED:"true", WORKERS_AI_PAID_OVERAGE_DISABLED:"true"};
 assert(providerBillingIsFree(freeWorkers, "workers_ai"), "Workers AI can pass only after all free controls are confirmed");
 assert(!modelFreeQuotaIsConfirmed(freeWorkers, "workers_ai", "advanced", "@cf/zai-org/glm-4.7-flash"), "model quota must remain blocked until exact channel quota confirmation");
 const approvedWorkersModel = {...freeWorkers, WORKERS_AI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"true"};
@@ -71,6 +71,7 @@ const producerAdvanced = filterChannelTools(tools, "PRODUCER", "advanced", {
   WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",
   WORKERS_AI_BILLING_MODE:"free",
   WORKERS_AI_PLAN_FREE_CONFIRMED:"true",
+  WORKERS_AI_PAID_OVERAGE_DISABLED:"true",
   WORKERS_AI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"true"
 });
 assert(producerAdvanced.map(x=>x.tool_key).join(",") === "knowledge.search", "unimplemented image/audio tools must not be exposed");
