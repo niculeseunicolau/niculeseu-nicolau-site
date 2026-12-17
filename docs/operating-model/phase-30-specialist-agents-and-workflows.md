@@ -29,7 +29,7 @@ Os fluxos reutilizam a fila durável, dependências, idempotência e revisão do
 Os 12 currículos existentes mantêm-se em estado draft até avaliação e aprovação; histórico preservado. Pesquisa jurídica e externa requer fontes reais. O painel diferencia credencial, plano gratuito e quota por modelo/canal. Groq GPT-OSS 20B está listado nas tabelas públicas Free, mas a conta precisa de confirmação do plano e do overage; Workers AI continua bloqueado sem confirmação do plano/overage. Fallback pago permanece desligado.
 
 ## Backblaze B2
-`B2_S3_HEAD_OBJECT_FAILED:403` indica que o Worker não consegue fazer HEAD/GET. A Application Key usada pelo Worker precisa de `readFiles` e `writeFiles` no bucket `pechoty2`. O diagnóstico distingue permissões e preserva uploads `pending_upload`. Após corrigir a chave na consola B2, retomar a mesma sessão multipart se ainda estiver válida; validar upload, leitura/integridade e exclusão controlada.
+`B2_S3_HEAD_OBJECT_FAILED:403` é uma recusa de acesso e, por si só, não prova que falte `readFiles`: a causa pode ser suspensão/restrição da conta ou escopo/permissões da chave. Confirmar primeiro o estado da conta na consola B2; só depois validar `readFiles`/`writeFiles` no bucket `pechoty2`. O Worker preserva uploads `pending_upload` para retoma; validar upload, leitura/integridade e exclusão controlada após reactivação.
 
 Migrações, tabelas e dados históricos (incluindo referências de providers antigos) não são apagados; remover resíduos só após confirmar que não existem dependências.
 
