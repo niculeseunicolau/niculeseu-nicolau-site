@@ -59,6 +59,15 @@ class Phase23MediaUiTests(unittest.TestCase):
         self.assertIn("FILE_URL_TYPES", inspector)
         self.assertIn('type:"file_url"', inspector)
 
+    def test_deleted_media_is_removed_from_ui_and_upload_retry_message_is_truthful(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
+        self.assertIn('status<>\'deleted\'', library)
+        self.assertIn('error.data?.upload_state==="pending_upload"', html)
+        self.assertNotIn('O envio pode ser retomado usando a mesma sessão enquanto não expirar.', html)
+        self.assertIn('Ficheiro removido da biblioteca.', html)
+        self.assertIn('error.data=d;throw error', html)
+
     def test_audio_is_stored_without_paid_transcription(self):
         inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
         self.assertIn("MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED", inspector)
