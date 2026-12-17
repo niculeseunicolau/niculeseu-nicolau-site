@@ -34,6 +34,20 @@ export function isAutomationDue(schedule, now = new Date()) {
   return local.date;
 }
 
+async function buildFounderOpeningSnapshot(env) {
+  const since="strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')";
+  const safe=async(sql)=>{try{return (await env.DB.prepare(sql).all()).results||[]}catch{return []}};
+  const [tasks,recentTasks,events,agents,usage,socialTables]=await Promise.all([
+   safe("SELECT status,COUNT(*) AS total FROM tasks WHERE created_at>="+since+" GROUP BY status"),
+   safe("SELECT title,status,created_by,created_at,last_error FROM tasks ORDER BY created_at DESC LIMIT 12"),
+   safe("SELECT event_type,message,created_at FROM operational_events WHERE created_at>="+since+" ORDER BY created_at DESC LIMIT 20"),
+   safe("SELECT code,name,status,model_provider,model_id FROM agents ORDER BY code"),
+   safe("SELECT provider,model,channel,requests_total,requests_succeeded,requests_failed,updated_at FROM provider_usage_daily ORDER BY updated_at DESC LIMIT 12"),
+   safe("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%social%' AND (name LIKE '%metric%' OR name LIKE '%insight%')")
+  ]);
+  return {window:"24 horas",tasks,recent_tasks:recentTasks,recent_events:events,agents,provider_usage:usage,social_analytics_tables:socialTables,social_metrics_note:socialTables.length?"Existem tabelas relacionadas com métricas; confirmar cobertura e actualidade antes de usar.":"Não foram encontradas tabelas de métricas sociais nesta base de dados; não inventar seguidores, visualizações ou comentários."};
+}
+
 export async function enqueueDueAgentAutomationSchedules(env, options = {}) {
   if (!env?.DB || typeof options.enqueueTask !== "function") {
     return { status: "unavailable", queued: 0, reused: 0, skipped: 0 };
@@ -66,17 +80,28 @@ export async function enqueueDueAgentAutomationSchedules(env, options = {}) {
         continue;
       }
 
+      const founderOpening = schedule.schedule_key === "daily_founder_briefing";
+      const founderSnapshot = founderOpening ? await buildFounderOpeningSnapshot(env) : null;
       const research = await options.enqueueTask(env, schedule.agent_code, {
         eventKey: "automation:" + schedule.schedule_key + ":" + runDate + ":research",
-        title: schedule.title + " — pesquisa e ideação",
-        description: [
+        title: founderOpening ? schedule.title + " — diagnóstico e plano do dia" : schedule.title + " — pesquisa e ideação",
+        description: (founderOpening ? [
+          "ABERTURA DIÁRIA — ESPECIALISTA PESSOAL DO FUNDADOR. Prepara um briefing accionável para o início do dia.",
+          "Lê o snapshot operacional real anexado; resume tarefas concluídas, pendentes e falhadas, eventos recentes, agentes activos e consumo dos modelos. Distingue dados ausentes de resultados zero.",
+          "Pesquisa oportunidades actuais para o Fundador em Angola, África e mercados lusófonos. Usa web.search/Tavily; cita URLs e datas efectivamente consultadas. Verifica elegibilidade geográfica, requisitos, custos, pagamento, riscos e prova de procura.",
+          "Separa oportunidades pessoais, da Pechoty e conjuntas. Não usa recursos, marca, contactos ou orçamento da empresa numa oportunidade pessoal sem autorização.",
+          "Entrega: (1) o que aconteceu desde o último briefing; (2) o que os agentes fizeram e encontraram; (3) três prioridades de hoje em ordem; (4) uma oportunidade principal com passos de validação; (5) um desafio diário; (6) conteúdo recomendado e canais a testar; (7) métricas que existem e métricas ainda não ligadas; (8) decisões que exigem o Fundador.",
+          "Quando houver oportunidade empresarial, prepara um pedido claro para a IA Mãe coordenar SCOUT, SALES, CREATOR, PRODUCER e ADMIN. Quando for pessoal, mantém-na separada.",
+          "SNAPSHOT OPERACIONAL: "+JSON.stringify(founderSnapshot||{}),
+          "Não inventes seguidores, visualizações, comentários, receitas, clientes, tendências ou métricas. Não publicar, enviar mensagens, candidatar-se, contratar ou gastar dinheiro."
+        ] : [
           "AUTOMAÇÃO RECORRENTE — ETAPA 1/2: INTELIGÊNCIA E IDEAÇÃO.",
           "Usa o objectivo editorial, a memória empresarial aprovada, os conteúdos anteriores disponíveis e feedback autorizado.",
           "Gera entre 5 e 8 ideias distintas apenas quando houver fundamento. Para cada ideia indica problema, público, evidência disponível, hipótese, diferenciação, esforço, risco e prioridade.",
           "Cria para cada ideia seleccionada um briefing para o Copywriter CREATOR: objectivo, público, ângulo, mensagem central, formato, fontes, restrições, CTA permitido e prompt de criação.",
           "Distingue factos de hipóteses. Não inventes tendências, métricas, preços, concorrentes ou feedback. Sem pesquisa web realmente executada, declara que a actualidade externa não foi verificada.",
           "A entrega será encaminhada automaticamente para CREATOR apenas depois de esta tarefa ser concluída e verificada. Não publicar, enviar mensagens, contratar ou gastar dinheiro."
-        ].join("\n"),
+        ]).join("\\n"),
         priority: "normal",
         executionChannel: "advanced",
         semanticCriteria: [
@@ -93,14 +118,20 @@ export async function enqueueDueAgentAutomationSchedules(env, options = {}) {
 
       const copy = await options.enqueueTask(env, "CREATOR", {
         eventKey: "automation:" + schedule.schedule_key + ":" + runDate + ":copy",
-        title: schedule.title + " — copywriting e produção de rascunhos",
-        description: [
+        title: founderOpening ? schedule.title + " — conteúdos e desafios do dia" : schedule.title + " — copywriting e produção de rascunhos",
+        description: (founderOpening ? [
+          "ABERTURA DIÁRIA — ETAPA 2/2: CONTEÚDO E EXECUÇÃO EDITORIAL.",
+          "Usa o briefing verificado do FOUNDER_ADVISOR como dependência. Selecciona apenas ideias compatíveis com a estratégia da Pechoty.",
+          "Produz calendário de hoje, formatos e rascunhos para Instagram/Facebook, TikTok e YouTube; inclui ganchos, copy, guiões curtos, CTA, prompts para Canva/Adobe e direcção visual para PRODUCER.",
+          "Define um desafio de conteúdo e um teste mensurável. Só apresenta metas numéricas quando existir baseline real; caso contrário, propõe recolha de baseline.",
+          "Entrega material interno para revisão. Não cria rascunhos em plataformas externas, não agenda e não publica."
+        ] : [
           "AUTOMAÇÃO RECORRENTE — ETAPA 2/2: COPYWRITING.",
           "Recebe e utiliza a entrega verificada da tarefa antecedente de RESEARCH, incluída no contexto da dependência.",
           "Transforma os briefings aprovados no próprio resultado antecedente em rascunhos prontos: gancho, copy, legenda, guião quando aplicável, CTA, variantes por canal e prompts visuais/audiovisuais.",
           "Regista fontes, pressupostos, direitos e elementos que exigem validação. Não inventes dados, testemunhos, preços, promessas ou resultados.",
           "Produz apenas material interno para revisão. Não cria rascunhos em plataformas externas, não agenda e não publica."
-        ].join("\n"),
+        ]).join("\\n"),
         priority: "normal",
         executionChannel: "advanced",
         parentTaskId: research.task_id,
