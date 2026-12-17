@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a eq
 | Armazenamento de ficheiros | R2 previsto, ainda não activado |
 | Fuso de operação | `Africa/Luanda` |
 
-Pages: produção em `https://niculeseu-nicolau-site.pages.dev`, com deploy automático a partir de `main`; os IDs de deployment são efémeros e devem ser consultados no Cloudflare. Worker: versão 179 (`46ddb632-bc37-48ce-b7e0-6619143b5888`), deployment `d1594c7e-b730-4118-8760-4210ee86334b`, 100% do tráfego. O endpoint `/health` confirma D1 e migrations 0021–0027 prontas; os bloqueios de funcionalidades estão explícitos: política de quota gratuita dos fornecedores de IA e armazenamento R2 não configurado. Um deployment publicado não significa que essas funcionalidades externas estejam activas.
+Pages: produção em `https://niculeseu-nicolau-site.pages.dev`, com deploy automático a partir de `main`; último deployment verificado em 17-12-2026: `3e4170a2-cd01-41ef-8ece-0488cd4e713c`, commit `867c60890160046ffd33a68a29bdfb5d77fcad80`, estado `success`. Worker: versão 212 (`af193dd6-5b9e-4707-b28d-b57592511378`), deployment `750b611b-4737-4964-b475-2484d55b8cd3`, 100% do tráfego. D1: 60 tabelas, 12 agentes activos, 15 tarefas (8 concluídas, 2 falhadas, 5 pendentes), 5 templates de pipeline; migrations 0021–0027 aplicadas. R2 continua por activar. Um deployment publicado não significa que todas as integrações externas estejam activas.
 
 ## Experiência administrativa
 
@@ -152,7 +152,9 @@ O dispatcher usa um **five-minute Cron Trigger** (`*/5 * * * *`); o Worker restr
 
 A Fase 18 adiciona um cliente HTTP partilhado com timeout, retry limitado, backoff exponencial, jitter e respeito por `Retry-After`. Erros de autenticação, autorização, modelo inexistente e payload inválido não são repetidos. Pedidos POST ambíguos não são repetidos automaticamente para evitar duplicação de execução ou consumo; o comportamento é conservador para não produzir custos inesperados.
 
-O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`, já aplicada em produção. A tabela está vazia porque ainda não houve chamadas elegíveis aos fornecedores; isso não prova funcionamento sob falha real.
+O circuit breaker persistente usa a tabela `provider_health` da migration `0027_provider_resilience`, já aplicada em produção. O registo operacional confirma dois testes reais bem-sucedidos em 12-12-2026 (Gemini `gemini-3.8-flash` e Workers AI `@cf/meta/llama-3.3-70b-instruct-fp8-fast`). Os três testes de 15-12-2026 para Gemini, Groq e Workers AI foram bloqueados antes da chamada externa por política gratuita não confirmada. Z.AI, OpenRouter e Tavily ainda não têm teste real registado. As tabelas `provider_health` e `provider_usage_daily` permanecem sem registos, pelo que não há telemetria recente que comprove a operação actual.
+
+**Estado de integrações:** Gemini e Workers AI têm histórico de sucesso, mas necessitam de novo teste; Groq permanece bloqueado até confirmar plano e quota gratuitos; Z.AI, OpenRouter e Tavily têm credenciais/configuração, mas precisam de teste real. A marca Pechoty tem cinco redes ligadas ao Metricool (Facebook, Instagram, Pinterest, TikTok e YouTube), mas o Worker não tem ligação directa à API Metricool; o Social Hub mantém entrega manual. R2 não está activado e o backup D1 exportado ainda precisa de download e restauro isolado.
 
 ## Validação e desenvolvimento
 
