@@ -1,6 +1,7 @@
 import unittest
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
 SQL = (Path(__file__).resolve().parents[1] / "migrations" / "0030_specialist_agents_and_workflows.sql").read_text(encoding="utf-8")
 
 class SpecialistMigrationTests(unittest.TestCase):
