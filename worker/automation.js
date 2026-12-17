@@ -170,3 +170,60 @@ export async function syncAgentAutomationRuns(env) {
     return false;
   }
 }
+
+
+export async function handleAgentAutomationRequest({ env, request, url, json }) {
+  if (request.method !== "GET" || url.pathname !== "/api/admin/automation") return null;
+  try {
+    const table = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='agent_automation_schedules'"
+    ).first();
+    if (!table) {
+      return json({
+        configured: false,
+        status: "migration_required",
+        required_migration: "0030_specialist_agents_and_workflows",
+        schedules: [],
+        runs: []
+      }, 200);
+    }
+
+    const schedules = await env.DB.prepare(
+      "SELECT s.schedule_key,s.title,s.agent_code,COALESCE(a.name,s.agent_code) AS agent_name," +
+      "s.frequency,s.local_time,s.timezone,s.enabled,s.updated_at," +
+      "(SELECT r.status FROM agent_automation_runs r WHERE r.schedule_key=s.schedule_key ORDER BY r.run_date DESC LIMIT 1) AS last_run_status," +
+      "(SELECT r.run_date FROM agent_automation_runs r WHERE r.schedule_key=s.schedule_key ORDER BY r.run_date DESC LIMIT 1) AS last_run_date " +
+      "FROM agent_automation_schedules s LEFT JOIN agents a ON a.code=s.agent_code ORDER BY s.schedule_key"
+    ).all();
+
+    const runs = await env.DB.prepare(
+      "SELECT r.id,r.schedule_key,r.run_date,r.status,r.last_error,r.created_at,r.updated_at," +
+      "r.first_task_id,r.last_task_id,first.status AS first_task_status,first.verification_status AS first_verification_status," +
+      "last.status AS last_task_status,last.verification_status AS last_verification_status " +
+      "FROM agent_automation_runs r " +
+      "LEFT JOIN tasks first ON first.id=r.first_task_id " +
+      "LEFT JOIN tasks last ON last.id=r.last_task_id " +
+      "ORDER BY r.run_date DESC,r.created_at DESC LIMIT 20"
+    ).all();
+
+    const scheduleRows = schedules.results || [];
+    const runRows = runs.results || [];
+    return json({
+      configured: scheduleRows.length > 0,
+      status: scheduleRows.some(item => Number(item.enabled) === 1) ? "ready" : "disabled",
+      timezone: "Africa/Luanda",
+      enabled_schedules: scheduleRows.filter(item => Number(item.enabled) === 1).length,
+      schedules: scheduleRows,
+      runs: runRows
+    });
+  } catch (error) {
+    return json({
+      configured: false,
+      status: "unavailable",
+      error: "AUTOMATION_STATUS_UNAVAILABLE",
+      detail: String(error?.message || error).slice(0, 160),
+      schedules: [],
+      runs: []
+    }, 503);
+  }
+}
