@@ -12,6 +12,10 @@ class SpecialistMigrationTests(unittest.TestCase):
         self.assertNotIn("mapping_status='specialist_mapped'", SQL)
         self.assertIn("mapping_status='legacy_mapped'", SQL)
 
+    def test_provider_retirement_uses_supported_status(self):
+        self.assertIn("status='disabled'", SQL)
+        self.assertNotIn("status='retired'", SQL)
+
     def test_four_workflows_exist(self):
         for key in ("idea_to_copy","legal_review","financial_review","customer_negotiation"):
             self.assertIn("'" + key + "'", SQL)
