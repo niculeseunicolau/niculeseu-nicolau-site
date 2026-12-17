@@ -38,10 +38,14 @@ class HealthReadinessTests(unittest.TestCase):
                 self.assertIn(table, SOURCE)
         self.assertIn("Number(activeTemplates?.total||0)<5", SOURCE)
 
-    def test_health_reports_feature_blockers_without_claiming_ai_or_r2_ready(self):
+    def test_health_recognizes_r2_and_backblaze_b2_storage(self):
+        self.assertIn('import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";', SOURCE)
         self.assertIn("ai_provider_free_quota_policy", SOURCE)
-        self.assertIn("r2_media_storage_not_configured", SOURCE)
-        self.assertIn('media_storage:env.MEDIA_BUCKET?"ready":"not_configured"', SOURCE)
+        self.assertIn("media_storage_not_configured", SOURCE)
+        self.assertIn('media_storage:mediaStorageConfigured(env)?"ready":"not_configured"', SOURCE)
+        self.assertIn("const mediaBucket=resolveMediaBucket(env);", SOURCE)
+        self.assertIn('storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured"', SOURCE)
+        self.assertNotIn("r2_media_storage_not_configured", SOURCE)
         self.assertIn("configured_ai_providers:providerCount", SOURCE)
 
 
