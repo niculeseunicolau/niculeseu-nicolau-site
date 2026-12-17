@@ -18,7 +18,7 @@ class Phase23MediaUiTests(unittest.TestCase):
         handler = html.split('$("mediaUploadForm").addEventListener("submit"', 1)[1].split(
             '$("mediaAssetRows").addEventListener("click"', 1
         )[0]
-        self.assertLess(handler.index("let imageBitmap=null;"), handler.index("try{"))
+        self.assertLess(handler.index("let imageBitmap=null,activeUploadAssetId=null,uploadSessionConfirmed=false;"), handler.index("try{"))
         self.assertIn("finally{imageBitmap?.close?.();", handler)
 
     def test_original_image_is_preserved_and_derived_jpeg_is_linked(self):
