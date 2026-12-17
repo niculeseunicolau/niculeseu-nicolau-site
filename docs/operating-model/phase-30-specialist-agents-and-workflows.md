@@ -32,3 +32,6 @@ Os 12 currículos existentes mantêm-se em estado draft até avaliação e aprov
 `B2_S3_HEAD_OBJECT_FAILED:403` indica que o Worker não consegue fazer HEAD/GET. A Application Key usada pelo Worker precisa de `readFiles` e `writeFiles` no bucket `pechoty2`. O diagnóstico distingue permissões e preserva uploads `pending_upload`. Após corrigir a chave na consola B2, retomar a mesma sessão multipart se ainda estiver válida; validar upload, leitura/integridade e exclusão controlada.
 
 Migrações, tabelas e dados históricos (incluindo referências de providers antigos) não são apagados; remover resíduos só após confirmar que não existem dependências.
+
+## Provedores sociais descontinuados
+Buffer e Zernio, que estavam apenas como integrações opcionais não configuradas, passam ao estado `retired`. As linhas permanecem na D1 para auditoria e histórico, mas deixam de aparecer na lista operacional. Metricool (handoff MCP/ChatGPT) e `native_platforms` (encaminhamento manual para estúdios oficiais) permanecem activos como modos de encaminhamento aprovados.
