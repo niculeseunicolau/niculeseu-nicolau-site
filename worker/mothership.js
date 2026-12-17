@@ -55,11 +55,11 @@ export const AGENT_CAPABILITY_MATRIX = Object.freeze({
 
 const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "knowledge.search": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "SUPPORT", "COMMUNITY", "OPERATIONS", "ADMIN"],
-  "web.search": ["SCOUT", "RESEARCH"],
+  "web.search": ["SCOUT", "RESEARCH", "OPERATIONS"],
   "crm.lead.create": ["SALES", "SUPPORT"],
   "crm.lead.read": ["SALES", "ANALYST", "MOTHER"],
-  "customer.conversation.read": ["SUPPORT", "MOTHER"],
-  "document.create": ["MOTHER", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN"],
+  "customer.conversation.read": ["SUPPORT", "MOTHER", "SALES", "COMMUNITY"],
+  "document.create": ["MOTHER", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN", "COMMUNITY", "SUPPORT"],
   "image.generate": ["CREATOR", "MARKETING", "PRODUCER"],
   "audio.transcribe": ["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"],
   "media.prepare_video": ["CREATOR", "PRODUCER"],
@@ -232,7 +232,7 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (UNIMPLEMENTED_TOOLS.has(key)) return false; // Not exposed until a real handler and storage path exist.
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
-    if (key === "web.search" && !env.TAVILY_API_KEY) return false;
+    if (key === "web.search" && (!env.TAVILY_API_KEY || !tavilyFreeOnlyAllowed(env))) return false;
     if (["image.generate", "audio.transcribe"].includes(key) && !env.MEDIA_BUCKET) return false;
     if (["image.generate", "audio.transcribe"].includes(key)
       && (!env.AI || !providerBillingIsFree(env, "workers_ai")
