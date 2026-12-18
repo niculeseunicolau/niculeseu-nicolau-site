@@ -1668,7 +1668,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
-     agents:{total:Number(agentStats?.total||0),active:Number(agentStats?.active||0),paused:Number(agentStats?.paused||0),roster_expected:12},
+     agents:{total:Number(agentStats?.total||0),active:Number(agentStats?.active||0),paused:Number(agentStats?.paused||0),roster_expected:13},
      tasks:{pending:Number(taskStats?.pending||0),in_progress:Number(taskStats?.in_progress||0),failed:Number(taskStats?.failed||0),review_queue:Number(taskStats?.review_queue||0),unassigned:Number(taskStats?.unassigned||0),blocked:Number(taskStats?.blocked||0),waiting:Number(taskStats?.waiting||0)},
      approvals:{pending:Number(approvalStats?.pending||0)},
      training:{modules:Number(trainingStats?.total||0),draft:Number(trainingStats?.draft||0),approved:Number(trainingStats?.approved||0),failed_runs:Number(trainingRunStats?.failed||0)},
