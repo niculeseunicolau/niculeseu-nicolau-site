@@ -214,9 +214,6 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
     if (key === "web.search" && (!env.TAVILY_API_KEY || !tavilyFreeOnlyAllowed(env))) return false;
     if (["image.generate", "audio.transcribe"].includes(key) && !env.MEDIA_BUCKET) return false;
-    if (["image.generate", "audio.transcribe"].includes(key)
-      && (!env.AI || !providerBillingIsFree(env, "workers_ai")
-        || !modelFreeQuotaIsConfirmed(env, "workers_ai", "advanced", channelModel("advanced", "workers_ai")))) return false;
     return true;
   });
 }
