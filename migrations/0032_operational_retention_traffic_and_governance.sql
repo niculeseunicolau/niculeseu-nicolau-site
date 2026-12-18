@@ -1,6 +1,9 @@
 -- Pechoty operational retention, marketing governance and specialist skills.
 -- Requires 0031_founder_personal_advisor.
 ALTER TABLE leads ADD COLUMN retention_until TEXT;
+ALTER TABLE leads ADD COLUMN consent_status TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE leads ADD COLUMN privacy_notice_version TEXT;
+ALTER TABLE leads ADD COLUMN privacy_notice_accepted_at TEXT;
 UPDATE leads SET retention_until = strftime('%Y-%m-%dT%H:%M:%fZ', COALESCE(updated_at, created_at), '+30 days') WHERE retention_until IS NULL;
 
 CREATE TABLE IF NOT EXISTS retention_runs (
