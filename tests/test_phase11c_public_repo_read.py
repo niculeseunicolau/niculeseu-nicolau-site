@@ -132,5 +132,69 @@ assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"TRUE",TAVILY_PAID_OVE
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
+
+    def test_backblaze_b2_and_genblaze_documentation_sources_are_narrowly_allowlisted(self):
+        script = r"""
+import { readPublicRepositoryFile } from "./worker/repository.js";
+const allowed = [
+  ["backblaze-labs/b2-mcp/deploy/cloudflare-worker/README.md", "backblaze-labs/b2-mcp"],
+  ["backblaze-labs/b2-mcp/deploy/cloudflare-worker/worker.ts", "backblaze-labs/b2-mcp"],
+  ["backblaze-labs/b2-mcp/docs/deployment/cloudflare-workers.md", "backblaze-labs/b2-mcp"],
+  ["backblaze-labs/genblaze/docs/features/manifest-provenance.md", "backblaze-labs/genblaze"],
+  ["backblaze-labs/genblaze/docs/features/pipeline.md", "backblaze-labs/genblaze"],
+  ["backblaze-labs/genblaze/docs/features/trust-modes.md", "backblaze-labs/genblaze"]
+];
+const b64 = value => btoa(unescape(encodeURIComponent(value)));
+for (const [path, repository] of allowed) {
+  let requested = "";
+  const content = "# Public documentation";
+  const result = await readPublicRepositoryFile({
+    path,
+    fetchImpl: async url => {
+      requested = String(url);
+      return new Response(JSON.stringify({
+        type: "file", encoding: "base64",
+        size: new TextEncoder().encode(content).length,
+        sha: "bounded-doc",
+        content: b64(content)
+      }), { status: 200 });
+    }
+  });
+  if (result.repository !== repository || result.content !== content || result.read_only !== true) {
+    throw new Error("Incorrect Backblaze repository response: " + path);
+  }
+  if (!requested.includes("/repos/" + repository + "/contents/")) {
+    throw new Error("Request escaped approved repository: " + requested);
+  }
+}
+let calls = 0;
+for (const path of [
+  "backblaze-labs/b2-mcp/package.json",
+  "backblaze-labs/b2-mcp/deploy/cloudflare-worker/.env",
+  "backblaze-labs/genblaze/pyproject.toml",
+  "backblaze-labs/genblaze/docs/features/model-registry.md"
+]) {
+  let rejected = false;
+  try {
+    await readPublicRepositoryFile({ path, fetchImpl: async () => { calls += 1; return new Response("{}"); } });
+  } catch (error) {
+    rejected = String(error.message || error).includes("REPOSITORY_PATH_NOT_ALLOWLISTED")
+      || String(error.message || error).includes("REPOSITORY_PATH_BLOCKED");
+  }
+  if (!rejected) throw new Error("Unlisted upstream path was accepted: " + path);
+}
+if (calls !== 0) throw new Error("Unlisted upstream path reached GitHub");
+"""
+        result = subprocess.run(
+            ["node", "--input-type=module", "-"],
+            input=script,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
