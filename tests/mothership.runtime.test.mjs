@@ -57,26 +57,10 @@ test("unimplemented external messaging remains unavailable to all agents",()=>{
  assert.deepEqual(filterChannelTools(tools,"SALES","standard",{}),[]);
 });
 
-test("Groq GPT-OSS requires a key, confirmed free plan, no overage and model quota", () => {
- const base = {
-  GROQ_API_KEY: "configured",
-  GROQ_FREE_QUOTA_CONFIRMED: "true",
-  GROQ_BILLING_MODE: "free",
-  GROQ_PAID_OVERAGE_DISABLED: "true",
-  GROQ_MODEL_GPT_OSS_20B_FREE_CONFIRMED: "true",
-  GROQ_MODEL_GPT_OSS_120B_FREE_CONFIRMED: "true"
- };
- assert.equal(providerCredentialIsPresent(base, "groq"), true);
- assert.equal(providerBillingIsFree(base, "groq"), true);
- assert.equal(modelAllowedForChannel("standard", "groq", "openai/gpt-oss-20b"), true);
- assert.equal(modelAllowedForChannel("advanced", "groq", "openai/gpt-oss-120b"), true);
- assert.equal(modelAllowedForChannel("standard", "groq", "openai/gpt-oss-120b"), false);
- assert.equal(modelFreeQuotaIsConfirmed(base, "groq", "standard", "openai/gpt-oss-20b"), true);
- assert.equal(modelFreeQuotaIsConfirmed({...base, GROQ_MODEL_GPT_OSS_120B_FREE_CONFIRMED: "false"}, "groq", "advanced", "openai/gpt-oss-120b"), false);
-});
-test("Groq remains blocked when plan or paid overage policy is unconfirmed", () => {
- const base = {GROQ_API_KEY:"configured",GROQ_FREE_QUOTA_CONFIRMED:"true",GROQ_BILLING_MODE:"free",GROQ_PAID_OVERAGE_DISABLED:"true"};
- assert.equal(providerBillingIsFree({...base,GROQ_BILLING_MODE:"unknown"},"groq"),false);
- assert.equal(providerBillingIsFree({...base,GROQ_PAID_OVERAGE_DISABLED:"false"},"groq"),false);
- assert.equal(modelFreeQuotaIsConfirmed(base,"groq","standard","openai/gpt-oss-20b"),false);
+test("Groq is permanently excluded from runtime eligibility",()=>{
+ const env={GROQ_API_KEY:"configured",GROQ_FREE_QUOTA_CONFIRMED:"true",GROQ_BILLING_MODE:"free",GROQ_PAID_OVERAGE_DISABLED:"true"};
+ assert.equal(providerCredentialIsPresent(env,"groq"),false);
+ assert.equal(providerBillingIsFree(env,"groq"),false);
+ assert.equal(modelAllowedForChannel("standard","groq","openai/gpt-oss-20b"),false);
+ assert.equal(modelFreeQuotaIsConfirmed(env,"groq","standard","openai/gpt-oss-20b"),false);
 });
