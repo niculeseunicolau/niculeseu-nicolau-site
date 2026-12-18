@@ -14,15 +14,15 @@ class Phase11FProviderUsageTests(unittest.TestCase):
         script = r"""
 import { normalizeProviderUsage, classifyProviderError } from "./worker/usage.js";
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
-const groq = normalizeProviderUsage("groq", {usage:{prompt_tokens:10,completion_tokens:4,total_tokens:14}});
-assert(groq.input_tokens===10 && groq.output_tokens===4 && groq.total_tokens===14 && groq.usage_reported, "Groq usage mapping");
+const zai = normalizeProviderUsage("zai", {usage:{prompt_tokens:10,completion_tokens:4,total_tokens:14}});
+assert(zai.input_tokens===10 && zai.output_tokens===4 && zai.total_tokens===14 && zai.usage_reported, "Z.AI usage mapping");
 const gemini = normalizeProviderUsage("gemini", {usageMetadata:{promptTokenCount:20,candidatesTokenCount:8,totalTokenCount:28}});
 assert(gemini.input_tokens===20 && gemini.output_tokens===8 && gemini.total_tokens===28 && gemini.usage_reported, "Gemini usage mapping");
-const workers = normalizeProviderUsage("workers_ai", {result:{usage:{input_tokens:5,output_tokens:3,total_tokens:8}}});
-assert(workers.input_tokens===5 && workers.output_tokens===3 && workers.total_tokens===8 && workers.usage_reported, "Workers AI usage mapping");
-const unknown = normalizeProviderUsage("workers_ai", {response:"ok"});
+const openrouter = normalizeProviderUsage("openrouter", {result:{usage:{input_tokens:5,output_tokens:3,total_tokens:8}}});
+assert(openrouter.input_tokens===5 && openrouter.output_tokens===3 && openrouter.total_tokens===8 && openrouter.usage_reported, "OpenRouter usage mapping");
+const unknown = normalizeProviderUsage("unknown_provider", {response:"ok"});
 assert(!unknown.usage_reported && unknown.total_tokens===null, "missing usage stays unknown");
-assert(classifyProviderError(new Error("Groq HTTP 429"))==="rate_limited_or_quota", "429 classification");
+assert(classifyProviderError(new Error("Z.AI HTTP 429"))==="rate_limited_or_quota", "429 classification");
 assert(classifyProviderError(new Error("Gemini HTTP 401"))==="authentication_or_permission", "401 classification");
 assert(classifyProviderError(new Error("network connection failed"))==="network_error", "network classification");
 """
