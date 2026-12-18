@@ -105,7 +105,7 @@ class Phase17MediaLibraryTests(unittest.TestCase):
         self.assertIn("MEDIA_PART_SIZE_MISMATCH", library)
         self.assertIn("MEDIA_FILE_SIGNATURE_MISMATCH", library)
         self.assertIn('toolKey==="media.inspect"', index)
-        self.assertIn('"media.inspect": ["PRODUCER"]', mother)
+        self.assertIn('"media.inspect": ["FOUNDER_ADVISOR", "PRODUCER"]', mother)
         self.assertIn('"media.inspect": ["standard", "advanced"]', mother)
         self.assertIn("external_publication", library)
 
