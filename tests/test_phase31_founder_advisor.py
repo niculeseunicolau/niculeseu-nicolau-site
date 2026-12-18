@@ -19,7 +19,7 @@ class FounderAdvisorTests(unittest.TestCase):
         self.assertIn("web_research:true", WORKER)
         self.assertIn("FOUNDER_ADVISOR:[{criterion:", WORKER)
         self.assertIn("FOUNDER_ADVISOR:[\"Pesquisar cinco oportunidades", WORKER)
-        self.assertIn("'web.search','allow',1", MIGRATION)
+        self.assertIn("t.tool_key IN ('web.search','knowledge.search'", MIGRATION)
         self.assertIn("'knowledge.search','allow',1", MIGRATION)
         self.assertNotIn("'messaging.send','allow',1", MIGRATION)
         self.assertNotIn("'payment.execute','allow',1", MIGRATION)
