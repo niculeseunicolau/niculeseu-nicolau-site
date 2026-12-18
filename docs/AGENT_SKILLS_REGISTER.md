@@ -27,6 +27,8 @@ Este registo descreve competências operacionais reais. Não declara certificaç
 - Lei angolana n.º 23/11 — comunicações electrónicas e serviços da sociedade da informação.
 - Lei angolana n.º 15/03 — Defesa do Consumidor.
 - Orientações e procedimentos da Autoridade de Protecção de Dados (APD).
+- Decreto Presidencial n.º 202/11, sobre tecnologias e serviços da sociedade da informação, quando aplicável.
+- Decreto Presidencial n.º 271/25, de 29 de Dezembro, que actualiza e republica o Regulamento Geral das Comunicações Electrónicas, a verificar quanto ao âmbito da actividade perante o INACOM.
 - Regulamento (UE) 2016/679 (RGPD), apenas quando o âmbito territorial do artigo 3.º se aplicar.
 - Método: fonte primária → vigência/alterações → âmbito → artigo → aplicação aos factos → risco → recomendação → revisão profissional.
 - Limite: o agente não é advogado, não emite parecer vinculativo, não representa, assina ou submete actos.
