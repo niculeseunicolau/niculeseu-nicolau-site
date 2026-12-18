@@ -65,7 +65,11 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("request.temperature=0.1", workers_ai)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
         self.assertIn('{allowFallback:false,channel}', worker)
-        self.assertNotIn("groq", worker.lower())
+        self.assertIn("openai/gpt-oss-20b", worker)
+        self.assertIn("GROQ_PAID_OVERAGE_DISABLED", worker)
+        self.assertIn("GROQ_FREE_QUOTA_CONFIRMED", worker)
+        self.assertIn("max_completion_tokens", worker)
+        self.assertIn("reasoning_effort", worker)
         self.assertIn("integration.test_%", worker)
         self.assertIn("architecture.initialized", worker)
 
@@ -155,7 +159,7 @@ if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !sco
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) throw new Error("ANALYST_RUNTIME:"+JSON.stringify(analystRuntime));
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
-if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
+if (scoutRuntime.provider !== "groq" || scoutRuntime.model !== "openai/gpt-oss-20b" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
 const unconfirmedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (!unconfirmedSearchRuntime.researchBlocked) throw new Error("RUNTIME_ASSERTION_15");
 const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});

@@ -193,14 +193,18 @@ export async function syncAgentAutomationRuns(env) {
     await env.DB.prepare(
       "UPDATE agent_automation_runs SET status=CASE " +
       "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='completed' AND t.verification_status='passed') THEN 'completed' " +
-      "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='completed' AND t.verification_status='needs_human_review' AND "+dependencyReadySql("t")+") THEN 'needs_human_review' " +
-      "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='cancelled') THEN 'cancelled' " +
+      "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='completed' AND t.verification_status='needs_human_review' AND " + dependencyReadySql("t") + ") THEN 'needs_human_review' " +
+      "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='cancelled') OR EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.first_task_id AND t.status='cancelled') THEN 'cancelled' " +
       "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='failed' AND t.attempt_count>=t.max_attempts) THEN 'failed' " +
       "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.first_task_id AND t.status='failed' AND t.attempt_count>=t.max_attempts) THEN 'blocked' " +
+      "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.first_task_id AND t.status='in_progress') OR EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='in_progress') THEN 'running' " +
       "ELSE 'queued' END, " +
-      "last_error=CASE WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='completed' AND t.verification_status IN ('passed','needs_human_review')) THEN NULL ELSE COALESCE((SELECT t.last_error FROM tasks t WHERE t.id=agent_automation_runs.last_task_id),(SELECT t.last_error FROM tasks t WHERE t.id=agent_automation_runs.first_task_id)) END, " +
+      "last_error=CASE " +
+      "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.first_task_id AND t.status IN ('pending','in_progress')) OR EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status IN ('pending','in_progress')) THEN NULL " +
+      "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='completed' AND t.verification_status IN ('passed','needs_human_review')) THEN NULL " +
+      "ELSE COALESCE((SELECT t.last_error FROM tasks t WHERE t.id=agent_automation_runs.last_task_id),(SELECT t.last_error FROM tasks t WHERE t.id=agent_automation_runs.first_task_id)) END, " +
       "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
-      "WHERE status NOT IN ('completed','cancelled','failed')"
+      "WHERE status NOT IN ('completed','cancelled')"
     ).run();
     return true;
   } catch {

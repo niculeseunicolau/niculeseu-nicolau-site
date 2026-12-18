@@ -301,3 +301,217 @@ test("no stale uploads is a clean no-op", async () => {
   assert.equal(result.processed, 0);
   assert.equal(result.expired, 0);
 });
+
+
+test("multipart media completion stores the original SHA-256 and provenance manifest", async () => {
+ const original = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,0]);
+ let asset = null;
+ let part = null;
+ let lastUpdate = null;
+ const DB = {
+  prepare(sql) {
+   let params = [];
+   return {
+    bind(...values) { params = values; return this; },
+    async first() {
+     if (sql.includes("FROM media_library_assets WHERE owner_id=? AND idempotency_key=?")) return null;
+     if (sql.includes("FROM media_library_assets WHERE id=? AND owner_id=?")) {
+      if (!asset || asset.id !== params[0] || asset.owner_id !== params[1]) return null;
+      return { ...asset };
+     }
+     if (sql.includes("sqlite_master")) return { name: "media_library_assets" };
+     return null;
+    },
+    async all() {
+     if (sql.includes("FROM media_library_upload_parts")) return { results: part ? [{ ...part }] : [] };
+     return { results: asset ? [{ ...asset }] : [] };
+    },
+    async run() {
+     if (sql.startsWith("INSERT INTO media_library_assets")) {
+      const [id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,upload_expires_at,metadata_json,parent_asset_id,is_derived] = params;
+      asset = { id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status:"pending_upload",upload_expires_at,metadata_json,parent_asset_id,is_derived,sha256:null };
+      return { meta: { changes: 1 } };
+     }
+     if (sql.startsWith("INSERT INTO media_library_upload_parts")) {
+      part = { asset_id: params[0], part_number: params[1], etag: params[2], size_bytes: params[3] };
+      return { meta: { changes: 1 } };
+     }
+     if (sql.startsWith("UPDATE media_library_assets SET sha256=?")) {
+      lastUpdate = { sql, params };
+      asset.sha256 = params[0];
+      asset.metadata_json = params[1];
+      asset.status = "stored";
+      asset.upload_id = null;
+      asset.upload_expires_at = null;
+      return { meta: { changes: 1 } };
+     }
+     if (sql.startsWith("DELETE FROM media_library_upload_parts")) {
+      part = null;
+      return { meta: { changes: 1 } };
+     }
+     if (sql.startsWith("UPDATE media_library_assets")) {
+      return { meta: { changes: 1 } };
+     }
+     return { meta: { changes: 1 } };
+    }
+   };
+  }
+ };
+ const bucket = {
+  async createMultipartUpload() { return { uploadId: "multipart-test" }; },
+  resumeMultipartUpload() {
+   return {
+    async uploadPart() { return { etag: '"etag-test"' }; },
+    async complete() { return { completed: true }; },
+    async abort() { return { aborted: true }; }
+   };
+  },
+  async head() { return { size: original.byteLength, etag: '"etag-test"' }; },
+  async get(_key, options = {}) {
+   const bytes = options.range ? original.subarray(0, 64) : original;
+   const copy = new Uint8Array(bytes);
+   return { async arrayBuffer() { return copy.buffer; } };
+  },
+  async delete() { return true; }
+ };
+ const env = { DB, MEDIA_BUCKET: bucket };
+ const session = { role: "founder", actor_id: "founder-1" };
+ const events = [];
+ const logSecurity = async (_env, event) => { events.push(event); };
+ const enqueueTask = async () => ({ queued: true, task_id: "unused" });
+ const send = async (path, method, body, headers = {}) => {
+  const request = new Request("https://unit.test" + path, {
+   method,
+   headers: { ...(body instanceof Uint8Array ? { "Content-Type": "application/octet-stream", "Content-Length": String(body.byteLength) } : { "Content-Type": "application/json" }), ...headers },
+   body: body instanceof Uint8Array ? body : body === null ? undefined : JSON.stringify(body)
+  });
+  return handleMediaLibraryRequest({
+   env, request, url: new URL(request.url), session, json,
+   logSecurity, enqueueTask
+  });
+ };
+ const started = await send("/api/admin/media-library/uploads", "POST", {
+  original_filename: "source.png",
+  content_type: "image/png",
+  size_bytes: original.byteLength,
+  defer_analysis: true
+ }, { "X-Request-Id": "media-test-request-001" });
+ assert.equal(started.status, 201);
+ const startData = await started.json();
+ const assetId = startData.asset_id;
+ const partResponse = await send("/api/admin/media-library/uploads/" + assetId + "/parts/1", "PUT", original);
+ assert.equal(partResponse.status, 200);
+ const completed = await send("/api/admin/media-library/uploads/" + assetId + "/complete", "POST", { defer_analysis: true });
+ assert.equal(completed.status, 201, JSON.stringify(await completed.clone().json()));
+ const body = await completed.json();
+ assert.equal(body.asset.status, "stored");
+ assert.match(body.asset.sha256, /^[a-f0-9]{64}$/);
+ assert.match(body.asset.manifest_sha256, /^[a-f0-9]{64}$/);
+ assert.equal(body.asset.integrity_status, "verified");
+ assert.equal(asset.sha256, body.asset.sha256);
+ const storedMetadata = JSON.parse(asset.metadata_json);
+ assert.equal(storedMetadata.provenance.asset.sha256, body.asset.sha256);
+ assert.equal(storedMetadata.provenance.integrity.status, "verified");
+ assert.equal(storedMetadata.provenance.storage.provider, "cloudflare_r2");
+ assert.ok(lastUpdate.sql.includes("SET sha256=?,metadata_json=?,status='stored'"));
+ assert.equal(events.some(event => event.type === "media.asset_uploaded"), true);
+});
+
+
+function verifyFixture({ previousHash = null, sizeBytes = 12 } = {}) {
+ const original = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,0]);
+ const asset = {
+  id:"asset-existing",owner_id:"founder-1",kind:"image",
+  object_key:"library/image/asset-existing/source.png",content_type:"image/png",
+  original_filename:"source.png",size_bytes:sizeBytes,sha256:previousHash,
+  status:"stored",metadata_json:"{}"
+ };
+ const updates = [];
+ let reads = 0;
+ const DB = {
+  prepare(sql) {
+   let params=[];
+   return {
+    bind(...values){params=values;return this;},
+    async first(){
+     if(sql.includes("FROM media_library_assets WHERE id=? AND owner_id=?"))return {...asset};
+     return null;
+    },
+    async run(){
+     updates.push({sql,params});
+     if(sql.startsWith("UPDATE media_library_assets SET sha256=")){
+      const mismatch=Number(params[0])===1;
+      asset.sha256=mismatch?asset.sha256:params[1];
+      asset.metadata_json=params[2];
+      asset.status=params[3];
+      return {meta:{changes:1}};
+     }
+     return {meta:{changes:1}};
+    }
+   };
+  }
+ };
+ const MEDIA_BUCKET={
+  async createMultipartUpload(){return {uploadId:"unused"};},
+  async get(){
+   reads++;
+   const bytes=new Uint8Array(original);
+   return {async arrayBuffer(){return bytes.buffer;}};
+  }
+ };
+ return {env:{DB,MEDIA_BUCKET},asset,updates,getReads:()=>reads,original};
+}
+
+test("founder can backfill SHA-256 for a previously stored small media asset", async () => {
+ const f=verifyFixture();
+ const events=[];
+ const response=await handleMediaLibraryRequest({
+  env:f.env,
+  request:new Request("https://unit.test/api/admin/media-library/assets/asset-existing/verify",{method:"POST",headers:{"X-Request-Id":"integrity-check-001"}}),
+  url:url("/api/admin/media-library/assets/asset-existing/verify"),
+  session:{role:"founder",actor_id:"founder-1"},
+  json,logSecurity:async(_env,event)=>events.push(event)
+ });
+ assert.equal(response.status,200);
+ const result=await response.json();
+ assert.equal(result.integrity_status,"verified");
+ assert.match(result.sha256,/^[a-f0-9]{64}$/);
+ assert.equal(f.asset.sha256,result.sha256);
+ assert.equal(f.asset.status,"stored");
+ assert.equal(f.getReads(),1);
+ assert.equal(events[0].type,"media.asset_integrity_verified");
+});
+
+test("integrity recheck quarantines an object when its stored hash no longer matches", async () => {
+ const originalHash="a".repeat(64);
+ const f=verifyFixture({previousHash:originalHash});
+ const events=[];
+ const response=await handleMediaLibraryRequest({
+  env:f.env,
+  request:new Request("https://unit.test/api/admin/media-library/assets/asset-existing/verify",{method:"POST"}),
+  url:url("/api/admin/media-library/assets/asset-existing/verify"),
+  session:{role:"founder",actor_id:"founder-1"},
+  json,logSecurity:async(_env,event)=>events.push(event)
+ });
+ assert.equal(response.status,409);
+ const result=await response.json();
+ assert.equal(result.integrity_status,"mismatch_quarantined");
+ assert.equal(f.asset.status,"quarantined");
+ assert.equal(f.asset.sha256,originalHash);
+ assert.equal(JSON.parse(f.asset.metadata_json).integrity_mismatch.observed_sha256,result.observed_sha256);
+ assert.equal(events[0].type,"media.asset_integrity_mismatch");
+});
+
+test("large assets are not read into memory during manual integrity verification", async () => {
+ const f=verifyFixture({sizeBytes:16*1024*1024+1});
+ const response=await handleMediaLibraryRequest({
+  env:f.env,
+  request:new Request("https://unit.test/api/admin/media-library/assets/asset-existing/verify",{method:"POST"}),
+  url:url("/api/admin/media-library/assets/asset-existing/verify"),
+  session:{role:"founder",actor_id:"founder-1"},
+  json,logSecurity:async()=>{}
+ });
+ assert.equal(response.status,413);
+ assert.equal((await response.json()).error,"MEDIA_PROVENANCE_HASH_SIZE_LIMIT");
+ assert.equal(f.getReads(),0);
+});

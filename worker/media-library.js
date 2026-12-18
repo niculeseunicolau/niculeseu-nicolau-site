@@ -1,4 +1,5 @@
 import { resolveMediaBucket, checkB2StorageHeadroom } from "./media-storage.js";
+import { createMediaProvenanceManifest, MEDIA_PROVENANCE_MAX_HASH_BYTES } from "./media-provenance.js";
 const LIMITS=Object.freeze({image:50*1024*1024,audio:250*1024*1024,video:200*1024*1024,document:100*1024*1024});
 const TYPES=Object.freeze({
  "image/png":"image","image/jpeg":"image","image/webp":"image","image/gif":"image","image/avif":"image",
@@ -173,13 +174,14 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
  const part=p.length===8&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="uploads"&&p[6]==="parts"&&request.method==="PUT";
  const complete=p.length===7&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="uploads"&&p[6]==="complete"&&request.method==="POST";
  const list=path===base+"/assets"&&request.method==="GET";
+ const verifyIntegrity=p.length===7&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="assets"&&p[6]==="verify"&&request.method==="POST";
  const content=p.length===7&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="assets"&&p[6]==="content"&&request.method==="GET";
  const remove=p.length===6&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="assets"&&request.method==="DELETE";
  const getDrafts=p.length===7&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="assets"&&p[6]==="drafts"&&request.method==="GET";
  const editDraft=p.length===6&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="drafts"&&request.method==="PATCH";
  const reviewDraft=p.length===7&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="drafts"&&p[6]==="review"&&request.method==="POST";
  const retryWorkflow=p.length===8&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="assets"&&p[6]==="analyze"&&p[7]==="retry"&&request.method==="POST";
- if(!start&&!part&&!complete&&!list&&!content&&!remove&&!getDrafts&&!editDraft&&!reviewDraft&&!retryWorkflow)return null;
+ if(!start&&!part&&!complete&&!list&&!content&&!remove&&!getDrafts&&!editDraft&&!reviewDraft&&!retryWorkflow&&!verifyIntegrity)return null;
  if(!session||session.role!=="founder"||!session.actor_id)return reply(json,{error:"FOUNDER_SESSION_REQUIRED"},403);
  if(!list&&(!mediaBucket||typeof mediaBucket.createMultipartUpload!=="function"))return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED",detail:"O armazenamento privado não está configurado ou não está ligado ao Worker."},503);
  const owner=String(session.actor_id);
@@ -215,7 +217,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   }
   return reply(json,{asset_id:id,upload_id:upload.uploadId,part_size:MAX_PART,expires_at:expiresAt,reused:false},201);
  }
- const assetId=part?p[5]:complete?p[5]:content?p[5]:remove?p[5]:getDrafts?p[5]:retryWorkflow?p[5]:null;
+ const assetId=part?p[5]:complete?p[5]:content?p[5]:remove?p[5]:getDrafts?p[5]:retryWorkflow?p[5]:verifyIntegrity?p[5]:null;
  const asset=assetId?await getAsset(env,assetId,owner):null;
  if(assetId&&!asset)return reply(json,{error:"MEDIA_ASSET_NOT_FOUND"},404);
  if(part){
@@ -246,9 +248,25 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    if(!head||Number(head.size)!==Number(asset.size_bytes))throw new Error("MEDIA_FINAL_SIZE_MISMATCH");
    const prefix=await mediaBucket.get(asset.object_key,{range:{offset:0,length:64}});
    if(!prefix)throw new Error("MEDIA_SIGNATURE_READ_FAILED");
-   const bytes=new Uint8Array(await prefix.arrayBuffer());
-   if(!validSignature(bytes,asset.content_type))throw new Error("MEDIA_FILE_SIGNATURE_MISMATCH");
-   const changed=await env.DB.prepare("UPDATE media_library_assets SET status='stored',upload_id=NULL,upload_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status='pending_upload'").bind(asset.id,owner).run();
+   const prefixBytes=new Uint8Array(await prefix.arrayBuffer());
+   if(!validSignature(prefixBytes,asset.content_type))throw new Error("MEDIA_FILE_SIGNATURE_MISMATCH");
+   let fullBytes=null;
+   if(Number(asset.size_bytes)<=MEDIA_PROVENANCE_MAX_HASH_BYTES){
+    const original=await mediaBucket.get(asset.object_key);
+    if(!original)throw new Error("MEDIA_PROVENANCE_READBACK_MISSING");
+    fullBytes=new Uint8Array(await original.arrayBuffer());
+    if(fullBytes.byteLength!==Number(asset.size_bytes))throw new Error("MEDIA_PROVENANCE_SIZE_MISMATCH");
+    if(!validSignature(fullBytes.subarray(0,64),asset.content_type))throw new Error("MEDIA_FILE_SIGNATURE_MISMATCH");
+   }
+   const provenance=await createMediaProvenanceManifest({
+    asset,
+    bytes:fullBytes,
+    storageProvider:env.MEDIA_BUCKET?"cloudflare_r2":"backblaze_b2",
+    verifiedAt:new Date().toISOString()
+   });
+   const metadata=parse(asset.metadata_json,{});
+   metadata.provenance=provenance;
+   const changed=await env.DB.prepare("UPDATE media_library_assets SET sha256=?,metadata_json=?,status='stored',upload_id=NULL,upload_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status='pending_upload'").bind(provenance.asset.sha256,JSON.stringify(metadata),asset.id,owner).run();
    if(Number(changed.meta?.changes||0)!==1){const current=await getAsset(env,asset.id,owner);if(current?.status!=="stored")throw new Error("MEDIA_COMPLETION_STATE_CONFLICT")}
    try{await audit(logSecurity,env,session,"media.asset_uploaded",asset,request.headers.get("X-Request-Id"),{kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes})}
    catch(error){await env.DB.prepare("UPDATE media_library_assets SET status='quarantined',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status='stored'").bind(asset.id,owner).run().catch(()=>{});throw new Error("MEDIA_AUDIT_PERSISTENCE_FAILED")}
@@ -277,7 +295,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
      workflow={queued:false,error:String(error.message||error).slice(0,180),retry_required:true};
     }
    }else if(asset.kind==="audio")workflow={queued:false,reason:"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"};else if(completionOptions.defer_analysis===true)workflow={queued:false,reason:"ANALYSIS_DEFERRED_FOR_NORMALIZATION"}
-   return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename},workflow},201);
+   return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename,sha256:provenance.asset.sha256,integrity_status:provenance.integrity.status,manifest_sha256:provenance.manifest_sha256},workflow},201);
   }catch(error){
    const message=String(error.message||error);
    if(message==="MEDIA_FILE_SIGNATURE_MISMATCH"){await mediaBucket.delete(asset.object_key).catch(()=>{});await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(asset.id).run().catch(()=>{});return reply(json,{error:message},415)}
@@ -285,11 +303,36 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    return reply(json,{...failure,upload_state:asset.status==="pending_upload"?"pending_upload":asset.status},503);
   }
  }
+ if(verifyIntegrity){
+  if(asset.status!=="stored")return reply(json,{error:"MEDIA_ASSET_NOT_STORED"},409);
+  if(Number(asset.size_bytes)>MEDIA_PROVENANCE_MAX_HASH_BYTES)return reply(json,{error:"MEDIA_PROVENANCE_HASH_SIZE_LIMIT",detail:"Este ficheiro ultrapassa o limite de leitura integral segura. Continua guardado, mas não pode receber uma verificação SHA-256 nesta operação.",size_bytes:Number(asset.size_bytes),maximum_hash_bytes:MEDIA_PROVENANCE_MAX_HASH_BYTES,previous_sha256:asset.sha256||null},413);
+  try{
+   const object=await mediaBucket.get(asset.object_key);
+   if(!object)throw new Error("MEDIA_PROVENANCE_READBACK_MISSING");
+   const bytes=new Uint8Array(await object.arrayBuffer());
+   if(bytes.byteLength!==Number(asset.size_bytes))throw new Error("MEDIA_PROVENANCE_SIZE_MISMATCH");
+   if(!validSignature(bytes.subarray(0,64),asset.content_type))throw new Error("MEDIA_FILE_SIGNATURE_MISMATCH");
+   const provenance=await createMediaProvenanceManifest({asset,bytes,storageProvider:env.MEDIA_BUCKET?"cloudflare_r2":"backblaze_b2",verifiedAt:new Date().toISOString()});
+   const observed=provenance.asset.sha256,previous=asset.sha256||null,mismatch=Boolean(previous&&previous!==observed);
+   const metadata=parse(asset.metadata_json,{});metadata.provenance=provenance;
+   if(mismatch)metadata.integrity_mismatch={state:"quarantined",previous_sha256:previous,observed_sha256:observed,detected_at:new Date().toISOString(),reason:"STORED_HASH_DOES_NOT_MATCH_OBJECT"};else delete metadata.integrity_mismatch;
+   const nextStatus=mismatch?"quarantined":"stored";
+   const changed=await env.DB.prepare("UPDATE media_library_assets SET sha256=CASE WHEN ?=1 THEN sha256 ELSE ? END,metadata_json=?,status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status='stored'").bind(mismatch?1:0,observed,JSON.stringify(metadata),nextStatus,asset.id,owner).run();
+   if(Number(changed.meta?.changes||0)!==1)return reply(json,{error:"MEDIA_INTEGRITY_STATE_CHANGED"},409);
+   await audit(logSecurity,env,session,mismatch?"media.asset_integrity_mismatch":"media.asset_integrity_verified",asset,request.headers.get("X-Request-Id"),{previous_sha256:previous,observed_sha256:observed,manifest_sha256:provenance.manifest_sha256,integrity_status:provenance.integrity.status,quarantined:mismatch});
+   return reply(json,{ok:!mismatch,asset_id:asset.id,status:nextStatus,hash_match:!mismatch,sha256:mismatch?previous:observed,observed_sha256:observed,manifest_sha256:provenance.manifest_sha256,integrity_status:mismatch?"mismatch_quarantined":"verified"},mismatch?409:200);
+  }catch(error){
+   const message=String(error.message||error).slice(0,240);
+   if(message==="MEDIA_FILE_SIGNATURE_MISMATCH")return reply(json,{error:message,detail:"A assinatura do ficheiro não corresponde ao tipo registado. O original foi preservado; peça revisão antes de o utilizar."},415);
+   if(message==="MEDIA_AUDIT_PERSISTENCE_FAILED")return reply(json,{error:message},503);
+   return reply(json,{error:"MEDIA_INTEGRITY_VERIFICATION_FAILED",detail:message},503);
+  }
+ }
  if(list){
   const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='media_library_assets'").first();
   const migrationReady=Boolean(schema?.name);
   const rows=migrationReady
-   ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 200").bind(owner).all()
+   ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,sha256,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 200").bind(owner).all()
    :{results:[]};
   const legacy=await env.DB.prepare("SELECT id,kind,content_type,size_bytes,status,created_at FROM media_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 100").bind(owner).all().catch(()=>({results:[]}));
   const storageReady=migrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function");
