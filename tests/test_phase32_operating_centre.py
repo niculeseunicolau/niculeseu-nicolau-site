@@ -80,6 +80,11 @@ class Phase32OperatingCentreTests(unittest.TestCase):
         self.assertIn('privacy_notice_accepted: data.get("privacyConsent") === "on"', self.app)
         self.assertIn("não representa uma resposta automática", self.app)
 
+    def test_public_consent_gate_is_at_contact_boundary_not_model_router(self):
+        run_model = self.worker.split("async function runModel", 1)[1].split("const INDEPENDENT_VERIFIER_SCHEMA", 1)[0]
+        contact = self.worker.split('if(url.pathname==="/api/contact"&&request.method==="POST"){', 1)[1].split("const publicChatMatch=", 1)[0]
+        self.assertNotIn("body.privacy_notice_accepted", run_model)
+        self.assertIn("body.privacy_notice_accepted!==true", contact)
     def test_legal_documents_use_angolan_law_and_do_not_invent_identity(self):
         for marker in ("Lei n.º 22/11", "Lei n.º 23/11", "Lei n.º 15/03"):
             self.assertIn(marker, self.privacy)
