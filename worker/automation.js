@@ -225,7 +225,7 @@ export async function handleAgentAutomationRequest({ env, request, url, json, en
           "Entrega três prioridades, uma oportunidade principal, passos de validação, um desafio diário, conteúdo recomendado, métricas disponíveis e decisões do Fundador.",
           "Separa oportunidades pessoais, empresariais e conjuntas. Não inventes métricas ou rendimentos. Não contactar, publicar, candidatar-se, contratar ou gastar.",
           "SNAPSHOT OPERACIONAL: "+JSON.stringify(snapshot).slice(0,2200)
-        ].join("\\n"),
+        ].join("\n"),
         priority:"high",executionChannel:"advanced",
         semanticCriteria:["Snapshot e resultados reais separados de dados ausentes.","Oportunidades com fontes, elegibilidade, custos, pagamentos e riscos.","Plano diário com passos, desafio e indicadores sem prometer rendimento.","Separação pessoal/empresa e nenhuma acção externa."]
       });
@@ -238,7 +238,7 @@ export async function handleAgentAutomationRequest({ env, request, url, json, en
           "Prepara calendário editorial do dia, ganchos, copy, guiões curtos, CTA e prompts para Canva/Adobe e direcção visual para PRODUCER.",
           "Propõe um desafio de conteúdo e um teste mensurável. Sem baseline, propõe primeiro recolha de dados.",
           "Material interno para revisão; não cria rascunhos externos, não agenda e não publica."
-        ].join("\\n"),
+        ].join("\n"),
         priority:"normal",executionChannel:"advanced",parentTaskId:founder.task_id,
         semanticCriteria:["Conteúdo coerente com o briefing e fontes.","Prompts e formatos accionáveis por canal.","Sem publicação, agendamento ou contacto externo."]
       });
