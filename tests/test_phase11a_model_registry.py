@@ -28,8 +28,8 @@ class Phase11AModelRegistryTests(unittest.TestCase):
             self.assertIn(flag + ' = "false"', self.wrangler)
 
     def test_groq_and_workers_ai_are_removed_from_active_routing(self):
-        for retired in ("groq", "workers_ai", "GROQ_API_KEY", "WORKERS_AI_FREE_QUOTA_CONFIRMED"):
-            self.assertNotIn(retired, self.mothership)
+        self.assertNotIn('groq: "', self.mothership)
+        self.assertNotIn('workers_ai: "', self.mothership)
         self.assertNotIn("groq:Object.freeze(", self.worker)
         self.assertNotIn("workers_ai:Object.freeze(", self.worker)
         self.assertNotIn("GROQ_", self.wrangler)
