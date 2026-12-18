@@ -56,9 +56,9 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertNotIn("GenUI", loader)
         self.assertIn("production_migrations_blocked", self.worker)
 
-    def test_exactly_twelve_agent_roster_remains_the_contract(self):
-        self.assertIn("roster_expected:12", self.worker)
-        self.assertIn("A Pechoty mantém exactamente os 12 agentes oficiais", self.worker)
+    def test_twelve_company_agents_plus_one_personal_advisor_remain_the_contract(self):
+        self.assertIn("roster_expected:13", self.worker)
+        self.assertIn("A Pechoty mantém 12 agentes empresariais e um especialista pessoal", self.worker)
 
     def test_qwen_and_ollama_are_absent_from_runtime_configuration(self):
         runtime_files = list((ROOT / "worker").glob("*.js")) + [
