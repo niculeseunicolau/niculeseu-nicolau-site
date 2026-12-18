@@ -29,9 +29,9 @@ test("OpenRouter uses only the specifically verified free model for each channel
  assert.equal(modelAllowedForChannel("advanced","openrouter","openrouter/paid-model"),false);
 });
 
-test("Gemini 4 Argon is allowed only for advanced execution",()=>{
- assert.equal(modelAllowedForChannel("advanced","gemini","gemini-4-argon"),true);
- assert.equal(modelAllowedForChannel("standard","gemini","gemini-4-argon"),false);
+test("Gemini 4 Hydrogen is allowed only for advanced execution",()=>{
+ assert.equal(modelAllowedForChannel("advanced","gemini","gemini-4-hydrogen"),true);
+ assert.equal(modelAllowedForChannel("standard","gemini","gemini-4-hydrogen"),false);
 });
 
 test("Gemini 3.8 Flash can be explicitly selected only on STANDARD",()=>{
