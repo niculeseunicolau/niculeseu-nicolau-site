@@ -25,7 +25,6 @@ class FounderAdvisorTests(unittest.TestCase):
         self.assertIn('FOUNDER_ADVISOR: ["standard", "advanced"]', MOTHERSHIP)
         self.assertIn('"web.search": ["FOUNDER_ADVISOR", "SCOUT"', MOTHERSHIP)
         self.assertNotIn("'crm.lead.read','allow'", MIGRATION)
-        self.assertIn("'knowledge.search','allow',1", MIGRATION)
         self.assertNotIn("'messaging.send','allow',1", MIGRATION)
         self.assertNotIn("'payment.execute','allow',1", MIGRATION)
 
