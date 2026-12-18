@@ -35,7 +35,7 @@ import {
 } from "./worker/mothership.js";
 
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
-assert(Object.keys(AGENT_CAPABILITY_MATRIX).length === 12, "must keep exactly 12 baseline agents");
+assert(Object.keys(AGENT_CAPABILITY_MATRIX).length === 13, "must keep 12 company agents plus the dedicated Founder Advisor");
 assert(resolveExecutionChannel({agentCode:"MOTHER", title:"Resumo de pesquisa semanal"}) === "standard", "simple research should use standard");
 assert(resolveExecutionChannel({agentCode:"MOTHER", title:"Implementar arquitectura e integração do pipeline"}) === "advanced", "engineering work should use advanced");
 assert(resolveExecutionChannel({agentCode:"SCOUT", requestedChannel:"advanced"}) === "advanced", "authorized explicit channel should be accepted");
