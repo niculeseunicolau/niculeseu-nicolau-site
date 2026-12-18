@@ -8,3 +8,13 @@
 .form-note[data-state="error"]{color:#b42318}
 
 .institutional-contact{margin-top:28px!important;font-size:12px!important;line-height:1.9!important}.institutional-contact a{color:var(--blue);font-weight:700;text-decoration:none}.institutional-contact a:hover{text-decoration:underline}
+
+
+/* Legal consent and public policy pages */
+.privacy-consent{display:flex;align-items:flex-start;gap:11px;margin:2px 0 18px;font-size:12px;line-height:1.7;color:var(--muted,#64748b)}
+.privacy-consent input{flex:0 0 17px;width:17px;height:17px;margin:2px 0 0;accent-color:var(--blue)}
+.privacy-consent label{margin:0;display:inline;font-weight:500}
+.privacy-consent a{color:var(--blue);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.legal-footer-links{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.legal-footer-links a{color:inherit;font-size:11px;text-decoration:none}
+.legal-footer-links a:hover{text-decoration:underline}
