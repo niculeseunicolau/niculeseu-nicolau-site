@@ -68,6 +68,8 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("openai/gpt-oss-20b", worker)
         self.assertIn("GROQ_PAID_OVERAGE_DISABLED", worker)
         self.assertIn("GROQ_FREE_QUOTA_CONFIRMED", worker)
+        self.assertIn("max_completion_tokens", worker)
+        self.assertIn("reasoning_effort", worker)
         self.assertIn("integration.test_%", worker)
         self.assertIn("architecture.initialized", worker)
 
