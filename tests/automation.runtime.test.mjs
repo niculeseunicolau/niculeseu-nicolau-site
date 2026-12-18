@@ -117,6 +117,7 @@ test("automation sync can reclassify a previously blocked daily run after its pr
   assert.match(statement, /WHERE status NOT IN \('completed','cancelled','failed'\)/);
   assert.doesNotMatch(statement, /WHERE status NOT IN \('completed','cancelled','failed','blocked'\)/);
   assert.match(statement, /THEN 'blocked'/);
+  assert.match(statement, /THEN 'running'/);
   assert.match(statement, /THEN 'needs_human_review'/);
   assert.match(statement, /verification_status IN \('passed','needs_human_review'\)/);
 });
