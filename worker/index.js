@@ -1347,7 +1347,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  if(mediaResponse)return mediaResponse;
  const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
  if(pipelineResponse)return pipelineResponse;
- const automationResponse=await handleAgentAutomationRequest({env,request,url,json,enqueueTask:(agentCode,details)=>enqueueEventTask(env,agentCode,details),logEvent});
+ const automationResponse=await handleAgentAutomationRequest({env,request,url,json,session,enqueueTask:(agentCode,details)=>enqueueEventTask(env,agentCode,details),logEvent});
  if(automationResponse)return automationResponse;
  const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
  if(enableWebchatMatch&&request.method==="POST"){
