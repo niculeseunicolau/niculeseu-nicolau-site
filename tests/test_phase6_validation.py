@@ -66,8 +66,8 @@ class Phase6Validation(unittest.TestCase):
         self.assertNotIn("openai/gpt-oss-20b", worker)
         self.assertNotIn("GROQ_", worker)
         self.assertNotIn("WORKERS_AI_", worker)
-        self.assertIn("max_completion_tokens", worker)
-        self.assertIn("reasoning_effort", worker)
+        self.assertNotIn("api.groq.com", worker)
+        self.assertNotIn("env.AI.run", worker)
         self.assertIn("integration.test_%", worker)
         self.assertIn("architecture.initialized", worker)
 
