@@ -21,10 +21,10 @@ export async function cleanupOperationalRetention(env) {
         "UPDATE tasks SET status=CASE WHEN status IN ('pending','failed') THEN 'cancelled' ELSE status END, archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'), archived_by='retention_policy', archive_reason='retention_30_days', description='', result=NULL, result_json=NULL, last_error=NULL, updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE archived_at IS NULL AND status IN ('pending','failed','completed','cancelled') AND COALESCE(updated_at,created_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND (lease_expires_at IS NULL OR lease_expires_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
       ),
       env.DB.prepare(
-        "UPDATE task_runs SET input_text='[redacted: 30-day retention]',output_text=NULL,error_text=NULL WHERE status IN ('completed','failed') AND COALESCE(finished_at,started_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND task_id IN (SELECT id FROM tasks WHERE archived_by='retention_policy')"
+        "UPDATE task_runs SET input_text='[redacted: 30-day retention]',output_text=NULL,error_text=NULL WHERE status IN ('completed','failed') AND COALESCE(finished_at,started_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND task_id IN (SELECT id FROM tasks WHERE archived_by='retention_policy') AND (COALESCE(input_text,'')<>'[redacted: 30-day retention]' OR output_text IS NOT NULL OR error_text IS NOT NULL)"
       ),
       env.DB.prepare(
-        "UPDATE task_tool_executions SET arguments_summary_json='{}',result_json=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status IN ('completed','failed') AND COALESCE(finished_at,updated_at,created_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND task_id IN (SELECT id FROM tasks WHERE archived_by='retention_policy')"
+        "UPDATE task_tool_executions SET arguments_summary_json='{}',result_json=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status IN ('completed','failed') AND COALESCE(finished_at,updated_at,created_at) < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND task_id IN (SELECT id FROM tasks WHERE archived_by='retention_policy') AND (arguments_summary_json<>'{}' OR result_json IS NOT NULL OR error_text IS NOT NULL)"
       ),
       env.DB.prepare(
         "DELETE FROM department_messages WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"
