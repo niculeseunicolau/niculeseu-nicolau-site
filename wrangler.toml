@@ -5,12 +5,12 @@ workers_dev = true
 
 [observability]
 enabled = true
-head_sampling_rate = 1
+head_sampling_rate = 0.1
 redact_query_string = true
 
 [observability.logs]
 enabled = true
-head_sampling_rate = 1
+head_sampling_rate = 0.1
 invocation_logs = true
 persist = true
 
@@ -65,6 +65,13 @@ OPENROUTER_PAID_OVERAGE_DISABLED = "true"
 OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED = "false"
 OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "true"
 OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "true"
+GROQ_STANDARD_MODEL = "openai/gpt-oss-20b"
+GROQ_ADVANCED_MODEL = "openai/gpt-oss-120b"
+GROQ_FREE_QUOTA_CONFIRMED = "false"
+GROQ_BILLING_MODE = "unknown"
+GROQ_PAID_OVERAGE_DISABLED = "false"
+GROQ_MODEL_GPT_OSS_20B_FREE_CONFIRMED = "false"
+GROQ_MODEL_GPT_OSS_120B_FREE_CONFIRMED = "false"
 
 [[d1_databases]]
 binding = "DB"
@@ -80,6 +87,8 @@ binding = "AI"
 # wrangler secret put ZAI_API_KEY
 # wrangler secret put TAVILY_API_KEY
 # wrangler secret put OPENROUTER_API_KEY
+# Optional Groq secret; routing remains blocked until free quota and no-overage are confirmed.
+# wrangler secret put GROQ_API_KEY
 
 # Private media storage: R2 binding takes precedence when configured.
 # Cloudflare R2 remains optional and is not activated without a payment method.
@@ -138,6 +147,13 @@ OPENROUTER_PAID_OVERAGE_DISABLED = "true"
 OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED = "false"
 OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "false"
 OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "false"
+GROQ_STANDARD_MODEL = "openai/gpt-oss-20b"
+GROQ_ADVANCED_MODEL = "openai/gpt-oss-120b"
+GROQ_FREE_QUOTA_CONFIRMED = "false"
+GROQ_BILLING_MODE = "unknown"
+GROQ_PAID_OVERAGE_DISABLED = "false"
+GROQ_MODEL_GPT_OSS_20B_FREE_CONFIRMED = "false"
+GROQ_MODEL_GPT_OSS_120B_FREE_CONFIRMED = "false"
 
 [[previews.d1_databases]]
 binding = "DB"
