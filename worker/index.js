@@ -2,7 +2,7 @@ import { verifyTaskResult } from "./verification.js";
 import { dependencyReadySql, dependencyBlockedSql, formatDependencyContext } from "./dependency-gates.js";
 import { cleanupOperationalRetention } from "./retention.js";
 import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
-import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
+import { mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
@@ -2078,48 +2078,62 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   const testStartedAt=Date.now();
   try{
    if(provider==="backblaze_b2"){
-    if(env.MEDIA_BUCKET||!mediaStorageConfigured(env))return json({error:"BACKBLAZE_B2_NOT_ACTIVE",detail:"O B2 não está seleccionado como armazenamento activo neste Worker."},409);
+    if(!hasBackblazeB2Config(env))return json({error:"BACKBLAZE_B2_NOT_CONFIGURED",detail:"As credenciais S3 compatíveis do B2 não estão completas."},503);
     const asset=await env.DB.prepare("SELECT id,object_key,status FROM media_library_assets WHERE status IN ('stored','pending_upload') ORDER BY CASE status WHEN 'stored' THEN 0 ELSE 1 END,created_at DESC LIMIT 1").first();
     if(!asset)return json({error:"B2_TEST_ASSET_REQUIRED",detail:"Não existe um objecto registado para determinar o prefixo permitido para o teste temporário de escrita."},409);
-    const bucket=resolveMediaBucket(env);
-    if(!bucket||typeof bucket.head!=="function"||typeof bucket.get!=="function"||typeof bucket.delete!=="function"||typeof bucket.createMultipartUpload!=="function")return json({error:"B2_MULTIPART_READ_TEST_UNAVAILABLE"},503);
+    const bucket=createBackblazeB2Adapter(env);
     const sourceKey=String(asset.object_key||"");
     const slash=sourceKey.lastIndexOf("/");
     const prefix=slash>=0?sourceKey.slice(0,slash+1):"";
-    const testKey=prefix+".pechoty-multipart-check-"+crypto.randomUUID()+".txt";
+    const putKey=prefix+".pechoty-put-check-"+crypto.randomUUID()+".txt";
+    const multipartKey=prefix+".pechoty-multipart-check-"+crypto.randomUUID()+".txt";
     const abortKey=prefix+".pechoty-abort-check-"+crypto.randomUUID()+".tmp";
-    const payload="PECHOTY_B2_MULTIPART_READ_CHECK";
+    const payload="PECHOTY_B2_READ_WRITE_DELETE_CHECK";
     const payloadBytes=new TextEncoder().encode(payload);
-    let upload=null,abortUpload=null,objectCreated=false;
+    let putCreated=false,multipartCreated=false,upload=null,abortUpload=null;
     try{
-     upload=await bucket.createMultipartUpload(testKey,{httpMetadata:{contentType:"text/plain"}});
+     await bucket.put(putKey,payloadBytes,{httpMetadata:{contentType:"text/plain"}});
+     putCreated=true;
+     const putHead=await bucket.head(putKey);
+     if(!putHead||putHead.size!==payloadBytes.byteLength)throw new Error("B2_PUT_HEAD_VERIFY_FAILED");
+     const putObject=await bucket.get(putKey);
+     if(!putObject)throw new Error("B2_PUT_GET_VERIFY_MISSING");
+     const putReadBack=new TextDecoder().decode(new Uint8Array(await putObject.arrayBuffer()));
+     if(putReadBack!==payload)throw new Error("B2_PUT_GET_VERIFY_MISMATCH");
+     await bucket.delete(putKey);
+     putCreated=false;
+
+     upload=await bucket.createMultipartUpload(multipartKey,{httpMetadata:{contentType:"text/plain"}});
      const part=await upload.uploadPart(1,payloadBytes);
      await upload.complete([{partNumber:1,etag:part.etag}]);
      upload=null;
-     objectCreated=true;
-     const head=await bucket.head(testKey);
-     if(!head||head.size!==payloadBytes.byteLength)throw new Error("B2_MULTIPART_HEAD_VERIFY_FAILED");
-     const object=await bucket.get(testKey);
-     if(!object)throw new Error("B2_MULTIPART_GET_VERIFY_MISSING");
-     const readBack=new TextDecoder().decode(new Uint8Array(await object.arrayBuffer()));
-     if(readBack!==payload)throw new Error("B2_MULTIPART_GET_VERIFY_MISMATCH");
-     await bucket.delete(testKey);
-     objectCreated=false;
+     multipartCreated=true;
+     const multipartHead=await bucket.head(multipartKey);
+     if(!multipartHead||multipartHead.size!==payloadBytes.byteLength)throw new Error("B2_MULTIPART_HEAD_VERIFY_FAILED");
+     const multipartObject=await bucket.get(multipartKey);
+     if(!multipartObject)throw new Error("B2_MULTIPART_GET_VERIFY_MISSING");
+     const multipartReadBack=new TextDecoder().decode(new Uint8Array(await multipartObject.arrayBuffer()));
+     if(multipartReadBack!==payload)throw new Error("B2_MULTIPART_GET_VERIFY_MISMATCH");
+     await bucket.delete(multipartKey);
+     multipartCreated=false;
+
      abortUpload=await bucket.createMultipartUpload(abortKey,{httpMetadata:{contentType:"text/plain"}});
      await abortUpload.abort();
      abortUpload=null;
-     const diagnostic="CreateMultipartUpload, UploadPart, CompleteMultipartUpload, HeadObject, GetObject, DeleteObject e AbortMultipartUpload autorizados. Conteúdo devolvido e comparado com o original.";
-     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: envio multipart, leitura integral, remoção e cancelamento autorizados",payload:{provider:"backblaze_b2",asset_id:asset.id,multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",prefix,diagnostic}});
-     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",test_object_removed:true,diagnostic});
+     const diagnostic="PutObject, HeadObject, GetObject, DeleteObject, CreateMultipartUpload, UploadPart, CompleteMultipartUpload e AbortMultipartUpload autorizados; os dois objectos temporários foram lidos e removidos.";
+     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: escrita simples, multipart, leitura e remoção confirmadas",payload:{provider:"backblaze_b2",asset_id:asset.id,simple_put_status:"success",multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",prefix,diagnostic}});
+     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,simple_put_status:"success",multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",temporary_objects_removed:true,diagnostic});
     }catch(error){
      const cleanupErrors=[];
      if(upload)await upload.abort().catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
      if(abortUpload)await abortUpload.abort().catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
-     if(objectCreated)await bucket.delete(testKey).then(()=>{objectCreated=false}).catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
+     await bucket.delete(putKey).then(()=>{putCreated=false}).catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
+     await bucket.delete(multipartKey).then(()=>{multipartCreated=false}).catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
      const detail=String(error?.message||error).slice(0,400);
      const diagnosis=/InvalidAccessKeyId|Malformed Access Key Id/i.test(detail)?"O B2 rejeitou o identificador da chave. Confirme que B2_KEY_ID contém o ID de uma Application Key criada manualmente para a API S3; a chave principal da conta não é aceite. Não partilhe a chave secreta.":/PUT_OBJECT_FAILED:403|UPLOAD_PART_FAILED:403|CREATE_MULTIPART_FAILED:403|COMPLETE_MULTIPART_FAILED:403|ABORT_MULTIPART_FAILED:403/i.test(detail)?"A chave não tem permissão writeFiles para o bucket e prefixo deste ficheiro. Essa permissão inclui criação, envio, conclusão e cancelamento de envios multipart.":/GET_OBJECT_FAILED:403|HEAD_OBJECT_FAILED:403/i.test(detail)?"A chave não tem permissão readFiles para consultar metadados e descarregar o conteúdo do ficheiro.":/DELETE_OBJECT_FAILED:403/i.test(detail)?"A chave necessita das permissões writeFiles e deleteFiles para remover objectos pela API S3 compatível.":/SignatureDoesNotMatch/i.test(detail)?"A assinatura AWS V4 foi rejeitada. Confirme o B2_KEY_ID, a chave de aplicação, a região e o endpoint configurado.":"O teste completo de armazenamento falhou. Verifique o código B2 apresentado e as permissões da Application Key.";
-     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis,prefix,cleanup_errors:cleanupErrors,temporary_object_removed:!objectCreated,multipart_sessions_closed:!upload&&!abortUpload}}).catch(()=>{});
-     return json({ok:false,provider:"backblaze_b2",error:"B2 multipart/read/delete test failed",detail,diagnosis,test_object_removed:!objectCreated,multipart_sessions_closed:!upload&&!abortUpload,cleanup_errors:cleanupErrors},502);
+     const temporaryObjectsRemoved=!putCreated&&!multipartCreated&&cleanupErrors.length===0;
+     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis,prefix,cleanup_errors:cleanupErrors,temporary_objects_removed:temporaryObjectsRemoved,multipart_sessions_closed:!upload&&!abortUpload}}).catch(()=>{});
+     return json({ok:false,provider:"backblaze_b2",error:"B2 diagnostic failed",detail,diagnosis,temporary_objects_removed:temporaryObjectsRemoved,multipart_sessions_closed:!upload&&!abortUpload,cleanup_errors:cleanupErrors},502);
     }
    }
    if(provider==="tavily"){
@@ -2499,7 +2513,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
    tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),state:!env.TAVILY_API_KEY?"NÃO CONFIGURADO":!tavilyFreeOnlyAllowed(env)?"CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA":status("tavily",true).state,mode:"Pesquisa web para SCOUT; outros agentes só quando a fonte externa estiver autorizada",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
    openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"},
-   backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=!env.MEDIA_BUCKET&&mediaStorageConfigured(env);return {provider:"backblaze_b2",configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:env.MEDIA_BUCKET?"R2 activo · B2 não seleccionado":!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · ESCRITA/LEITURA/REMOÇÃO":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · TESTE PENDENTE",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Teste de escrita, leitura e remoção ainda não executado."};})(),
+   backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=hasBackblazeB2Config(env),active=!env.MEDIA_BUCKET&&configured;return {provider:"backblaze_b2",configured,active,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · ESCRITA/LEITURA/REMOÇÃO":last?.status==="failed"?"TESTADO · INDISPONÍVEL":active?"B2 PRIMÁRIO · TESTE PENDENTE":"R2 PRIMÁRIO · B2 DISPONÍVEL PARA DIAGNÓSTICO",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Diagnóstico B2 independente ainda não executado."};})(),
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
    notion:(()=>{const last=latest.notion||null,configured=Boolean(env.NOTION_API_KEY);return {configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · TESTE PENDENTE",mode:"Pesquisa de páginas autorizadas; modo somente leitura",writes_enabled:false,api_version:"2022-06-28"};})()
   }});
