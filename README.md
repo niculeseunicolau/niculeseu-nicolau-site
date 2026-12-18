@@ -38,7 +38,8 @@ As secções mantêm os seus IDs, permissões, carregadores e contratos de API; 
 
 | Agente | Responsabilidade principal |
 |---|---|
-| MOTHER — IA Mãe | Direcção operacional, decomposição de objectivos, atribuição e supervisão |\n| FOUNDER_ADVISOR | Especialista pessoal do Fundador: oportunidades, rendimento, marca pessoal, metas e desafios; separado da operação empresarial |
+| MOTHER — IA Mãe | Direcção operacional, decomposição de objectivos, atribuição e supervisão |
+| FOUNDER_ADVISOR | Especialista pessoal do Fundador: oportunidades, rendimento, marca pessoal, metas e desafios; separado da operação empresarial |
 | SCOUT | Pesquisa e recolha de informação pública |
 | RESEARCH | Método de pesquisa, fontes e verificação |
 | ANALYST | Métricas, avaliação, controlo de qualidade e evidência |
