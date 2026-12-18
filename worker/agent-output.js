@@ -1,0 +1,123 @@
+const DELIVERY_TYPES = new Set(["document","copy","campaign","workflow","crm_operation","analysis","other"]);
+const DELIVERY_TYPE_ALIASES = Object.freeze({
+  doc: "document",
+  report: "document",
+  proposal_document: "document",
+  memo: "document",
+  article: "copy",
+  post: "copy",
+  caption: "copy",
+  social_post: "copy",
+  social_media_post: "copy",
+  copywriting: "copy",
+  script: "copy",
+  marketing_campaign: "campaign",
+  advertising_campaign: "campaign",
+  campaign_plan: "campaign",
+  funnel: "campaign",
+  process: "workflow",
+  process_flow: "workflow",
+  workflow_plan: "workflow",
+  procedure: "workflow",
+  crm: "crm_operation",
+  lead_operation: "crm_operation",
+  customer_operation: "crm_operation",
+  research: "analysis",
+  diagnosis: "analysis",
+  diagnostic: "analysis",
+  summary: "analysis",
+  evaluation: "analysis",
+  assessment: "analysis",
+  strategy: "analysis",
+  insight: "analysis",
+  insights: "analysis",
+  misc: "other"
+});
+
+function extractObject(source) {
+  const text = String(source || "").trim();
+  for (let start = text.indexOf("{"); start >= 0; start = text.indexOf("{", start + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let index = start; index < text.length; index += 1) {
+      const char = text[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') inString = true;
+      else if (char === "{") depth += 1;
+      else if (char === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          try {
+            const value = JSON.parse(text.slice(start, index + 1));
+            if (value && typeof value === "object" && !Array.isArray(value)) return value;
+          } catch {
+            break;
+          }
+        }
+      }
+    }
+  }
+  throw new Error("AGENT_ACTION_PLAN_INVALID");
+}
+
+function normalizeType(value) {
+  const key = typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/g, "_") : "";
+  if (DELIVERY_TYPES.has(key)) return { type: key, changed: false };
+  return { type: DELIVERY_TYPE_ALIASES[key] || "analysis", changed: true };
+}
+
+export function parseAgentActionPlan(value, allowedTools = []) {
+  const parsed = typeof value === "string" ? extractObject(value) : value;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("AGENT_ACTION_PLAN_INVALID");
+  }
+
+  const rawType = parsed.deliverable_type ?? parsed.type ?? parsed.category;
+  const normalized = normalizeType(rawType);
+  const deliverable = parsed.deliverable ?? parsed.output ?? parsed.content ?? parsed.result ?? parsed.answer;
+  if (typeof deliverable !== "string" || deliverable.trim().length < 80) {
+    throw new Error("AGENT_DELIVERABLE_INCOMPLETE");
+  }
+
+  const rawCalls = parsed.tool_calls ?? parsed.actions ?? [];
+  if (!Array.isArray(rawCalls) || rawCalls.length > 5) {
+    throw new Error("AGENT_TOOL_CALLS_INVALID");
+  }
+
+  const rawNotes = parsed.notes ?? parsed.comments ?? [];
+  const notes = typeof rawNotes === "string" ? [rawNotes] : rawNotes;
+  if (!Array.isArray(notes) || !notes.every((item) => typeof item === "string")) {
+    throw new Error("AGENT_NOTES_INVALID");
+  }
+
+  const permitted = new Set(allowedTools.map((item) => typeof item === "string" ? item : item?.tool_key).filter(Boolean));
+  const calls = rawCalls.map((call) => {
+    const tool = call?.tool ?? call?.name;
+    const args = call?.arguments ?? call?.args ?? {};
+    if (!call || typeof call !== "object" || typeof tool !== "string" || !permitted.has(tool)) {
+      throw new Error("AGENT_TOOL_NOT_AUTHORIZED: " + String(tool || "unknown"));
+    }
+    if (!args || typeof args !== "object" || Array.isArray(args)) {
+      throw new Error("AGENT_TOOL_ARGUMENTS_INVALID: " + tool);
+    }
+    return { tool, arguments: args };
+  });
+
+  const resultNotes = notes.slice(0, 10).map((item) => item.trim().slice(0, 500));
+  if (normalized.changed) {
+    resultNotes.unshift("O formato da entrega foi ajustado automaticamente para uma categoria reconhecida.");
+  }
+
+  return {
+    deliverable_type: normalized.type,
+    deliverable: deliverable.trim(),
+    tool_calls: calls,
+    notes: resultNotes.slice(0, 10)
+  };
+}

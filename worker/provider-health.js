@@ -1,3 +1,16 @@
+export function providerShouldOpenCircuitImmediately(error){
+ const status=Number.isInteger(error?.status)?error.status:null;
+ return status===429||status===503;
+}
+export function providerCooldownSeconds(error,configuredSeconds=90){
+ const base=Math.min(900,Math.max(15,Math.floor(Number(configuredSeconds)||90)));
+ const status=Number.isInteger(error?.status)?error.status:null;
+ const message=String(error?.message||error||"");
+ if(status===429)return Math.max(base,300);
+ if(status===503)return Math.max(base,120);
+ if(/timeout|timed out|aborted/i.test(message))return Math.max(base,180);
+ return base;
+}
 export async function providerCircuitIsOpen(env,provider,channel){
  try{
   const row=await env.DB.prepare("SELECT circuit_open_until FROM provider_health WHERE provider=? AND channel=?").bind(provider,channel).first();
@@ -11,13 +24,14 @@ export async function recordProviderHealth(env,provider,channel,success,latencyM
  try{
   if(!env.DB)return false;
   const threshold=Math.min(10,Math.max(2,Math.floor(Number(env.AI_CIRCUIT_BREAKER_FAILURES)||4)));
-  const cooldown=Math.min(900,Math.max(15,Math.floor(Number(env.AI_CIRCUIT_BREAKER_COOLDOWN_SECONDS)||90)));
+  const cooldown=providerCooldownSeconds(error,env.AI_CIRCUIT_BREAKER_COOLDOWN_SECONDS);
   const latency=Math.max(0,Math.min(120000,Math.floor(Number(latencyMs)||0)));
   if(success){
    await env.DB.prepare("INSERT INTO provider_health(provider,channel,consecutive_failures,failures_total,successes_total,last_attempt_at,last_success_at,last_latency_ms,last_status_code,last_error,circuit_open_until) VALUES(?,?,0,0,1,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'),?,NULL,NULL,NULL) ON CONFLICT(provider,channel) DO UPDATE SET consecutive_failures=0,successes_total=successes_total+1,last_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_success_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_latency_ms=excluded.last_latency_ms,last_status_code=NULL,last_error=NULL,circuit_open_until=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(provider,channel,latency).run();
   }else{
    const status=Number.isInteger(error?.status)?error.status:null,detail=String(error?.message||error||"provider request failed").slice(0,500);
-   await env.DB.prepare("INSERT INTO provider_health(provider,channel,consecutive_failures,failures_total,successes_total,last_attempt_at,last_latency_ms,last_status_code,last_error,circuit_open_until) VALUES(?,?,1,1,0,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?,?,?,CASE WHEN 1>=? THEN datetime('now','+'||?||' seconds') ELSE NULL END) ON CONFLICT(provider,channel) DO UPDATE SET consecutive_failures=consecutive_failures+1,failures_total=failures_total+1,last_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_latency_ms=excluded.last_latency_ms,last_status_code=excluded.last_status_code,last_error=excluded.last_error,circuit_open_until=CASE WHEN consecutive_failures+1>=? THEN datetime('now','+'||?||' seconds') ELSE circuit_open_until END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(provider,channel,latency,status,detail,threshold,cooldown,threshold,cooldown).run();
+   const openImmediately=providerShouldOpenCircuitImmediately(error)?1:0;
+   await env.DB.prepare("INSERT INTO provider_health(provider,channel,consecutive_failures,failures_total,successes_total,last_attempt_at,last_latency_ms,last_status_code,last_error,circuit_open_until) VALUES(?,?,1,1,0,strftime('%Y-%m-%dT%H:%M:%fZ','now'),?,?,?,CASE WHEN 1>=? OR ?=1 THEN datetime('now','+'||?||' seconds') ELSE NULL END) ON CONFLICT(provider,channel) DO UPDATE SET consecutive_failures=consecutive_failures+1,failures_total=failures_total+1,last_attempt_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),last_latency_ms=excluded.last_latency_ms,last_status_code=excluded.last_status_code,last_error=excluded.last_error,circuit_open_until=CASE WHEN consecutive_failures+1>=? OR ?=1 THEN datetime('now','+'||?||' seconds') ELSE circuit_open_until END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(provider,channel,latency,status,detail,threshold,openImmediately,cooldown,threshold,openImmediately,cooldown).run();
   }
   return true;
  }catch{return false}

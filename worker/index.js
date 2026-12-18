@@ -5,6 +5,7 @@ import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
+import { parseAgentActionPlan } from "./agent-output.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText, extractWorkersAiText } from "./usage.js";
@@ -361,7 +362,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  const profile=getAgentOperatingProfile(agent.code);
  const lines=["MODO "+mode.toUpperCase()+" — PECHOTY ENTERTAINMENT","IDENTIDADE: "+agent.name+" ("+agent.code+")","DEPARTAMENTO: "+agent.department,"MISSÃO: "+profile.mission,"FINALIDADE REGISTADA: "+(agent.purpose||""),"METODOLOGIA OBRIGATÓRIA:\n- "+profile.method.join("\n- "),"FORMATO OBRIGATÓRIO DA ENTREGA:\n- "+profile.deliverable.join("\n- "),"CRITÉRIOS DE ACEITAÇÃO:\n- "+profile.gate.join("\n- "),"COMPETÊNCIAS: "+(agent.skills_json||agent.competencies_json||"[]"),"INSTRUÇÕES EXISTENTES: "+(agent.instructions||""),"CONTEXTO EMPRESARIAL APROVADO:\n"+(context||"Não foi fornecido contexto empresarial aprovado. Não inventes políticas, preços, serviços ou compromissos.")];
  if(profile.web_research)lines.push("PESQUISA WEB OBRIGATÓRIA: utiliza a ferramenta web.search autorizada nesta execução. Cita apenas resultados efectivamente devolvidos pela ferramenta, com título, URL, excerto e data quando disponível. Se a ferramenta não estiver configurada, falhar ou não devolver fontes, declara a pesquisa bloqueada; nunca fabriques referências.");
- lines.push("TAREFA:\n"+task,"REGRAS GERAIS: responde em português; separa factos, hipóteses e recomendações; mostra fórmulas e cálculos quando aplicável; assinala dados em falta; nunca inventes clientes, métricas, fontes, preços ou resultados; não declares publicação, contacto, pagamento, contratação ou execução externa sem evidência.");
+ lines.push("TAREFA:\n"+task,"LINGUAGEM PARA A DIRECÇÃO: escreve em português claro, natural e profissional, adequado a quem dirige a empresa e não precisa de conhecer programação. Usa frases curtas. Não mostres códigos internos, nomes de eventos do sistema, nomes de tabelas, mensagens de erro ou siglas sem explicação. Quando um termo técnico for indispensável, explica-o imediatamente numa frase simples. Começa pela conclusão e pelo impacto para a empresa; depois apresenta o que foi feito, o resultado comprovável e o que ainda depende de decisão. REGRAS GERAIS: separa factos, hipóteses e recomendações; mostra fórmulas e cálculos quando aplicável; assinala dados em falta; nunca inventes clientes, métricas, fontes, preços ou resultados; não declares publicação, contacto, pagamento, contratação ou execução externa sem evidência.");
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
@@ -568,22 +569,6 @@ function stableJson(value){
  if(Array.isArray(value))return "["+value.map(stableJson).join(",")+"]";
  if(value&&typeof value==="object")return "{"+Object.keys(value).sort().map(key=>JSON.stringify(key)+":"+stableJson(value[key])).join(",")+"}";
  return JSON.stringify(value);
-}
-function parseAgentActionPlan(value,allowedTools=[]){
- const parsed=typeof value==="string"?extractJsonObject(value):value;
- if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error("AGENT_ACTION_PLAN_INVALID");
- const types=["document","copy","campaign","workflow","crm_operation","analysis","other"];
- if(!types.includes(parsed.deliverable_type))throw new Error("AGENT_DELIVERABLE_TYPE_INVALID");
- if(typeof parsed.deliverable!=="string"||parsed.deliverable.trim().length<80)throw new Error("AGENT_DELIVERABLE_INCOMPLETE");
- if(!Array.isArray(parsed.tool_calls)||parsed.tool_calls.length>5)throw new Error("AGENT_TOOL_CALLS_INVALID");
- if(!Array.isArray(parsed.notes)||!parsed.notes.every(x=>typeof x==="string"))throw new Error("AGENT_NOTES_INVALID");
- const permitted=new Set(allowedTools.map(x=>x.tool_key));
- const calls=parsed.tool_calls.map(call=>{
-  if(!call||typeof call!=="object"||typeof call.tool!=="string"||!permitted.has(call.tool))throw new Error("AGENT_TOOL_NOT_AUTHORIZED: "+String(call&&call.tool||"unknown"));
-  if(!call.arguments||typeof call.arguments!=="object"||Array.isArray(call.arguments))throw new Error("AGENT_TOOL_ARGUMENTS_INVALID: "+call.tool);
-  return {tool:call.tool,arguments:call.arguments};
- });
- return {deliverable_type:parsed.deliverable_type,deliverable:parsed.deliverable.trim(),tool_calls:calls,notes:parsed.notes.slice(0,10).map(x=>x.slice(0,500))};
 }
 async function loadAgentTools(env,agentId,channel="standard",agentCode=""){
  const result=await env.DB.prepare("SELECT c.tool_key,c.description,c.input_schema_json,c.risk_level FROM agent_tool_catalog c JOIN agent_tool_permissions p ON p.tool_key=c.tool_key WHERE p.agent_id=? AND p.permission='allow' AND p.enabled=1 AND c.enabled=1 AND c.requires_human_approval=0 ORDER BY c.tool_key").bind(agentId).all();
@@ -932,16 +917,18 @@ async function executeTask(env,taskId,triggerType="manual"){
   const message=String(error.message||error).slice(0,1000);
   if(claimed){
    const permanent=/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
-   await env.DB.prepare("UPDATE tasks SET status='failed',last_error=CASE WHEN ?=1 THEN 'PERMANENT: '||? ELSE ? END,available_at=CASE WHEN ?=1 THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,(1 << attempt_count))||' minutes') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(permanent?1:0,message,message,permanent?1:0,taskId).run().catch(()=>{});
+   const providerBackoff=/\b429\b|\b503\b|rate.?limit|quota|overload|timed?\s*out|timeout|aborted/i.test(message);
+   await env.DB.prepare("UPDATE tasks SET status='failed',last_error=CASE WHEN ?=1 THEN 'PERMANENT: '||? ELSE ? END,available_at=CASE WHEN ?=1 THEN NULL WHEN ?=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,10*attempt_count)||' minutes') ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,(1 << attempt_count))||' minutes') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(permanent?1:0,message,message,permanent?1:0,providerBackoff?1:0,taskId).run().catch(()=>{});
   }
   if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(message,runId).run().catch(()=>{});
    const mediaLink=await env.DB.prepare("SELECT analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
    if(mediaLink?.analysis_id)await env.DB.prepare("UPDATE media_asset_analyses SET status='failed',review_note=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,1000),mediaLink.analysis_id).run().catch(()=>{});
    if(mediaLink?.draft_id)await env.DB.prepare("UPDATE media_asset_drafts SET status='failed',metadata_json=json_set(metadata_json,'$.execution_error',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,500),mediaLink.draft_id).run().catch(()=>{});
   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message.slice(0,300),trigger:triggerType}}).catch(()=>{});
-  const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
-  if(failedTask&&failedTask.code&&failedTask.code!=="MOTHER"){
-   await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":"+Number(failedTask.attempt_count||0),title:"Diagnosticar falha numa tarefa",priority:"high",description:"A tarefa "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") falhou na tentativa "+Number(failedTask.attempt_count||0)+". Erro técnico: "+message.slice(0,500)+". Analisa a causa, classifica como recuperável ou permanente e propõe uma correcção. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
+  const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,t.max_attempts,t.status,t.last_error,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
+  const terminalFailure=failedTask&&failedTask.status==="failed"&&(Number(failedTask.attempt_count||0)>=Number(failedTask.max_attempts||3)||String(failedTask.last_error||"").startsWith("PERMANENT:"));
+  if(terminalFailure&&failedTask.code&&failedTask.code!=="MOTHER"){
+   await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":final",title:"Rever trabalho não concluído",priority:"high",description:"O trabalho "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") terminou sem sucesso após esgotar as tentativas permitidas ou por um bloqueio definitivo. Erro técnico: "+message.slice(0,500)+". Identifica a causa em linguagem clara, classifica o que pode ser corrigido e prepara uma recomendação. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem uma nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
   }
   return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
  }
@@ -1991,28 +1978,44 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     const asset=await env.DB.prepare("SELECT id,object_key,status FROM media_library_assets WHERE status IN ('stored','pending_upload') ORDER BY CASE status WHEN 'stored' THEN 0 ELSE 1 END,created_at DESC LIMIT 1").first();
     if(!asset)return json({error:"B2_TEST_ASSET_REQUIRED",detail:"Não existe um objecto registado para determinar o prefixo permitido para o teste temporário de escrita."},409);
     const bucket=resolveMediaBucket(env);
-    if(!bucket||typeof bucket.head!=="function"||typeof bucket.put!=="function"||typeof bucket.delete!=="function")return json({error:"B2_WRITE_TEST_UNAVAILABLE"},503);
+    if(!bucket||typeof bucket.head!=="function"||typeof bucket.get!=="function"||typeof bucket.delete!=="function"||typeof bucket.createMultipartUpload!=="function")return json({error:"B2_MULTIPART_READ_TEST_UNAVAILABLE"},503);
     const sourceKey=String(asset.object_key||"");
     const slash=sourceKey.lastIndexOf("/");
     const prefix=slash>=0?sourceKey.slice(0,slash+1):"";
-    const testKey=prefix+".pechoty-write-check-"+crypto.randomUUID()+".txt";
-    let created=false;
+    const testKey=prefix+".pechoty-multipart-check-"+crypto.randomUUID()+".txt";
+    const abortKey=prefix+".pechoty-abort-check-"+crypto.randomUUID()+".tmp";
+    const payload="PECHOTY_B2_MULTIPART_READ_CHECK";
+    const payloadBytes=new TextEncoder().encode(payload);
+    let upload=null,abortUpload=null,objectCreated=false;
     try{
-     await bucket.put(testKey,"PECHOTY_B2_WRITE_CHECK",{httpMetadata:{contentType:"text/plain"}});
-     created=true;
+     upload=await bucket.createMultipartUpload(testKey,{httpMetadata:{contentType:"text/plain"}});
+     const part=await upload.uploadPart(1,payloadBytes);
+     await upload.complete([{partNumber:1,etag:part.etag}]);
+     upload=null;
+     objectCreated=true;
      const head=await bucket.head(testKey);
-     if(!head)throw new Error("B2_WRITE_VERIFY_MISSING");
+     if(!head||head.size!==payloadBytes.byteLength)throw new Error("B2_MULTIPART_HEAD_VERIFY_FAILED");
+     const object=await bucket.get(testKey);
+     if(!object)throw new Error("B2_MULTIPART_GET_VERIFY_MISSING");
+     const readBack=new TextDecoder().decode(new Uint8Array(await object.arrayBuffer()));
+     if(readBack!==payload)throw new Error("B2_MULTIPART_GET_VERIFY_MISMATCH");
      await bucket.delete(testKey);
-     created=false;
-     const diagnostic="PutObject, HeadObject e DeleteObject autorizados no mesmo prefixo do ficheiro real.";
-     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: escrita, leitura e remoção autorizadas",payload:{provider:"backblaze_b2",asset_id:asset.id,write_status:"success",head_status:"success",delete_status:"success",prefix,diagnostic}});
-     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,write_status:"success",head_status:"success",delete_status:"success",test_object_removed:true,response:diagnostic});
+     objectCreated=false;
+     abortUpload=await bucket.createMultipartUpload(abortKey,{httpMetadata:{contentType:"text/plain"}});
+     await abortUpload.abort();
+     abortUpload=null;
+     const diagnostic="CreateMultipartUpload, UploadPart, CompleteMultipartUpload, HeadObject, GetObject, DeleteObject e AbortMultipartUpload autorizados. Conteúdo devolvido e comparado com o original.";
+     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: envio multipart, leitura integral, remoção e cancelamento autorizados",payload:{provider:"backblaze_b2",asset_id:asset.id,multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",prefix,diagnostic}});
+     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",test_object_removed:true,diagnostic});
     }catch(error){
-     if(created)await bucket.delete(testKey).catch(()=>{});
+     const cleanupErrors=[];
+     if(upload)await upload.abort().catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
+     if(abortUpload)await abortUpload.abort().catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
+     if(objectCreated)await bucket.delete(testKey).then(()=>{objectCreated=false}).catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
      const detail=String(error?.message||error).slice(0,400);
-     const diagnosis=/PUT_OBJECT_FAILED:403/i.test(detail)?"O B2 permite a verificação anterior, mas bloqueia escrita. A Application Key precisa de writeFiles no bucket e no prefixo usado pelo ficheiro.":/HEAD_OBJECT_FAILED:403/i.test(detail)?"A Application Key não tem readFiles no prefixo do objecto.":/DELETE_OBJECT_FAILED:403/i.test(detail)?"A Application Key não tem deleteFiles para remover o objecto de teste.":/SignatureDoesNotMatch/i.test(detail)?"A assinatura AWS V4 foi rejeitada. Confirme B2_KEY_ID, B2_APPLICATION_KEY, região e endpoint.":"Verifique o código de erro devolvido pelo B2 e as permissões da Application Key.";
-     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis,prefix}}).catch(()=>{});
-     return json({ok:false,provider:"backblaze_b2",error:"B2 write/read/delete test failed",detail,diagnosis,test_object_removed:!created},502);
+     const diagnosis=/InvalidAccessKeyId|Malformed Access Key Id/i.test(detail)?"O B2 rejeitou o identificador da chave. Confirme que B2_KEY_ID contém o ID de uma Application Key criada manualmente para a API S3; a chave principal da conta não é aceite. Não partilhe a chave secreta.":/PUT_OBJECT_FAILED:403|UPLOAD_PART_FAILED:403|CREATE_MULTIPART_FAILED:403|COMPLETE_MULTIPART_FAILED:403|ABORT_MULTIPART_FAILED:403/i.test(detail)?"A chave não tem permissão writeFiles para o bucket e prefixo deste ficheiro. Essa permissão inclui criação, envio, conclusão e cancelamento de envios multipart.":/GET_OBJECT_FAILED:403|HEAD_OBJECT_FAILED:403/i.test(detail)?"A chave não tem permissão readFiles para consultar metadados e descarregar o conteúdo do ficheiro.":/DELETE_OBJECT_FAILED:403/i.test(detail)?"A chave necessita das permissões writeFiles e deleteFiles para remover objectos pela API S3 compatível.":/SignatureDoesNotMatch/i.test(detail)?"A assinatura AWS V4 foi rejeitada. Confirme o B2_KEY_ID, a chave de aplicação, a região e o endpoint configurado.":"O teste completo de armazenamento falhou. Verifique o código B2 apresentado e as permissões da Application Key.";
+     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis,prefix,cleanup_errors:cleanupErrors,temporary_object_removed:!objectCreated,multipart_sessions_closed:!upload&&!abortUpload}}).catch(()=>{});
+     return json({ok:false,provider:"backblaze_b2",error:"B2 multipart/read/delete test failed",detail,diagnosis,test_object_removed:!objectCreated,multipart_sessions_closed:!upload&&!abortUpload,cleanup_errors:cleanupErrors},502);
     }
    }
    if(provider==="tavily"){

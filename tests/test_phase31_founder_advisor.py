@@ -40,12 +40,20 @@ class FounderAdvisorTests(unittest.TestCase):
         self.assertIn("triggerCompanyOpening()", ADMIN)
         self.assertIn("companyOpeningNotice", ADMIN)
 
-    def test_backblaze_diagnostic_checks_write_read_and_delete(self):
-        self.assertIn('bucket.put(testKey,"PECHOTY_B2_WRITE_CHECK"', WORKER)
-        self.assertIn("const head=await bucket.head(testKey)", WORKER)
-        self.assertIn("await bucket.delete(testKey)", WORKER)
-        self.assertIn("B2_WRITE_VERIFY_MISSING", WORKER)
-        self.assertIn("TESTADO · ESCRITA/LEITURA/REMOÇÃO", WORKER)
+    def test_backblaze_diagnostic_checks_multipart_read_and_abort(self):
+        self.assertIn('bucket.createMultipartUpload(testKey', WORKER)
+        self.assertIn('upload.uploadPart(1,payloadBytes)', WORKER)
+        self.assertIn('upload.complete([{partNumber:1,etag:part.etag}])', WORKER)
+        self.assertIn('const head=await bucket.head(testKey)', WORKER)
+        self.assertIn('const object=await bucket.get(testKey)', WORKER)
+        self.assertIn('object.arrayBuffer()', WORKER)
+        self.assertIn('await bucket.delete(testKey)', WORKER)
+        self.assertIn('bucket.createMultipartUpload(abortKey', WORKER)
+        self.assertIn('await abortUpload.abort()', WORKER)
+        self.assertIn('InvalidAccessKeyId|Malformed Access Key Id', WORKER)
+        self.assertIn('writeFiles', WORKER)
+        self.assertIn('readFiles', WORKER)
+        self.assertIn('TESTADO · ESCRITA/LEITURA/REMOÇÃO', WORKER)
 
     def test_opportunity_workflow_keeps_human_approval(self):
         self.assertIn("'founder_opportunity'", MIGRATION)
