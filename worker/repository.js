@@ -16,10 +16,8 @@ const BACKBLAZE_B2_MCP_FILES = new Set([
 ]);
 const GENBLAZE_FILES = new Set([
   "docs/features/manifest-provenance.md",
-  "docs/features/object-storage.md",
   "docs/features/pipeline.md",
-  "docs/features/trust-modes.md",
-  "docs/features/model-registry.md"
+  "docs/features/trust-modes.md"
 ]);
 
 function resolveRepositoryTarget(path) {
