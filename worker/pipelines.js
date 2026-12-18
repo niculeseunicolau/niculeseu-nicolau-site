@@ -1,8 +1,11 @@
+import { dependencyReadySql, dependencyBlockedSql } from "./dependency-gates.js";
 function safeParse(value,fallback){try{return JSON.parse(value||"")}catch{return fallback}}
 function runDisplayStatus(run){
  if(run.status!=="active")return run.status;
  if(Number(run.blocked_steps||0)>0)return "blocked";
- if(Number(run.step_count||0)>0&&Number(run.verified_steps||0)===Number(run.step_count||0))return "awaiting_approval";
+ if(Number(run.step_count||0)>0&&Number(run.ready_steps||0)===Number(run.step_count||0)){
+  return Number(run.verified_steps||0)===Number(run.step_count||0)?"awaiting_approval":"awaiting_founder_review";
+ }
  return "active";
 }
 export async function handlePipelineRequest({env,request,url,session,json,logEvent}){
@@ -11,7 +14,7 @@ export async function handlePipelineRequest({env,request,url,session,json,logEve
   try{
    const [templates,runs]=await Promise.all([
     env.DB.prepare("SELECT template_key,version,name,description,definition_json,active FROM pipeline_templates WHERE active=1 ORDER BY name,version DESC").all(),
-    env.DB.prepare("SELECT r.id,r.template_key,r.template_version,r.title,r.objective,r.status,r.created_by,r.approved_by,r.reviewed_at,r.decision_note,r.created_at,r.updated_at,t.name AS template_name,COUNT(s.id) AS step_count,SUM(CASE WHEN task.status='completed' AND task.verification_status='passed' THEN 1 ELSE 0 END) AS verified_steps,SUM(CASE WHEN task.status IN ('failed','cancelled') OR (task.status='completed' AND task.verification_status='failed') THEN 1 ELSE 0 END) AS blocked_steps FROM pipeline_runs r JOIN pipeline_templates t ON t.template_key=r.template_key AND t.version=r.template_version LEFT JOIN pipeline_run_steps s ON s.pipeline_run_id=r.id LEFT JOIN tasks task ON task.id=s.task_id GROUP BY r.id ORDER BY r.created_at DESC LIMIT 50").all()
+    env.DB.prepare("SELECT r.id,r.template_key,r.template_version,r.title,r.objective,r.status,r.created_by,r.approved_by,r.reviewed_at,r.decision_note,r.created_at,r.updated_at,t.name AS template_name,COUNT(s.id) AS step_count,SUM(CASE WHEN task.status='completed' AND task.verification_status='passed' THEN 1 ELSE 0 END) AS verified_steps,SUM(CASE WHEN task.status IN ('failed','cancelled') OR (task.status='completed' AND task.verification_status='failed') OR EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks parent ON parent.id=d.depends_on_task_id WHERE d.task_id=task.id AND "+dependencyBlockedSql("parent")+") THEN 1 ELSE 0 END) AS blocked_steps,SUM(CASE WHEN task.status='completed' AND (task.verification_status='passed' OR (task.verification_status='needs_human_review' AND "+dependencyReadySql("task")+")) THEN 1 ELSE 0 END) AS ready_steps FROM pipeline_runs r JOIN pipeline_templates t ON t.template_key=r.template_key AND t.version=r.template_version LEFT JOIN pipeline_run_steps s ON s.pipeline_run_id=r.id LEFT JOIN tasks task ON task.id=s.task_id GROUP BY r.id ORDER BY r.created_at DESC LIMIT 50").all()
    ]);
    const rows=runs.results||[],ids=rows.map(x=>x.id),grouped={};
    if(ids.length){
