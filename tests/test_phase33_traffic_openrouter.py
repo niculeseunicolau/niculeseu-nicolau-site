@@ -48,6 +48,8 @@ class Phase33TrafficAndOpenRouterTests(unittest.TestCase):
         self.assertIn('path==="/api/admin/traffic/campaigns")return "leads.read"', self.worker)
         self.assertIn('path==="/api/admin/traffic/campaigns")return "leads.update"', self.worker)
         self.assertIn('external_campaign_created:false,advertising_activated:false', self.worker)
+        self.assertIn('if(session.role!=="founder")return json({error:"Only the Founder may create campaigns."},403)', self.worker)
+        self.assertIn('if(session.role!=="founder")return json({error:"Only the Founder may update campaigns."},403)', self.worker)
         self.assertIn('metrics_source:"local D1;', self.worker)
         self.assertIn('SELECT COUNT(*) FROM leads l WHERE l.utm_campaign=c.utm_campaign', self.worker)
         self.assertIn('["planned","running","paused","completed"]', self.worker)
