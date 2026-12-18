@@ -6,7 +6,7 @@ import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
-import { parseAgentActionPlan } from "./agent-output.js";
+import { parseAgentActionPlan, buildToolResultSynthesisPrompt } from "./agent-output.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText, extractWorkersAiText } from "./usage.js";
@@ -904,14 +904,21 @@ async function executeTask(env,taskId,triggerType="manual"){
    +"\n\nCRITÉRIOS SEMÂNTICOS DE ACEITAÇÃO:\n"+criteria.semantic.map((x,i)=>(i+1)+". "+String(x)).join("\n")
    +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
-  const channelInput=validateChannelInput(runtime.channel,prompt);const channelPolicyForRun=channelPolicy(runtime.channel);const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
-  const plan=parseAgentActionPlan(result.answer,availableTools);
+  const channelInput=validateChannelInput(runtime.channel,prompt);const channelPolicyForRun=channelPolicy(runtime.channel);let result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
+  let plan=parseAgentActionPlan(result.answer,availableTools);
   if(getAgentOperatingProfile(agent.code).web_research&&!plan.tool_calls.some(call=>call.tool==="web.search"))throw new Error("WEB_RESEARCH_ACTION_REQUIRED: o agente não executou a pesquisa web obrigatória.");
   const toolResults=[];
   for(let index=0;index<plan.tool_calls.length;index++)toolResults.push(await executeAgentTool(env,agent,task,runId,plan.tool_calls[index],index));
   if(mediaTaskLink?.analysis_id){
    const inspection=toolResults.find(item=>item.tool==="media.inspect")?.result||null;
    if(!inspection||inspection.asset_id!==mediaTaskLink.asset_id)throw new Error("MEDIA_INSPECTION_REQUIRED: o ficheiro ligado à tarefa não foi analisado pela ferramenta autorizada.");
+  }
+  if(toolResults.length){
+   const synthesisPrompt=buildToolResultSynthesisPrompt({basePrompt:prompt,draft:plan.deliverable,toolResults});
+   validateChannelInput(runtime.channel,synthesisPrompt);
+   result=await runModel(env,result.provider,result.model,synthesisPrompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
+   plan=parseAgentActionPlan(result.answer,[]);
+   if(plan.tool_calls.length)throw new Error("AGENT_SYNTHESIS_TOOL_CALLS_REJECTED");
   }
   const outputText="NAVE-MÃE — CANAL "+runtime.channel.toUpperCase()+"\n\nENTREGÁVEL — "+plan.deliverable_type.toUpperCase()+"\n\n"+plan.deliverable+"\n\nACÇÕES E FERRAMENTAS EXECUTADAS:\n"+(toolResults.length?toolResults.map(item=>item.tool+" — "+item.status+"\n"+JSON.stringify(item.result)).join("\n\n"):"Nenhuma acção de ferramenta necessária ou autorizada para esta tarefa.")+(plan.notes.length?"\n\nNOTAS DE EXECUÇÃO:\n- "+plan.notes.join("\n- "):"");
   const resultJson=JSON.stringify({execution_channel:runtime.channel,channel_input:channelInput,deliverable_type:plan.deliverable_type,deliverable:plan.deliverable,tool_results:toolResults,notes:plan.notes,provider:result.provider,model:result.model,correlation_id:task.correlation_id||null});
