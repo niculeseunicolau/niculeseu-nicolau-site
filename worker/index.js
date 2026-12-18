@@ -5,6 +5,7 @@ import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
+import { parseAgentActionPlan } from "./agent-output.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText, extractWorkersAiText } from "./usage.js";
@@ -361,7 +362,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  const profile=getAgentOperatingProfile(agent.code);
  const lines=["MODO "+mode.toUpperCase()+" — PECHOTY ENTERTAINMENT","IDENTIDADE: "+agent.name+" ("+agent.code+")","DEPARTAMENTO: "+agent.department,"MISSÃO: "+profile.mission,"FINALIDADE REGISTADA: "+(agent.purpose||""),"METODOLOGIA OBRIGATÓRIA:\n- "+profile.method.join("\n- "),"FORMATO OBRIGATÓRIO DA ENTREGA:\n- "+profile.deliverable.join("\n- "),"CRITÉRIOS DE ACEITAÇÃO:\n- "+profile.gate.join("\n- "),"COMPETÊNCIAS: "+(agent.skills_json||agent.competencies_json||"[]"),"INSTRUÇÕES EXISTENTES: "+(agent.instructions||""),"CONTEXTO EMPRESARIAL APROVADO:\n"+(context||"Não foi fornecido contexto empresarial aprovado. Não inventes políticas, preços, serviços ou compromissos.")];
  if(profile.web_research)lines.push("PESQUISA WEB OBRIGATÓRIA: utiliza a ferramenta web.search autorizada nesta execução. Cita apenas resultados efectivamente devolvidos pela ferramenta, com título, URL, excerto e data quando disponível. Se a ferramenta não estiver configurada, falhar ou não devolver fontes, declara a pesquisa bloqueada; nunca fabriques referências.");
- lines.push("TAREFA:\n"+task,"REGRAS GERAIS: responde em português; separa factos, hipóteses e recomendações; mostra fórmulas e cálculos quando aplicável; assinala dados em falta; nunca inventes clientes, métricas, fontes, preços ou resultados; não declares publicação, contacto, pagamento, contratação ou execução externa sem evidência.");
+ lines.push("TAREFA:\n"+task,"LINGUAGEM PARA A DIRECÇÃO: escreve em português claro, natural e profissional, adequado a quem dirige a empresa e não precisa de conhecer programação. Usa frases curtas. Não mostres códigos internos, nomes de eventos do sistema, nomes de tabelas, mensagens de erro ou siglas sem explicação. Quando um termo técnico for indispensável, explica-o imediatamente numa frase simples. Começa pela conclusão e pelo impacto para a empresa; depois apresenta o que foi feito, o resultado comprovável e o que ainda depende de decisão. REGRAS GERAIS: separa factos, hipóteses e recomendações; mostra fórmulas e cálculos quando aplicável; assinala dados em falta; nunca inventes clientes, métricas, fontes, preços ou resultados; não declares publicação, contacto, pagamento, contratação ou execução externa sem evidência.");
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
@@ -568,22 +569,6 @@ function stableJson(value){
  if(Array.isArray(value))return "["+value.map(stableJson).join(",")+"]";
  if(value&&typeof value==="object")return "{"+Object.keys(value).sort().map(key=>JSON.stringify(key)+":"+stableJson(value[key])).join(",")+"}";
  return JSON.stringify(value);
-}
-function parseAgentActionPlan(value,allowedTools=[]){
- const parsed=typeof value==="string"?extractJsonObject(value):value;
- if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error("AGENT_ACTION_PLAN_INVALID");
- const types=["document","copy","campaign","workflow","crm_operation","analysis","other"];
- if(!types.includes(parsed.deliverable_type))throw new Error("AGENT_DELIVERABLE_TYPE_INVALID");
- if(typeof parsed.deliverable!=="string"||parsed.deliverable.trim().length<80)throw new Error("AGENT_DELIVERABLE_INCOMPLETE");
- if(!Array.isArray(parsed.tool_calls)||parsed.tool_calls.length>5)throw new Error("AGENT_TOOL_CALLS_INVALID");
- if(!Array.isArray(parsed.notes)||!parsed.notes.every(x=>typeof x==="string"))throw new Error("AGENT_NOTES_INVALID");
- const permitted=new Set(allowedTools.map(x=>x.tool_key));
- const calls=parsed.tool_calls.map(call=>{
-  if(!call||typeof call!=="object"||typeof call.tool!=="string"||!permitted.has(call.tool))throw new Error("AGENT_TOOL_NOT_AUTHORIZED: "+String(call&&call.tool||"unknown"));
-  if(!call.arguments||typeof call.arguments!=="object"||Array.isArray(call.arguments))throw new Error("AGENT_TOOL_ARGUMENTS_INVALID: "+call.tool);
-  return {tool:call.tool,arguments:call.arguments};
- });
- return {deliverable_type:parsed.deliverable_type,deliverable:parsed.deliverable.trim(),tool_calls:calls,notes:parsed.notes.slice(0,10).map(x=>x.slice(0,500))};
 }
 async function loadAgentTools(env,agentId,channel="standard",agentCode=""){
  const result=await env.DB.prepare("SELECT c.tool_key,c.description,c.input_schema_json,c.risk_level FROM agent_tool_catalog c JOIN agent_tool_permissions p ON p.tool_key=c.tool_key WHERE p.agent_id=? AND p.permission='allow' AND p.enabled=1 AND c.enabled=1 AND c.requires_human_approval=0 ORDER BY c.tool_key").bind(agentId).all();
@@ -932,16 +917,18 @@ async function executeTask(env,taskId,triggerType="manual"){
   const message=String(error.message||error).slice(0,1000);
   if(claimed){
    const permanent=/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
-   await env.DB.prepare("UPDATE tasks SET status='failed',last_error=CASE WHEN ?=1 THEN 'PERMANENT: '||? ELSE ? END,available_at=CASE WHEN ?=1 THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,(1 << attempt_count))||' minutes') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(permanent?1:0,message,message,permanent?1:0,taskId).run().catch(()=>{});
+   const providerBackoff=/\b429\b|\b503\b|rate.?limit|quota|overload|timed?\s*out|timeout|aborted/i.test(message);
+   await env.DB.prepare("UPDATE tasks SET status='failed',last_error=CASE WHEN ?=1 THEN 'PERMANENT: '||? ELSE ? END,available_at=CASE WHEN ?=1 THEN NULL WHEN ?=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,10*attempt_count)||' minutes') ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,(1 << attempt_count))||' minutes') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(permanent?1:0,message,message,permanent?1:0,providerBackoff?1:0,taskId).run().catch(()=>{});
   }
   if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(message,runId).run().catch(()=>{});
    const mediaLink=await env.DB.prepare("SELECT analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
    if(mediaLink?.analysis_id)await env.DB.prepare("UPDATE media_asset_analyses SET status='failed',review_note=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,1000),mediaLink.analysis_id).run().catch(()=>{});
    if(mediaLink?.draft_id)await env.DB.prepare("UPDATE media_asset_drafts SET status='failed',metadata_json=json_set(metadata_json,'$.execution_error',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,500),mediaLink.draft_id).run().catch(()=>{});
   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message.slice(0,300),trigger:triggerType}}).catch(()=>{});
-  const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
-  if(failedTask&&failedTask.code&&failedTask.code!=="MOTHER"){
-   await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":"+Number(failedTask.attempt_count||0),title:"Diagnosticar falha numa tarefa",priority:"high",description:"A tarefa "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") falhou na tentativa "+Number(failedTask.attempt_count||0)+". Erro técnico: "+message.slice(0,500)+". Analisa a causa, classifica como recuperável ou permanente e propõe uma correcção. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
+  const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,t.max_attempts,t.status,t.last_error,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
+  const terminalFailure=failedTask&&failedTask.status==="failed"&&(Number(failedTask.attempt_count||0)>=Number(failedTask.max_attempts||3)||String(failedTask.last_error||"").startsWith("PERMANENT:"));
+  if(terminalFailure&&failedTask.code&&failedTask.code!=="MOTHER"){
+   await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":final",title:"Rever trabalho não concluído",priority:"high",description:"O trabalho "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") terminou sem sucesso após esgotar as tentativas permitidas ou por um bloqueio definitivo. Erro técnico: "+message.slice(0,500)+". Identifica a causa em linguagem clara, classifica o que pode ser corrigido e prepara uma recomendação. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem uma nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
   }
   return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
  }

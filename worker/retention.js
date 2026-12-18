@@ -6,6 +6,8 @@ const RETENTION_DAYS = 30;
  * payloads are minimised, preventing broken task references and false history.
  */
 export async function cleanupOperationalRetention(env) {
+  const table = await env.DB.prepare("SELECT 1 AS available FROM sqlite_master WHERE type='table' AND name='retention_runs'").first().catch(() => null);
+  if (!table) return { skipped: "migration_required", retention_days: RETENTION_DAYS };
   const day = await env.DB.prepare("SELECT date('now') AS run_date").first();
   const runDate = String(day?.run_date || "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(runDate)) throw new Error("Unable to resolve UTC retention date.");
