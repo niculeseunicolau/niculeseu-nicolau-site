@@ -59,17 +59,15 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("RESEARCH_PROVIDER_NOT_CONFIGURED", worker)
         self.assertNotIn("groundingMetadata", worker)
         self.assertIn('function configuredModelProviders(env,channel="standard")', worker)
-        workers_ai = worker[worker.index('if(provider==="workers_ai"){'):worker.index('throw new Error("Fornecedor de IA não suportado:')]
-        self.assertIn('request.response_format={type:"json_schema",json_schema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA}', workers_ai)
-        self.assertIn("request.max_tokens=2400", workers_ai)
-        self.assertIn("request.temperature=0.1", workers_ai)
+        self.assertNotIn('if(provider==="workers_ai"){', worker)
+        self.assertNotIn('if(provider==="groq"){', worker)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
         self.assertIn('{allowFallback:false,channel}', worker)
-        self.assertIn("openai/gpt-oss-20b", worker)
-        self.assertIn("GROQ_PAID_OVERAGE_DISABLED", worker)
-        self.assertIn("GROQ_FREE_QUOTA_CONFIRMED", worker)
-        self.assertIn("max_completion_tokens", worker)
-        self.assertIn("reasoning_effort", worker)
+        self.assertNotIn("openai/gpt-oss-20b", worker)
+        self.assertNotIn("GROQ_", worker)
+        self.assertNotIn("WORKERS_AI_", worker)
+        self.assertNotIn("api.groq.com", worker)
+        self.assertNotIn("env.AI.run", worker)
         self.assertIn("integration.test_%", worker)
         self.assertIn("architecture.initialized", worker)
 
@@ -159,13 +157,13 @@ if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !sco
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) throw new Error("ANALYST_RUNTIME:"+JSON.stringify(analystRuntime));
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
-if (scoutRuntime.provider !== "groq" || scoutRuntime.model !== "openai/gpt-oss-20b" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
+if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
 const unconfirmedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (!unconfirmedSearchRuntime.researchBlocked) throw new Error("RUNTIME_ASSERTION_15");
 const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.model !== "gemini-3.8-flash" || approvedSearchRuntime.allowFallback !== true) throw new Error("RUNTIME_ASSERTION_11");
 const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"SCOUT",model_provider:"workers_ai",model_id:"model"});
-if (!noSearchKey.researchBlocked) throw new Error("RUNTIME_ASSERTION_12");
+if (noSearchKey.provider !== "gemini" || noSearchKey.model !== "gemini-3.8-flash") throw new Error("RUNTIME_ASSERTION_12:"+JSON.stringify(noSearchKey));
 const actionPlan = parseAgentActionPlan({deliverable_type:"crm_operation",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"knowledge.search",arguments:{query:"approved company services"}}],notes:[]},[{tool_key:"knowledge.search"}]);
 if (actionPlan.tool_calls.length !== 1 || actionPlan.tool_calls[0].tool !== "knowledge.search") throw new Error("RUNTIME_ASSERTION_13");
 let unauthorizedToolRejected=false;try{parseAgentActionPlan({deliverable_type:"document",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"payment.execute",arguments:{amount:1}}],notes:[]},[{tool_key:"knowledge.search"}]);}catch{unauthorizedToolRejected=true;}

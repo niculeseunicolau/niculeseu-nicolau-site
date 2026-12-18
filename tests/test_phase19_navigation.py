@@ -4,7 +4,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 EXPECTED = {
-    "overview", "chat", "mothership", "agents", "departments", "knowledge",
+    "command", "overview", "chat", "mothership", "agents", "departments", "knowledge",
     "tasks", "documents", "media", "leads", "editorial", "socialhub",
     "integrations", "training", "customers", "security", "traffic",
 }
@@ -22,7 +22,7 @@ class Phase20WorkspaceNavigationTests(unittest.TestCase):
         self.assertIn('aria-label="Navegação principal"', sidebar)
         self.assertIn('aria-label="Operações e gestão"', sidebar)
 
-    def test_all_sixteen_existing_pages_are_preserved_once_in_workspace_map(self):
+    def test_all_existing_pages_are_preserved_once_in_workspace_map(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
         config = html.split("const WORKSPACE_NAV = {", 1)[1].split("};", 1)[0]
         pages = re.findall(r'\["([a-z]+)","[^"]+"\]', config)

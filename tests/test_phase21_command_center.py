@@ -72,6 +72,25 @@ class Phase21CommandCenterTests(unittest.TestCase):
                 f"Unexpected legacy model reference in {path.relative_to(ROOT)}",
             )
 
+    def test_command_center_is_a_separate_page_from_the_overview_landing(self):
+        overview = self.admin.split('id="page-overview"', 1)[1].split('id="page-command"', 1)[0]
+        self.assertNotIn('id="commandCenter"', overview)
+        self.assertIn('id="page-command"', self.admin)
+        self.assertIn('data-default-page="command"', self.admin)
+        self.assertIn('[["command","Centro de Comando"]', self.admin)
+        self.assertIn('if(page==="command")loadCommandCenter();', self.admin)
+        self.assertNotIn('await loadCommandCenter();', self.admin.split("async function loadOverview()", 1)[1].split("function agentAvatar", 1)[0])
+
+    def test_notion_integration_is_restricted_to_authenticated_read_only_access(self):
+        worker = self.worker
+        self.assertIn('import { testNotionConnection, searchNotion } from "./notion.js";', worker)
+        self.assertIn('path==="/api/admin/integrations/notion/search")return "integrations.read"', worker)
+        self.assertIn('path==="/api/admin/integrations/notion/test")return "integrations.test"', worker)
+        notion = (ROOT / "worker" / "notion.js").read_text(encoding="utf-8")
+        self.assertIn('const NOTION_VERSION = "2022-06-28";', notion)
+        self.assertIn('writes_enabled: false', notion)
+        self.assertNotIn('"/pages"', notion)
+
 
 if __name__ == "__main__":
     unittest.main()

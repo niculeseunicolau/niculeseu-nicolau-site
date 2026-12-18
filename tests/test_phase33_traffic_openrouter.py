@@ -78,7 +78,7 @@ class Phase33TrafficAndOpenRouterTests(unittest.TestCase):
         self.assertIn('métricas de plataforma: introdução manual', self.admin)
 
     def test_openrouter_is_selectable_for_founder_chat_and_orchestration(self):
-        self.assertIn('["gemini","groq","zai","openrouter"].includes(requestedProvider)', self.worker)
+        self.assertIn('["gemini","zai","openrouter"].includes(requestedProvider)', self.worker)
         self.assertIn('requestedProvider!=="gemini"&&session.role!=="founder"', self.worker)
         self.assertIn('allowFallback:requestedProvider==="gemini"', self.worker)
         self.assertIn('getProviderModel(env,requestedProvider,"complex",orchestrationChannel)', self.worker)
@@ -87,7 +87,7 @@ class Phase33TrafficAndOpenRouterTests(unittest.TestCase):
         self.assertIn('value="openrouter"', self.admin)
 
     def test_agent_model_provider_changes_are_founder_only(self):
-        self.assertIn('!["gemini","groq","zai","openrouter"].includes(provider)', self.worker)
+        self.assertIn('!["gemini","zai","openrouter"].includes(provider)', self.worker)
         self.assertIn('provider!==null&&session.role!=="founder"', self.worker)
         self.assertIn('data-agent-provider-save', self.admin)
         self.assertIn('model_provider:select.value', self.admin)

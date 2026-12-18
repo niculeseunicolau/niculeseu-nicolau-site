@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   extractGeminiText,
   extractOpenAICompatibleText,
-  extractWorkersAiText,
   normalizeProviderUsage
 } from "../worker/usage.js";
 
@@ -33,7 +32,7 @@ test("Gemini decoding rejects unsupported successful payloads",()=>{
 });
 
 test("OpenAI-compatible decoding handles string and multipart text content",()=>{
- assert.equal(extractOpenAICompatibleText({choices:[{message:{content:"  texto  "}}]},"groq"),"texto");
+ assert.equal(extractOpenAICompatibleText({choices:[{message:{content:"  texto  "}}]},"zai"),"texto");
  assert.equal(extractOpenAICompatibleText({choices:[{message:{content:[
   {type:"text",text:"parte um"},
   {type:"image_url",image_url:{url:"https://example.invalid/image.png"}},
@@ -42,13 +41,7 @@ test("OpenAI-compatible decoding handles string and multipart text content",()=>
 });
 
 test("OpenAI-compatible decoding preserves provider error messages",()=>{
- assert.throws(()=>extractOpenAICompatibleText({error:{message:"model unavailable"}},"groq"),/GROQ_RESPONSE_ERROR: model unavailable/);
-});
-
-test("Workers AI decoding reads supported response envelopes without serializing metadata",()=>{
- assert.equal(extractWorkersAiText({response:"  texto Workers  ",usage:{total_tokens:5}}),"texto Workers");
- assert.equal(extractWorkersAiText({result:{response:"resultado"}}),"resultado");
- assert.equal(extractWorkersAiText({response:{label:"positive",score:0.98}}),JSON.stringify({label:"positive",score:0.98}));
+ assert.throws(()=>extractOpenAICompatibleText({error:{message:"model unavailable"}},"zai"),/ZAI_RESPONSE_ERROR: model unavailable/);
 });
 
 test("provider usage normalizes Gemini generateContent and Interactions token fields",()=>{

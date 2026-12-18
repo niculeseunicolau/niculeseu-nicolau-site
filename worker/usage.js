@@ -7,8 +7,6 @@ export function normalizeProviderUsage(provider,payload){
  const key=String(provider||"").toLowerCase();
  let usage={};
  if(key==="gemini")usage=payload?.usageMetadata||payload?.usage||{};
- else if(key==="groq")usage=payload?.usage||{};
- else if(key==="workers_ai")usage=payload?.usage||payload?.result?.usage||payload?.usageMetadata||{};
  else if(key==="zai"||key==="openrouter")usage=payload?.usage||{};
  const input=nonNegativeInteger(usage.prompt_tokens??usage.input_tokens??usage.promptTokenCount??usage.total_input_tokens);
  const output=nonNegativeInteger(usage.completion_tokens??usage.output_tokens??usage.candidatesTokenCount??usage.total_output_tokens);
@@ -48,13 +46,4 @@ export function extractOpenAICompatibleText(payload,provider="provider"){
  const detail=String(payload?.error?.message||payload?.message||"").trim();
  if(detail)throw new Error(prefix+"_RESPONSE_ERROR: "+detail.slice(0,240));
  throw new Error(prefix+"_RESPONSE_EMPTY_OR_UNSUPPORTED");
-}
-export function extractWorkersAiText(payload){
- if(typeof payload==="string"&&payload.trim())return payload.trim();
- if(payload?.error)throw new Error("WORKERS_AI_RESPONSE_ERROR: "+String(payload.error.message||payload.error).slice(0,240));
- const raw=payload?.response??payload?.result?.response??payload?.output_text??payload?.text;
- if(typeof raw==="string"&&raw.trim())return raw.trim();
- if(raw&&typeof raw==="object")return JSON.stringify(raw);
- if(payload?.choices)return extractOpenAICompatibleText(payload,"workers_ai");
- throw new Error("WORKERS_AI_RESPONSE_EMPTY_OR_UNSUPPORTED");
 }
