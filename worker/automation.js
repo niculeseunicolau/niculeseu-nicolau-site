@@ -34,7 +34,7 @@ export function isAutomationDue(schedule, now = new Date()) {
   return local.date;
 }
 
-async function buildFounderOpeningSnapshot(env) {
+export async function buildFounderOpeningSnapshot(env) {
   const since="strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')";
   const safe=async(sql)=>{try{return (await env.DB.prepare(sql).all()).results||[]}catch{return []}};
   const [tasks,recentTasks,events,agents,usage,socialTables]=await Promise.all([
@@ -208,7 +208,47 @@ export async function syncAgentAutomationRuns(env) {
 }
 
 
-export async function handleAgentAutomationRequest({ env, request, url, json }) {
+export async function handleAgentAutomationRequest({ env, request, url, json, enqueueTask, logEvent }) {
+  if (request.method === "POST" && url.pathname === "/api/admin/company-opening") {
+    if (typeof enqueueTask !== "function") return json({error:"COMPANY_OPENING_UNAVAILABLE"},503);
+    try {
+      const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+      const runDate=parts.year+"-"+parts.month+"-"+parts.day;
+      const snapshot=await buildFounderOpeningSnapshot(env);
+      const founder=await enqueueTask("FOUNDER_ADVISOR",{
+        eventKey:"automation:daily_founder_briefing:"+runDate+":research",
+        title:"Abertura diária — diagnóstico e plano do Fundador",
+        description:[
+          "ABERTURA DIÁRIA — ESPECIALISTA PESSOAL DO FUNDADOR.",
+          "Resume tarefas concluídas, pendentes e falhadas, eventos recentes, estado dos agentes e utilização dos modelos a partir do snapshot real.",
+          "Pesquisa oportunidades actuais em Angola, África e mercados lusófonos; cita fontes e datas, confirma elegibilidade, requisitos, custos, pagamentos e riscos.",
+          "Entrega três prioridades, uma oportunidade principal, passos de validação, um desafio diário, conteúdo recomendado, métricas disponíveis e decisões do Fundador.",
+          "Separa oportunidades pessoais, empresariais e conjuntas. Não inventes métricas ou rendimentos. Não contactar, publicar, candidatar-se, contratar ou gastar.",
+          "SNAPSHOT OPERACIONAL: "+JSON.stringify(snapshot).slice(0,2200)
+        ].join("\\n"),
+        priority:"high",executionChannel:"advanced",
+        semanticCriteria:["Snapshot e resultados reais separados de dados ausentes.","Oportunidades com fontes, elegibilidade, custos, pagamentos e riscos.","Plano diário com passos, desafio e indicadores sem prometer rendimento.","Separação pessoal/empresa e nenhuma acção externa."]
+      });
+      if(!founder?.queued||!founder.task_id)return json({error:"FOUNDER_ADVISOR_UNAVAILABLE",detail:founder?.reason||"agent_unavailable"},503);
+      const copy=await enqueueTask("CREATOR",{
+        eventKey:"automation:daily_founder_briefing:"+runDate+":copy",
+        title:"Abertura diária — conteúdos e desafios do dia",
+        description:[
+          "Usa o briefing verificado de FOUNDER_ADVISOR como dependência.",
+          "Prepara calendário editorial do dia, ganchos, copy, guiões curtos, CTA e prompts para Canva/Adobe e direcção visual para PRODUCER.",
+          "Propõe um desafio de conteúdo e um teste mensurável. Sem baseline, propõe primeiro recolha de dados.",
+          "Material interno para revisão; não cria rascunhos externos, não agenda e não publica."
+        ].join("\\n"),
+        priority:"normal",executionChannel:"advanced",parentTaskId:founder.task_id,
+        semanticCriteria:["Conteúdo coerente com o briefing e fontes.","Prompts e formatos accionáveis por canal.","Sem publicação, agendamento ou contacto externo."]
+      });
+      if(!copy?.queued||!copy.task_id)return json({error:"CREATOR_UNAVAILABLE",founder_task_id:founder.task_id,detail:copy?.reason||"agent_unavailable"},503);
+      if(typeof logEvent==="function")await logEvent(env,{type:"company.opening_started",actor_type:"founder",actor_id:"founder",entity_type:"agent_automation",entity_id:runDate,message:"O Fundador abriu o escritório; o briefing diário foi iniciado.",payload:{run_date:runDate,founder_task_id:founder.task_id,copy_task_id:copy.task_id,reused:!!(founder.reused&&copy.reused)}}).catch(()=>{});
+      return json({ok:true,run_date:runDate,reused:!!(founder.reused&&copy.reused),tasks:{founder_advisor:founder.task_id,creator:copy.task_id},message:founder.reused?"A abertura diária já estava iniciada; as tarefas existentes foram reutilizadas.":"A abertura diária foi iniciada."},202);
+    } catch(error) {
+      return json({error:"COMPANY_OPENING_FAILED",detail:String(error?.message||error).slice(0,180)},503);
+    }
+  }
   if (request.method !== "GET" || url.pathname !== "/api/admin/automation") return null;
   try {
     const table = await env.DB.prepare(
