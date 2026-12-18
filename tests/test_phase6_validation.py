@@ -389,5 +389,12 @@ if (revenue !== 1000000 || avgSale !== 200000 || conversion !== 50 || avgRespons
         self.assertIn("'medium'", migration_0021)
 
 
+    def test_observability_sampling_is_bounded_for_cost_control(self) -> None:
+        config = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
+        self.assertIn("[observability]\nenabled = true\nhead_sampling_rate = 0.1", config)
+        self.assertIn("[observability.logs]\nenabled = true\nhead_sampling_rate = 0.1", config)
+        self.assertIn("[observability.traces]\nenabled = true\nhead_sampling_rate = 0.01", config)
+
+
 if __name__ == "__main__":
     unittest.main()
