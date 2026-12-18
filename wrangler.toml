@@ -3,6 +3,25 @@ main = "worker/index.js"
 compatibility_date = "2026-12-08"
 workers_dev = true
 
+[observability]
+enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+invocation_logs = true
+persist = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.01
+persist = true
+
+[observability.issues]
+enabled = true
+
 [vars]
 GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_STANDARD_MODEL = "gemini-3.8-flash"
