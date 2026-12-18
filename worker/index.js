@@ -11,6 +11,7 @@ import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText  } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
+import { testNotionConnection, searchNotion } from "./notion.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
@@ -162,6 +163,8 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
  if(m==="POST"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
+ if(m==="GET"&&path==="/api/admin/integrations/notion/search")return "integrations.read";
+ if(m==="POST"&&path==="/api/admin/integrations/notion/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/mothership")return "integrations.read";
  if(m==="GET"&&path==="/api/admin/social-hub")return "social_hub.read";
  if(m==="POST"&&path==="/api/admin/social-hub/jobs")return "social_hub.create";
@@ -2434,6 +2437,26 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{}
   return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),agent_capabilities:AGENT_CAPABILITY_MATRIX,agent_tool_capabilities:AGENT_TOOL_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env),provider_usage:providerUsage});
  }
+ if(url.pathname==="/api/admin/integrations/notion/test"&&request.method==="POST"){
+  try{
+   const result=await testNotionConnection(env);
+   await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Notion: ligação autenticada e leitura de identidade confirmadas",payload:{provider:"notion",capability:"read_only_search",writes_enabled:false}});
+   return json({ok:true,provider:"notion",bot_name:result.bot_name,capability:result.capability,writes_enabled:false});
+  }catch(error){
+   const detail=String(error?.message||error).slice(0,180);
+   await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Notion: teste de ligação falhou",payload:{provider:"notion",error:detail}}).catch(()=>{});
+   return json({error:detail==="NOTION_NOT_CONFIGURED"?detail:"NOTION_CONNECTION_FAILED",detail},503);
+  }
+ }
+ if(url.pathname==="/api/admin/integrations/notion/search"&&request.method==="GET"){
+  try{
+   const result=await searchNotion(env,url.searchParams.get("q")||"");
+   return json(result);
+  }catch(error){
+   const detail=String(error?.message||error).slice(0,180);
+   return json({error:detail==="NOTION_NOT_CONFIGURED"?detail:"NOTION_SEARCH_FAILED",detail},503);
+  }
+ }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
   const tests=await env.DB.prepare("SELECT event_type,payload_json,created_at FROM operational_events WHERE event_type IN ('integration.test_succeeded','integration.test_failed') ORDER BY created_at DESC LIMIT 100").all().catch(()=>({results:[]}));
   const latest={};
@@ -2477,7 +2500,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"},
    backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=!env.MEDIA_BUCKET&&mediaStorageConfigured(env);return {provider:"backblaze_b2",configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:env.MEDIA_BUCKET?"R2 activo · B2 não seleccionado":!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · ESCRITA/LEITURA/REMOÇÃO":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · TESTE PENDENTE",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Teste de escrita, leitura e remoção ainda não executado."};})(),
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
-   notion:{...status("notion",false),mode:"A integrar"}
+   notion:{...status("notion",Boolean(env.NOTION_API_KEY)),mode:"Pesquisa de páginas autorizadas; modo somente leitura",writes_enabled:false,api_version:"2022-06-28"}
   }});
  }
   const campaignMatch=url.pathname.match(/^\/api\/admin\/traffic\/campaigns\/([0-9a-f-]{36})$/i);
