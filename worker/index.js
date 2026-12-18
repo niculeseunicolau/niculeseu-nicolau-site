@@ -368,6 +368,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
 }
 const MODEL_REGISTRY = Object.freeze({
  gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.8-flash",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.8-flash","gemini-3.5-flash-lite"])}),
+ groq:Object.freeze({credential:"GROQ_API_KEY",freeQuotaFlag:"GROQ_FREE_QUOTA_CONFIRMED",defaultModel:"openai/gpt-oss-20b",taskModels:Object.freeze({fast:"openai/gpt-oss-20b",complex:"openai/gpt-oss-120b",evaluator:"openai/gpt-oss-20b"}),fallbackModels:Object.freeze(["openai/gpt-oss-20b","openai/gpt-oss-120b"])}),
  zai:Object.freeze({credential:"ZAI_API_KEY",freeQuotaFlag:"ZAI_FREE_QUOTA_CONFIRMED",defaultModel:"glm-4.7-flash",taskModels:Object.freeze({fast:"glm-4.7-flash",complex:"glm-4.5-flash",evaluator:"glm-4.7-flash",vision:"glm-4.6v-flash"}),fallbackModels:Object.freeze([])}),
  workers_ai:Object.freeze({binding:"AI",freeQuotaFlag:"WORKERS_AI_FREE_QUOTA_CONFIRMED",defaultModel:"@cf/meta/llama-3.3-70b-instruct-fp8-fast",fallbackModels:Object.freeze([])}),
   openrouter:Object.freeze({credential:"OPENROUTER_API_KEY",freeQuotaFlag:"OPENROUTER_FREE_QUOTA_CONFIRMED",defaultModel:"z-ai/glm-5.3:free",fallbackModels:Object.freeze([])})
@@ -384,6 +385,11 @@ function getProviderModel(env,provider,taskClass="default",channel="standard"){
  }
  if(provider==="zai"){
   const laneEnv=lane==="advanced"?env.ZAI_ADVANCED_MODEL:env.ZAI_STANDARD_MODEL;
+  selected=laneEnv||preferred||config.defaultModel;
+  if(!modelAllowedForChannel(lane,provider,selected))selected=preferred||config.defaultModel;
+ }
+ if(provider==="groq"){
+  const laneEnv=lane==="advanced"?env.GROQ_ADVANCED_MODEL:env.GROQ_STANDARD_MODEL;
   selected=laneEnv||preferred||config.defaultModel;
   if(!modelAllowedForChannel(lane,provider,selected))selected=preferred||config.defaultModel;
  }
@@ -412,7 +418,9 @@ function getModelRegistrySnapshot(env){
 }
 function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
- const provider=["gemini","zai","workers_ai","openrouter"].includes(agent.model_provider)?agent.model_provider:"gemini";
+ const requestedProvider=["gemini","groq","zai","workers_ai","openrouter"].includes(agent.model_provider)?agent.model_provider:"gemini";
+ const credentialByProvider={gemini:env.GEMINI_API_KEY,groq:env.GROQ_API_KEY,zai:env.ZAI_API_KEY,workers_ai:env.AI,openrouter:env.OPENROUTER_API_KEY};
+ const provider=credentialByProvider[requestedProvider]?requestedProvider:"gemini";
  const channel=resolveExecutionChannel({requestedChannel:agent.execution_channel,agentCode:agent.code,modelClass:profile.model_class,title:agent.title,description:agent.description});
  const taskClass=channel==="advanced"?"complex":"fast";
  const model=getProviderModel(env,provider,taskClass,channel);
@@ -473,6 +481,18 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   if(!r.ok)throw new Error("Z.AI HTTP "+r.status+": "+String(d.error?.message||d.message||"request failed").slice(0,260));
   const answer=extractOpenAICompatibleText(d,"zai");
   return {provider:"zai",model:m,answer,usage:normalizeProviderUsage("zai",d)};
+ }
+ if(provider==="groq"){
+  if(!env.GROQ_API_KEY)throw new Error("GROQ_NOT_CONFIGURED");
+  const m=model||getProviderModel(env,"groq",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
+  if(!["openai/gpt-oss-20b","openai/gpt-oss-120b"].includes(m))throw new Error("GROQ_MODEL_NOT_ALLOWED_FOR_CHANNEL: "+String(m));
+  const isTrainingSchema=Boolean(options.jsonMode&&options.jsonSchema===TRAINING_ASSESSMENT_JSON_SCHEMA);
+  const responseFormat=options.jsonMode?(isTrainingSchema?{type:"json_schema",json_schema:{name:"pechoty_training_assessment",strict:true,schema:TRAINING_ASSESSMENT_JSON_SCHEMA}}:{type:"json_object"}):undefined;
+  const response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:m,messages:[{role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português claro. Não inventes factos, fontes, métricas ou acções externas. Quando for pedido JSON, devolve apenas JSON válido."},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,temperature:options.jsonMode?0.1:0.25,...(responseFormat?{response_format:responseFormat}:{})})},{provider:"Groq",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error("Groq HTTP "+response.status+": "+String(data.error?.message||data.message||"request failed").slice(0,260));
+  const answer=extractOpenAICompatibleText(data,"groq");
+  return {provider:"groq",model:data.model||m,answer,usage:normalizeProviderUsage("groq",data)};
  }
  if(provider==="gemini"){
   if(!env.GEMINI_API_KEY)throw new Error("GEMINI_NOT_CONFIGURED");
