@@ -2,11 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { modelAllowedForChannel, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed } from "../worker/mothership.js";
 
-test("Workers AI requires confirmed Free plan and explicit no-overage policy",()=>{
- const env={WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",WORKERS_AI_BILLING_MODE:"free",WORKERS_AI_PLAN_FREE_CONFIRMED:"true",WORKERS_AI_PAID_OVERAGE_DISABLED:"false"};
- assert.equal(providerBillingIsFree(env,"workers_ai"),false);
- assert.equal(providerBillingIsFree({...env,WORKERS_AI_PAID_OVERAGE_DISABLED:"true"},"workers_ai"),true);
- assert.equal(providerBillingIsFree({...env,WORKERS_AI_PLAN_FREE_CONFIRMED:"false",WORKERS_AI_PAID_OVERAGE_DISABLED:"true"},"workers_ai"),false);
+test("Groq and Workers AI are no longer eligible for runtime routing",()=>{
+ const env={GROQ_API_KEY:"configured",WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",WORKERS_AI_BILLING_MODE:"free",WORKERS_AI_PLAN_FREE_CONFIRMED:"true",WORKERS_AI_PAID_OVERAGE_DISABLED:"true"};
+ for(const provider of ["groq","workers_ai"]){
+  assert.equal(providerCredentialIsPresent(env,provider),false);
+  assert.equal(providerBillingIsFree(env,provider),false);
+  assert.equal(modelAllowedForChannel("standard",provider,provider==="groq"?"openai/gpt-oss-20b":"@cf/zai-org/glm-4.7-flash"),false);
+  assert.equal(modelFreeQuotaIsConfirmed(env,provider,"standard",provider==="groq"?"openai/gpt-oss-20b":"@cf/zai-org/glm-4.7-flash"),false);
+ }
 });
 
 test("Z.AI text channels allow only the two free text models",()=>{
@@ -26,9 +29,9 @@ test("OpenRouter uses only the specifically verified free model for each channel
  assert.equal(modelAllowedForChannel("advanced","openrouter","openrouter/paid-model"),false);
 });
 
-test("Gemini Hydrogen is allowed only for advanced execution",()=>{
- assert.equal(modelAllowedForChannel("advanced","gemini","gemini-4-hydrogen"),true);
- assert.equal(modelAllowedForChannel("standard","gemini","gemini-4-hydrogen"),false);
+test("Gemini 4 Argon is allowed only for advanced execution",()=>{
+ assert.equal(modelAllowedForChannel("advanced","gemini","gemini-4-argon"),true);
+ assert.equal(modelAllowedForChannel("standard","gemini","gemini-4-argon"),false);
 });
 
 test("Gemini 3.8 Flash can be explicitly selected only on STANDARD",()=>{
