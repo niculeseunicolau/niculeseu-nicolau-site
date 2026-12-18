@@ -79,7 +79,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         self.assertIn("THEN 'blocked' WHEN EXISTS", source)
         self.assertIn("AND t.archived_at IS NULL AND t.attempt_count", source)
         self.assertIn('if(task.archived_at)return json({error:"TASK_ARCHIVED"},409)', source)
-        self.assertIn("allowFallback:true,channel:orchestrationChannel", source)
+        self.assertIn('allowFallback:requestedProvider==="gemini",channel:orchestrationChannel', source)
         self.assertIn("can_verify:session.role===\"founder\"", source)
         self.assertIn("can_archive:session.role===\"founder\"", source)
 
