@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS retention_runs (
   operational_events_deleted INTEGER NOT NULL DEFAULT 0,
   ai_conversations_deleted INTEGER NOT NULL DEFAULT 0,
   customer_conversations_deleted INTEGER NOT NULL DEFAULT 0,
+  leads_deleted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 UPDATE customer_conversations
