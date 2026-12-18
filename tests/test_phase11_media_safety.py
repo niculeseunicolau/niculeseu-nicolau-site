@@ -23,16 +23,18 @@ for (const kind of ["image", "transcription"]) {
   assert.equal(blocked.tool_exposed, false);
   assert.throws(() => assertMediaCapabilityReady({}, kind), /MEDIA_CAPABILITY_BLOCKED/);
 }
-const verifiedButNoAdapter = {
-  AI: { run() { throw new Error("provider must not be called"); } },
-  MEDIA_BUCKET: { async put() {} },
-  WORKERS_AI_FREE_QUOTA_CONFIRMED: "true", WORKERS_AI_BILLING_MODE: "free",
-  WORKERS_AI_PLAN_FREE_CONFIRMED: "true", WORKERS_AI_PAID_OVERAGE_DISABLED: "true",
+const staleLegacyFlags = {
+  AI: { run() { throw new Error("retired provider must not be called"); } },
+  WORKERS_AI_FREE_QUOTA_CONFIRMED: "true",
+  WORKERS_AI_BILLING_MODE: "free",
+  WORKERS_AI_PLAN_FREE_CONFIRMED: "true",
+  WORKERS_AI_PAID_OVERAGE_DISABLED: "true",
   WORKERS_AI_MEDIA_FREE_QUOTA_CONFIRMED: "true",
   WORKERS_AI_MODEL_FLUX_1_SCHNELL_FREE_CONFIRMED: "true"
 };
-assert.equal(mediaCapabilityStatus(verifiedButNoAdapter, "image").enabled, true);
-assert.throws(() => assertMediaCapabilityReady(verifiedButNoAdapter, "image"), /MEDIA_ADAPTER_NOT_IMPLEMENTED/);
+assert.equal(mediaCapabilityStatus(staleLegacyFlags, "image").enabled, false);
+assert.equal(mediaCapabilityStatus(staleLegacyFlags, "image").state, "blocked_provider_removed");
+assert.throws(() => assertMediaCapabilityReady(staleLegacyFlags, "image"), /MEDIA_CAPABILITY_BLOCKED/);
 assert.equal(validateImagePrompt("Safe prompt").length, 11);
 assert.throws(() => validateImagePrompt("x".repeat(4001)), /MEDIA_IMAGE_PROMPT_INVALID/);
 assert.equal(validateMediaAsset({bytes:png,contentType:"image/png",kind:"image"}).size_bytes, png.length);
