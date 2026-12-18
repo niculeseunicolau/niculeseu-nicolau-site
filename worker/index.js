@@ -1,4 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
+import { cleanupOperationalRetention } from "./retention.js";
 import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
 import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
@@ -648,7 +649,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    const leadId=uuid();
    result={lead_id:leadId,status:"new",name,email,company:company||null,service,source:"agent"};
    await env.DB.batch([
-    env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,?,?,?,'pt','new','agent')").bind(leadId,name,email,company||null,service,message),
+    env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until) VALUES(?,?,?,?,?,?,'pt','new','agent',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(leadId,name,email,company||null,service,message),
     env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(result),existing.id)
    ]);
    return {tool:toolKey,status:"completed",result,reused:false};
@@ -756,6 +757,7 @@ async function runModel(env,provider,model,prompt,options={}){
   let providerAttempted=false;
   const startedAt=Date.now();
   let candidateModel=null;
+  if(body.privacy_notice_accepted!==true)return json({error:"É necessário ler e aceitar o aviso de privacidade para enviar o pedido."},422);
   try{
    candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,policy.defaultModelClass,channel);
    if(!modelAllowedForChannel(channel,candidate,candidateModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+candidate+":"+channel);
@@ -969,7 +971,11 @@ function isAgentScheduled(code,minute){
 async function processScheduledTasks(env,cron){
  const minute=luandaMinuteOfDay();
  const hour=Math.floor(minute/60);
- if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour,minute};
+ const retention=await cleanupOperationalRetention(env).catch(error=>{
+  logEvent(env,{type:"retention.cleanup_failed",message:"Falha na rotina de retenção de 30 dias",payload:{error:String(error?.message||error).slice(0,180)}}).catch(()=>{});
+  return {error:String(error?.message||error).slice(0,180)};
+ });
+ if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour,minute,retention};
  
  await env.DB.batch([
   env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text='Execution lease expired; safe retry required',lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
@@ -990,7 +996,7 @@ async function processScheduledTasks(env,cron){
   processed.push({task_id:candidate.id,agent_code:candidate.code});
  }
  await syncAgentAutomationRuns(env).catch(()=>false);
- return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
+ return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,retention,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
@@ -1011,19 +1017,21 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase26Required=["0026_unified_media_library"];
    const phase27Required=["0027_provider_resilience"];
    const phase30Required=["0030_specialist_agents_and_workflows"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required];
+   const phase32Required=["0032_operational_retention_traffic_and_governance"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const missingFor=group=>missing.filter(id=>group.includes(id));
-   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required);
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required);
    const tableGroups={
     phase23:["provider_usage_daily"],
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
     phase25:["media_assets"],
     phase26:["media_library_assets","media_library_upload_parts","media_asset_analyses","media_asset_drafts","media_task_links"],
     phase27:["provider_health"],
-    phase30:["agent_automation_schedules","agent_automation_runs"]
+    phase30:["agent_automation_schedules","agent_automation_runs"],
+    phase32:["retention_runs"]
    };
    const requiredTables=Object.values(tableGroups).flat();
    const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
@@ -1054,6 +1062,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase26_unified_media_library:phase26Missing.length||missingTablesFor("phase26").length?"pending":"ready",
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
     phase30_specialist_agents:phase30Missing.length||missingTablesFor("phase30").length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
+    phase32_operational_retention:phase32Missing.length||missingTablesFor("phase32").length?"pending":"ready",
     phase30_automation:Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
@@ -1074,6 +1083,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase26Missing.length||missingTablesFor("phase26").length?["phase26_unified_media_library"]:[]),
     ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[]),
     ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[]),
+    ...(phase32Missing.length||checks.phase32_operational_retention!=="ready"?["phase32_operational_retention"]:[]),
     ...(checks.phase30_automation!=="ready"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
@@ -1240,7 +1250,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    ]);
    if(Number(ipRecent.total||0)>=5||Number(emailRecent.total||0)>=3)return json({error:"Too many requests. Please try again later."},429);
    await env.DB.prepare("INSERT INTO contact_rate_limits(id,ip_hash,email_hash) VALUES(?,?,?)").bind(uuid(),ipHash,emailHash).run();
-   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,NULL,?,?,?,'new','website')").bind(id,name,email,service,message,locale).run();
+   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until,consent_status,privacy_notice_version,privacy_notice_accepted_at) VALUES(?,?,?,NULL,?,?,?,'new','website',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),'granted','2026-12-18-v1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(id,name,email,service,message,locale).run();
    await enqueueEventTask(env,"SALES",{eventKey:"lead:"+id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
    return json({ok:true,reference:id},201)
   }catch{return json({error:"Unable to save your request right now."},503)}
@@ -1282,11 +1292,11 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     let conversation=await env.DB.prepare("SELECT id,consent_status,status FROM customer_conversations WHERE workspace_id=? AND channel='webchat' AND external_thread_id=?").bind(workspace.id,thread).first();
     if(!conversation){
      const id=uuid();
-     await env.DB.prepare("INSERT INTO customer_conversations(id,workspace_id,channel,external_thread_id,customer_name,customer_contact,consent_status,status,retention_until) VALUES(?,?,'webchat',?,?,?,'granted','open',strftime('%Y-%m-%dT%H:%M:%fZ','now','+90 days'))").bind(id,workspace.id,thread,name,contact||null).run();
+     await env.DB.prepare("INSERT INTO customer_conversations(id,workspace_id,channel,external_thread_id,customer_name,customer_contact,consent_status,status,retention_until) VALUES(?,?,'webchat',?,?,?,'granted','open',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(id,workspace.id,thread,name,contact||null).run();
      conversation={id,consent_status:"granted",status:"open"};
     }else{
      if(conversation.consent_status==="withdrawn"||conversation.status==="closed")return json({error:"Esta conversa foi encerrada. Inicie uma nova sessão."},409);
-     await env.DB.prepare("UPDATE customer_conversations SET customer_name=?,customer_contact=?,consent_status='granted',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,contact||null,conversation.id).run();
+     await env.DB.prepare("UPDATE customer_conversations SET customer_name=?,customer_contact=?,consent_status='granted',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,contact||null,conversation.id).run();
     }
     await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'inbound',?,'customer','received')").bind(uuid(),conversation.id,message).run();
     const urgent=/(emerg[eê]ncia|urgente|dor forte|dificuldade em respirar|falta de ar|desmaio|hemorragia|sangramento intenso|suic[ií]dio)/i.test(message);
@@ -1306,7 +1316,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
      answer=String(model.answer||"Não consegui responder neste momento. Deixe o seu contacto para a equipa dar seguimento.").slice(0,3500);
     }
     await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'agent','sent')").bind(uuid(),conversation.id,answer).run();
-    await env.DB.prepare("UPDATE customer_conversations SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+    await env.DB.prepare("UPDATE customer_conversations SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
     return json({ok:true,conversation_id:conversation.id,answer,escalated:urgent&&answer.includes("atendimento humano prioritário")});
    }
    if(action==="appointments"&&request.method==="POST"){
@@ -1609,7 +1619,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     const id=uuid();
     await env.DB.batch([
      env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'human','sent')").bind(id,conversation.id,message),
-     env.DB.prepare("UPDATE customer_conversations SET status='open',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id)
+     env.DB.prepare("UPDATE customer_conversations SET status='open',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id)
     ]);
     await logEvent(env,{department:"Atendimento",type:"customer.conversation_human_reply",actor_type:"user",actor_id:session.actor_id,entity_type:"conversation",entity_id:conversation.id,message:"Resposta humana registada no webchat"});
     return json({ok:true,message_id:id,status:"sent"},201);
@@ -2363,7 +2373,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
  if(leadMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=String(body.status||"");if(!statuses.includes(status))return json({error:"Invalid status"},422);
-  try{const result=await env.DB.prepare("UPDATE leads SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,leadMatch[1]).run();if(!result.meta.changes)return json({error:"Lead not found"},404);return json({ok:true})}catch{return json({error:"Unable to update lead"},503)}
+  try{const result=await env.DB.prepare("UPDATE leads SET status=?,retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,leadMatch[1]).run();if(!result.meta.changes)return json({error:"Lead not found"},404);return json({ok:true})}catch{return json({error:"Unable to update lead"},503)}
  }
  return json({error:"Not found."},404);
 }};

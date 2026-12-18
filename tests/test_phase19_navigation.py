@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 EXPECTED = {
     "overview", "chat", "mothership", "agents", "departments", "knowledge",
     "tasks", "documents", "media", "leads", "editorial", "socialhub",
-    "integrations", "training", "customers", "security",
+    "integrations", "training", "customers", "security", "traffic",
 }
 ROOTS = {"command", "team", "work", "knowledge", "commercial", "studio", "system"}
 
