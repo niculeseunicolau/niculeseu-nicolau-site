@@ -735,7 +735,6 @@ function renderDepartmentOffices(agentList,taskList){
   return '<section class="department-office"><header><div><span class="office-label">DEPARTAMENTO</span><h3>'+esc(department)+'</h3></div><span class="pill">'+members.length+' agente(s)</span></header><div class="office-floor">'+cards+'</div></section>';
  }).join("")||'<div class="empty">Não existem agentes activos para apresentar.</div>';
 }
-function loadTrafficPage(){}
 async function submitTrafficBrief(event){
  event.preventDefault();const notice=$("trafficNotice"),button=$("trafficCreateTask");button.disabled=true;notice.textContent="A criar briefing no sistema de tarefas…";
  try{
