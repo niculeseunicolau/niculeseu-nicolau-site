@@ -876,17 +876,24 @@ async function persistMediaTaskOutcome(env,taskId,agent,plan,toolResults,verific
  const link=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
  if(!link)return;
  const inspection=toolResults.find(item=>item.tool==="media.inspect")?.result||null;
+ const sourceAsset=await env.DB.prepare("SELECT sha256,metadata_json FROM media_library_assets WHERE id=?").bind(link.asset_id).first().catch(()=>null);
+ let sourceMetadata={};try{sourceMetadata=JSON.parse(sourceAsset?.metadata_json||"{}")}catch{}
+ const sourceProvenance=sourceMetadata.provenance||null;
+ const sourceAssetSha256=sourceAsset?.sha256||sourceProvenance?.asset?.sha256||null;
+ const sourceManifestSha256=sourceProvenance?.manifest_sha256||null;
+ const sourceIntegrityStatus=sourceProvenance?.integrity?.status||"not_available";
  if(link.analysis_id){
-  const payload={deliverable:plan.deliverable,inspection,provider,model,verification_status:verification.status,notes:plan.notes};
+  const payload={deliverable:plan.deliverable,inspection,provider,model,verification_status:verification.status,notes:plan.notes,source_provenance:{asset_sha256:sourceAssetSha256,manifest_sha256:sourceManifestSha256,integrity_status:sourceIntegrityStatus}};
   await env.DB.prepare("UPDATE media_asset_analyses SET status=?,analysis_json=?,summary_text=?,provider=?,model_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
    .bind(verification.status==="failed"?"failed":"needs_review",JSON.stringify(payload),String(plan.deliverable||"").slice(0,16000),inspection?.provider||provider,inspection?.model||model,link.analysis_id).run();
-  const asset=await env.DB.prepare("SELECT metadata_json FROM media_library_assets WHERE id=?").bind(link.asset_id).first().catch(()=>null);
-  let assetMetadata={};try{assetMetadata=JSON.parse(asset?.metadata_json||"{}")}catch{}
+  const asset=sourceAsset;
+  let assetMetadata=sourceMetadata;
   assetMetadata.analysis={
    state:verification.status==="failed"?"failed":"needs_review",
    reason:verification.status==="failed"?"MEDIA_ANALYSIS_NOT_ACCEPTED":verification.status==="passed"?null:"FOUNDER_REVIEW_PENDING",
    reason_label:verification.status==="failed"?"A análise não passou na verificação; o ficheiro original foi preservado.":verification.status==="passed"?"A análise foi verificada.":"Análise concluída; a revisão final continua pendente.",
    provider:inspection?.provider||provider,model:inspection?.model||model,
+   source_asset_sha256:sourceAssetSha256,source_manifest_sha256:sourceManifestSha256,source_integrity_status:sourceIntegrityStatus,
    updated_at:new Date().toISOString()
   };
   await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(assetMetadata),link.asset_id).run();
@@ -895,7 +902,7 @@ async function persistMediaTaskOutcome(env,taskId,agent,plan,toolResults,verific
   let parsed={};try{parsed=JSON.parse(plan.deliverable)}catch{parsed={post_text:plan.deliverable,script_text:plan.deliverable}}
   const title=String(parsed.title||parsed.headline||"").trim().slice(0,240),post=String(parsed.post_text||parsed.caption||parsed.description||parsed.copy||"").trim().slice(0,12000),script=String(parsed.script_text||parsed.script||parsed.scene_plan||"").trim().slice(0,12000),visual=String(parsed.visual_direction||parsed.visual||parsed.thumbnail_direction||"").trim().slice(0,4000);
   const tags=Array.isArray(parsed.hashtags)?parsed.hashtags.map(x=>String(x).replace(/^#/,"").trim().slice(0,60)).filter(Boolean).slice(0,40):[];
-  const metadata={...parsed,agent_code:agent.code,provider,model,verification_status:verification.status,notes:plan.notes};
+  const metadata={...parsed,agent_code:agent.code,provider,model,verification_status:verification.status,notes:plan.notes,source_provenance:{asset_sha256:sourceAssetSha256,manifest_sha256:sourceManifestSha256,integrity_status:sourceIntegrityStatus}};
   await env.DB.prepare("UPDATE media_asset_drafts SET title=?,post_text=?,script_text=?,visual_direction=?,hashtags_json=?,metadata_json=?,status=?,version=version+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
    .bind(title,post,script,visual,JSON.stringify(tags),JSON.stringify(metadata),verification.status==="failed"?"failed":"needs_review",link.draft_id).run();
  }
