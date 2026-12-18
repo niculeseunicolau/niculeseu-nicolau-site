@@ -1,4 +1,5 @@
 import { resolveMediaBucket, checkB2StorageHeadroom } from "./media-storage.js";
+import { createMediaProvenanceManifest, MEDIA_PROVENANCE_MAX_HASH_BYTES } from "./media-provenance.js";
 const LIMITS=Object.freeze({image:50*1024*1024,audio:250*1024*1024,video:200*1024*1024,document:100*1024*1024});
 const TYPES=Object.freeze({
  "image/png":"image","image/jpeg":"image","image/webp":"image","image/gif":"image","image/avif":"image",
@@ -246,9 +247,25 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    if(!head||Number(head.size)!==Number(asset.size_bytes))throw new Error("MEDIA_FINAL_SIZE_MISMATCH");
    const prefix=await mediaBucket.get(asset.object_key,{range:{offset:0,length:64}});
    if(!prefix)throw new Error("MEDIA_SIGNATURE_READ_FAILED");
-   const bytes=new Uint8Array(await prefix.arrayBuffer());
-   if(!validSignature(bytes,asset.content_type))throw new Error("MEDIA_FILE_SIGNATURE_MISMATCH");
-   const changed=await env.DB.prepare("UPDATE media_library_assets SET status='stored',upload_id=NULL,upload_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status='pending_upload'").bind(asset.id,owner).run();
+   const prefixBytes=new Uint8Array(await prefix.arrayBuffer());
+   if(!validSignature(prefixBytes,asset.content_type))throw new Error("MEDIA_FILE_SIGNATURE_MISMATCH");
+   let fullBytes=null;
+   if(Number(asset.size_bytes)<=MEDIA_PROVENANCE_MAX_HASH_BYTES){
+    const original=await mediaBucket.get(asset.object_key);
+    if(!original)throw new Error("MEDIA_PROVENANCE_READBACK_MISSING");
+    fullBytes=new Uint8Array(await original.arrayBuffer());
+    if(fullBytes.byteLength!==Number(asset.size_bytes))throw new Error("MEDIA_PROVENANCE_SIZE_MISMATCH");
+    if(!validSignature(fullBytes.subarray(0,64),asset.content_type))throw new Error("MEDIA_FILE_SIGNATURE_MISMATCH");
+   }
+   const provenance=await createMediaProvenanceManifest({
+    asset,
+    bytes:fullBytes,
+    storageProvider:isBackblazeB2Active(env)?"backblaze_b2":"cloudflare_r2",
+    verifiedAt:new Date().toISOString()
+   });
+   const metadata=parse(asset.metadata_json,{});
+   metadata.provenance=provenance;
+   const changed=await env.DB.prepare("UPDATE media_library_assets SET sha256=?,metadata_json=?,status='stored',upload_id=NULL,upload_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status='pending_upload'").bind(provenance.asset.sha256,JSON.stringify(metadata),asset.id,owner).run();
    if(Number(changed.meta?.changes||0)!==1){const current=await getAsset(env,asset.id,owner);if(current?.status!=="stored")throw new Error("MEDIA_COMPLETION_STATE_CONFLICT")}
    try{await audit(logSecurity,env,session,"media.asset_uploaded",asset,request.headers.get("X-Request-Id"),{kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes})}
    catch(error){await env.DB.prepare("UPDATE media_library_assets SET status='quarantined',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status='stored'").bind(asset.id,owner).run().catch(()=>{});throw new Error("MEDIA_AUDIT_PERSISTENCE_FAILED")}
@@ -277,7 +294,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
      workflow={queued:false,error:String(error.message||error).slice(0,180),retry_required:true};
     }
    }else if(asset.kind==="audio")workflow={queued:false,reason:"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"};else if(completionOptions.defer_analysis===true)workflow={queued:false,reason:"ANALYSIS_DEFERRED_FOR_NORMALIZATION"}
-   return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename},workflow},201);
+   return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename,sha256:provenance.asset.sha256,integrity_status:provenance.integrity.status,manifest_sha256:provenance.manifest_sha256},workflow},201);
   }catch(error){
    const message=String(error.message||error);
    if(message==="MEDIA_FILE_SIGNATURE_MISMATCH"){await mediaBucket.delete(asset.object_key).catch(()=>{});await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(asset.id).run().catch(()=>{});return reply(json,{error:message},415)}
