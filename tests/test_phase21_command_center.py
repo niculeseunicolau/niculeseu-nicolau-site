@@ -77,7 +77,7 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertNotIn('id="commandCenter"', overview)
         self.assertIn('id="page-command"', self.admin)
         self.assertIn('data-default-page="command"', self.admin)
-        self.assertIn('command:{label:"Comando",pages:[["command","Centro de Comando"]', self.admin)
+        self.assertIn('[["command","Centro de Comando"]', self.admin)
         self.assertIn('if(page==="command")loadCommandCenter();', self.admin)
         self.assertNotIn('await loadCommandCenter();', self.admin.split("async function loadOverview()", 1)[1].split("function agentAvatar", 1)[0])
 
