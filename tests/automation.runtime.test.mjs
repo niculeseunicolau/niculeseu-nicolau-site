@@ -112,5 +112,5 @@ test("previously blocked automation runs are recalculated after task recovery", 
   assert.ok(updateSql.includes("THEN 'blocked'"));
   assert.ok(updateSql.includes("THEN 'running'"));
   assert.ok(updateSql.includes("ELSE 'queued' END"));
-  assert.ok(updateSql.includes("first_task_id AND t.status IN ('pending','in_progress') THEN NULL"));
+  assert.ok(updateSql.includes("first_task_id AND t.status IN ('pending','in_progress')) THEN NULL"));
 });
