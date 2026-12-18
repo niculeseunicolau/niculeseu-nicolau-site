@@ -849,6 +849,16 @@ async function persistMediaTaskOutcome(env,taskId,agent,plan,toolResults,verific
   const payload={deliverable:plan.deliverable,inspection,provider,model,verification_status:verification.status,notes:plan.notes};
   await env.DB.prepare("UPDATE media_asset_analyses SET status=?,analysis_json=?,summary_text=?,provider=?,model_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
    .bind(verification.status==="failed"?"failed":"needs_review",JSON.stringify(payload),String(plan.deliverable||"").slice(0,16000),inspection?.provider||provider,inspection?.model||model,link.analysis_id).run();
+  const asset=await env.DB.prepare("SELECT metadata_json FROM media_library_assets WHERE id=?").bind(link.asset_id).first().catch(()=>null);
+  let assetMetadata={};try{assetMetadata=JSON.parse(asset?.metadata_json||"{}")}catch{}
+  assetMetadata.analysis={
+   state:verification.status==="failed"?"failed":"needs_review",
+   reason:verification.status==="failed"?"MEDIA_ANALYSIS_NOT_ACCEPTED":verification.status==="passed"?null:"FOUNDER_REVIEW_PENDING",
+   reason_label:verification.status==="failed"?"A análise não passou na verificação; o ficheiro original foi preservado.":verification.status==="passed"?"A análise foi verificada.":"Análise concluída; a revisão final continua pendente.",
+   provider:inspection?.provider||provider,model:inspection?.model||model,
+   updated_at:new Date().toISOString()
+  };
+  await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(assetMetadata),link.asset_id).run();
  }
  if(link.draft_id){
   let parsed={};try{parsed=JSON.parse(plan.deliverable)}catch{parsed={post_text:plan.deliverable,script_text:plan.deliverable}}
