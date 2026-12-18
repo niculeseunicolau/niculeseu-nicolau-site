@@ -139,7 +139,7 @@ if (!missingCriterionRejected) throw new Error("RUNTIME_ASSERTION_5");
         helpers = worker[start:end]
         script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + r"""
 const codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
-if (Object.keys(AGENT_OPERATING_PROFILES).length !== 12) throw new Error("RUNTIME_ASSERTION_1");
+if (Object.keys(AGENT_OPERATING_PROFILES).length !== 13) throw new Error("RUNTIME_ASSERTION_1");
 for (const code of codes) {
   const profile = getAgentOperatingProfile(code);
   if (!profile.mission || !profile.method.length || !profile.deliverable.length || !profile.gate.length) throw new Error("RUNTIME_ASSERTION_2");
