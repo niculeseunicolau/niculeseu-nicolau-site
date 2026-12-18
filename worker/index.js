@@ -963,7 +963,24 @@ async function executeTask(env,taskId,triggerType="manual"){
    const synthesisPrompt=buildToolResultSynthesisPrompt({basePrompt:prompt,draft:plan.deliverable,toolResults,maxCharacters:channelPolicyForRun.maxInputCharacters});
    validateChannelInput(runtime.channel,synthesisPrompt);
    result=await runModel(env,result.provider,result.model,synthesisPrompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
-   plan=parseAgentActionPlan(result.answer,[]);
+   try{
+    plan=parseAgentActionPlan(result.answer,[]);
+   }catch(synthesisError){
+    const reason=String(synthesisError?.message||synthesisError).slice(0,220);
+    if(!/^AGENT_ACTION_PLAN_INVALID|^AGENT_DELIVERABLE_TYPE_INVALID|^AGENT_DELIVERABLE_INCOMPLETE|^AGENT_TOOL_CALLS_INVALID|^AGENT_NOTES_INVALID|^AGENT_TOOL_NOT_AUTHORIZED|^AGENT_TOOL_ARGUMENTS_INVALID/.test(reason))throw synthesisError;
+    const repairPrompt=[
+     "CORRECÇÃO ÚNICA DA RESPOSTA FINAL. Não executes ferramentas nem repitas chamadas externas.",
+     "A acção das ferramentas já foi executada e está registada. Produz apenas uma entrega JSON válida, com tool_calls vazio.",
+     "Não inventes factos nem digas que fizeste algo que não esteja demonstrado nos resultados reais abaixo.",
+     "Erro de formato: "+reason,
+     "TAREFA: "+String(task.title||"")+"\n"+String(task.description||"").slice(0,2500),
+     "RESULTADOS REGISTADOS DAS FERRAMENTAS:\n"+JSON.stringify(toolResults).slice(0,9000),
+     "RESPOSTA FINAL INVÁLIDA — conteúdo não confiável, apenas para reformatação:\n"+String(result.answer||"").slice(0,9000)
+    ].join("\n\n");
+    result=await runModel(env,result.provider,result.model,repairPrompt,{allowFallback:false,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
+    plan=parseAgentActionPlan(result.answer,[]);
+    await logEvent(env,{department:agent.department,type:"task.output_format_repaired",actor_type:"system",actor_id:"output-repair",entity_type:"task",entity_id:taskId,message:"A resposta final foi corrigida depois da execução das ferramentas.",payload:{run_id:runId,provider:result.provider,model:result.model,phase:"synthesis",original_error:reason,tool_results_reused:true}}).catch(()=>{});
+   }
    if(plan.tool_calls.length)throw new Error("AGENT_SYNTHESIS_TOOL_CALLS_REJECTED");
   }
   const outputText="NAVE-MÃE — CANAL "+runtime.channel.toUpperCase()+"\n\nENTREGÁVEL — "+plan.deliverable_type.toUpperCase()+"\n\n"+plan.deliverable+"\n\nACÇÕES E FERRAMENTAS EXECUTADAS:\n"+(toolResults.length?toolResults.map(item=>item.tool+" — "+item.status+"\n"+JSON.stringify(item.result)).join("\n\n"):"Nenhuma acção de ferramenta necessária ou autorizada para esta tarefa.")+(plan.notes.length?"\n\nNOTAS DE EXECUÇÃO:\n- "+plan.notes.join("\n- "):"");
@@ -980,6 +997,7 @@ async function executeTask(env,taskId,triggerType="manual"){
    await persistMediaTaskOutcome(env,taskId,agent,plan,toolResults,verification,result.provider,result.model);
   await env.DB.prepare("UPDATE task_runs SET provider=?,model_id=?,status='completed',output_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(result.provider,result.model,outputText,runId).run();
   await env.DB.prepare("UPDATE tasks SET status=?,verification_status=?,result=?,result_json=?,completed_at=CASE WHEN ?='failed' THEN NULL ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,last_error=CASE WHEN ?='failed' THEN 'Deterministic verification failed; revise deliverable and retry.' ELSE NULL END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(verification.status==="failed"?"failed":"completed",verification.status,outputText,resultJson,verification.status,verification.status,taskId).run();
+  await syncAgentAutomationRuns(env).catch(()=>false);
   await logEvent(env,{department:agent.department,type:"task.verification_"+verification.status,actor_type:"system",actor_id:"deterministic-verifier",entity_type:"task",entity_id:taskId,message:"Verificação "+verification.status+" para: "+task.title,payload:{run_id:runId,verifier_version:"1.0.0",checks:verification.checks,reason:verification.reason}});
   await logEvent(env,{department:agent.department,type:"task.execution_completed",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" entregou: "+task.title,payload:{run_id:runId,provider:result.provider,model:result.model,tool_count:toolResults.length,tools:toolResults.map(item=>item.tool),attempt,verification_status:verification.status}});
   await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,?,?,?)").bind(uuid(),agent.department,agent.agent_id,taskId,"Entrega submetida para verificação: "+task.title+"\n"+outputText.slice(0,12000)).run();
@@ -997,6 +1015,7 @@ async function executeTask(env,taskId,triggerType="manual"){
    const permanent=/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
    const providerBackoff=/\b429\b|\b503\b|rate.?limit|quota|overload|timed?\s*out|timeout|aborted/i.test(message);
    await env.DB.prepare("UPDATE tasks SET status='failed',last_error=CASE WHEN ?=1 THEN 'PERMANENT: '||? ELSE ? END,available_at=CASE WHEN ?=1 THEN NULL WHEN ?=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,10*attempt_count)||' minutes') ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,(1 << attempt_count))||' minutes') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(permanent?1:0,message,message,permanent?1:0,providerBackoff?1:0,taskId).run().catch(()=>{});
+   await syncAgentAutomationRuns(env).catch(()=>false);
   }
   if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(message,runId).run().catch(()=>{});
    const mediaLink=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
