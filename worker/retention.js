@@ -42,6 +42,9 @@ export async function cleanupOperationalRetention(env) {
         "DELETE FROM customer_conversations WHERE status='closed' AND retention_until IS NOT NULL AND retention_until <= strftime('%Y-%m-%dT%H:%M:%fZ','now') AND NOT EXISTS (SELECT 1 FROM customer_appointments a WHERE a.conversation_id=customer_conversations.id AND a.status IN ('requested','confirmed'))"
       ),
       env.DB.prepare(
+        "DELETE FROM leads WHERE status IN ('new','contacted','qualified','proposal_sent','lost') AND retention_until IS NOT NULL AND retention_until <= strftime('%Y-%m-%dT%H:%M:%fZ','now')"
+      ),
+      env.DB.prepare(
         "DELETE FROM contact_rate_limits WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')"
       )
     ]);
@@ -53,7 +56,8 @@ export async function cleanupOperationalRetention(env) {
       department_messages_deleted: Number(results[3]?.meta?.changes || 0),
       operational_events_deleted: Number(results[4]?.meta?.changes || 0),
       ai_conversations_deleted: Number(results[5]?.meta?.changes || 0),
-      customer_conversations_deleted: Number(results[7]?.meta?.changes || 0)
+      customer_conversations_deleted: Number(results[7]?.meta?.changes || 0),
+      leads_deleted: Number(results[8]?.meta?.changes || 0)
     };
     await env.DB.prepare(
       "UPDATE retention_runs SET tasks_archived=?,task_runs_redacted=?,tool_runs_redacted=?,department_messages_deleted=?,operational_events_deleted=?,ai_conversations_deleted=?,customer_conversations_deleted=? WHERE run_date=?"
