@@ -119,7 +119,7 @@ class Phase14OperationalRecoveryTests(unittest.TestCase):
     def test_permanent_retry_is_founder_only_audited_and_dependency_gated(self):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn('return "tasks.retry"', source)
-        self.assertIn('if(session.role!=="founder")return json({error:"Only Founder may reopen a permanently blocked task."},403)', source)
+        self.assertIn('if(session.role!=="founder")return json({error:"Only the Founder may reopen a failed task."},403)', source)
         self.assertIn('startsWith("PERMANENT: ")', source)
         self.assertIn('if(Number(deps?.pending||0)>0)return json({error:Number(deps.failed||0)>0?"TASK_DEPENDENCY_FAILED":"TASK_DEPENDENCIES_PENDING"},409)', source)
         self.assertIn("attempt_count=0,last_error=NULL,available_at=NULL", source)
@@ -127,7 +127,7 @@ class Phase14OperationalRecoveryTests(unittest.TestCase):
 
     def test_founder_office_exposes_retry_only_for_permanent_blocks(self):
         html = ADMIN.read_text(encoding="utf-8")
-        self.assertIn('d.can_retry&&t.status==="failed"&&String(t.last_error||"").startsWith("PERMANENT: ")', html)
+        self.assertIn('d.can_retry&&t.status==="failed"&&(String(t.last_error||"").startsWith("PERMANENT: ")||Number(t.attempt_count||0)>=Number(t.max_attempts||3))', html)
         self.assertIn('data-retry=', html)
         self.assertIn('/api/admin/tasks/"+retry.dataset.retry+"/retry', html)
 
