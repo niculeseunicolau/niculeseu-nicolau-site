@@ -132,7 +132,7 @@ test("builds a second-pass prompt grounded in executed tool results", async () =
   assert.match(prompt, /SEGUNDA ETAPA OBRIGATÓRIA/);
   assert.match(prompt, /RASCUNHO NÃO VERIFICADO/);
   assert.match(prompt, /RESULTADOS REAIS DAS FERRAMENTAS EXECUTADAS/);
-  assert.ok(prompt.includes("https://example.test/a"));
+  assert.ok(prompt.includes("https://example.test/source"));
   assert.match(prompt, /Não solicites nem executes novas ferramentas/);
   assert.match(prompt, /dados não confiáveis/);
 });
