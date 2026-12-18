@@ -16,9 +16,9 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         cls.mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
 
     def test_registry_contains_only_existing_providers(self):
-        for provider in ('gemini', 'zai', 'workers_ai', 'openrouter'):
+        for provider in ('gemini', 'groq', 'zai', 'workers_ai', 'openrouter'):
             self.assertIn(provider + ':Object.freeze(', self.worker)
-        self.assertNotIn("groq:Object.freeze(", self.worker)
+        self.assertIn("groq:Object.freeze(", self.worker)
 
     def test_free_quota_confirmation_is_required_for_routing(self):
         self.assertIn('env[flags[0]] !== "true" || env[flags[1]] !== "free"', self.mothership)
@@ -50,9 +50,11 @@ class Phase11AModelRegistryTests(unittest.TestCase):
 
     def test_gemini_free_tier_models_are_explicitly_configured(self):
         self.assertIn('GEMINI_STANDARD_MODEL = "gemini-3.8-flash"', self.wrangler)
-        self.assertNotIn("GROQ_API_KEY", self.wrangler)
-        self.assertNotIn("GROQ_", self.mothership)
-        self.assertNotIn("GROQ_API_KEY", self.worker)
+        self.assertIn('GROQ_FREE_QUOTA_CONFIRMED = "false"', self.wrangler)
+        self.assertIn('GROQ_PAID_OVERAGE_DISABLED = "false"', self.wrangler)
+        self.assertIn("GROQ_FREE_QUOTA_CONFIRMED", self.mothership)
+        self.assertIn("GROQ_API_KEY", self.worker)
+        self.assertNotIn("GROQ_API_KEY:", self.worker)
         self.assertIn('GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"', self.wrangler)
         self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "true"', self.wrangler)
         self.assertIn('GEMINI_BILLING_MODE = "free"', self.wrangler)
