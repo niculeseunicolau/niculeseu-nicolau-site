@@ -39,21 +39,15 @@ assert(Object.keys(AGENT_CAPABILITY_MATRIX).length === 13, "must keep 12 company
 assert(resolveExecutionChannel({agentCode:"MOTHER", title:"Resumo de pesquisa semanal"}) === "standard", "simple research should use standard");
 assert(resolveExecutionChannel({agentCode:"MOTHER", title:"Implementar arquitectura e integração do pipeline"}) === "advanced", "engineering work should use advanced");
 assert(resolveExecutionChannel({agentCode:"SCOUT", requestedChannel:"advanced"}) === "advanced", "authorized explicit channel should be accepted");
-assert(modelAllowedForChannel("advanced", "workers_ai", "@cf/zai-org/glm-4.7-flash"), "GLM advanced lane must be allowlisted");
-assert(!modelAllowedForChannel("standard", "workers_ai", "@cf/zai-org/glm-5.2"), "unlisted model must fail closed");
+assert(!modelAllowedForChannel("advanced", "workers_ai", "@cf/zai-org/glm-4.7-flash"), "Workers AI must remain retired");
+assert(!modelAllowedForChannel("standard", "groq", "openai/gpt-oss-20b"), "Groq must remain retired");
 assert(CHANNEL_POLICIES.standard.maxInputCharacters < CHANNEL_POLICIES.advanced.maxInputCharacters, "channels need distinct input limits");
 assert(validateChannelInput("standard", "texto").input_characters === 5, "input validation must return measured size");
 
-const noBilling = {AI:{}, WORKERS_AI_FREE_QUOTA_CONFIRMED:"true", WORKERS_AI_BILLING_MODE:"free", WORKERS_AI_PLAN_FREE_CONFIRMED:"false"};
-assert(!providerBillingIsFree(noBilling, "workers_ai"), "Workers AI requires explicit Free plan confirmation");
 const geminiFreeWithoutDataPolicy = {GEMINI_FREE_QUOTA_CONFIRMED:"true", GEMINI_BILLING_MODE:"free"};
 assert(!providerBillingIsFree(geminiFreeWithoutDataPolicy, "gemini"), "Gemini Free Tier must require explicit data policy acceptance");
 assert(providerBillingIsFree({...geminiFreeWithoutDataPolicy, GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true"}, "gemini"), "Gemini may route only after data policy acceptance");
-const freeWorkers = {...noBilling, WORKERS_AI_PLAN_FREE_CONFIRMED:"true", WORKERS_AI_PAID_OVERAGE_DISABLED:"true"};
-assert(providerBillingIsFree(freeWorkers, "workers_ai"), "Workers AI can pass only after all free controls are confirmed");
-assert(!modelFreeQuotaIsConfirmed(freeWorkers, "workers_ai", "advanced", "@cf/zai-org/glm-4.7-flash"), "model quota must remain blocked until exact channel quota confirmation");
-const approvedWorkersModel = {...freeWorkers, WORKERS_AI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"true"};
-assert(modelFreeQuotaIsConfirmed(approvedWorkersModel, "workers_ai", "advanced", "@cf/zai-org/glm-4.7-flash"), "exact model quota confirmation should unlock only its channel");
+
 
 const tools = [
   {tool_key:"knowledge.search"},
@@ -66,14 +60,7 @@ const scoutWithoutFreeControls = filterChannelTools(tools, "SCOUT", "standard", 
 assert(scoutWithoutFreeControls.map(x=>x.tool_key).join(",") === "knowledge.search", "Tavily must stay blocked until its free quota and paid-overage controls are confirmed");
 const scoutStandard = filterChannelTools(tools, "SCOUT", "standard", {TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"});
 assert(scoutStandard.map(x=>x.tool_key).join(",") === "knowledge.search,web.search", "SCOUT may use web search only under confirmed free-only policy");
-const producerAdvanced = filterChannelTools(tools, "PRODUCER", "advanced", {
-  MEDIA_BUCKET:{}, AI:{},
-  WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",
-  WORKERS_AI_BILLING_MODE:"free",
-  WORKERS_AI_PLAN_FREE_CONFIRMED:"true",
-  WORKERS_AI_PAID_OVERAGE_DISABLED:"true",
-  WORKERS_AI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"true"
-});
+const producerAdvanced = filterChannelTools(tools, "PRODUCER", "advanced", {});
 assert(producerAdvanced.map(x=>x.tool_key).join(",") === "knowledge.search", "unimplemented image/audio tools must not be exposed");
 const producerPreparation = filterChannelTools(tools.concat([{tool_key:"media.prepare_video"},{tool_key:"document.create"}]), "PRODUCER", "advanced", {});
 assert(producerPreparation.map(x=>x.tool_key).join(",") === "knowledge.search,media.prepare_video,document.create", "video preparation should work without R2; binary image/audio must stay blocked");
