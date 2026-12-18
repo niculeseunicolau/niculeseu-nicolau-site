@@ -39,10 +39,10 @@ async function buildFounderOpeningSnapshot(env) {
   const safe=async(sql)=>{try{return (await env.DB.prepare(sql).all()).results||[]}catch{return []}};
   const [tasks,recentTasks,events,agents,usage,socialTables]=await Promise.all([
    safe("SELECT status,COUNT(*) AS total FROM tasks WHERE created_at>="+since+" GROUP BY status"),
-   safe("SELECT title,status,created_by,created_at,last_error FROM tasks ORDER BY created_at DESC LIMIT 12"),
-   safe("SELECT event_type,message,created_at FROM operational_events WHERE created_at>="+since+" ORDER BY created_at DESC LIMIT 20"),
-   safe("SELECT code,name,status,model_provider,model_id FROM agents ORDER BY code"),
-   safe("SELECT provider,model,channel,requests_total,requests_succeeded,requests_failed,updated_at FROM provider_usage_daily ORDER BY updated_at DESC LIMIT 12"),
+   safe("SELECT title,status,created_by,created_at,last_error FROM tasks ORDER BY created_at DESC LIMIT 6"),
+   safe("SELECT event_type,message,created_at FROM operational_events WHERE created_at>="+since+" ORDER BY created_at DESC LIMIT 6"),
+   safe("SELECT status,COUNT(*) AS total FROM agents GROUP BY status"),
+   safe("SELECT provider,model,channel,requests_total,requests_succeeded,requests_failed,updated_at FROM provider_usage_daily ORDER BY updated_at DESC LIMIT 5"),
    safe("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%social%' AND (name LIKE '%metric%' OR name LIKE '%insight%')")
   ]);
   return {window:"24 horas",tasks,recent_tasks:recentTasks,recent_events:events,agents,provider_usage:usage,social_analytics_tables:socialTables,social_metrics_note:socialTables.length?"Existem tabelas relacionadas com métricas; confirmar cobertura e actualidade antes de usar.":"Não foram encontradas tabelas de métricas sociais nesta base de dados; não inventar seguidores, visualizações ou comentários."};
@@ -92,7 +92,7 @@ export async function enqueueDueAgentAutomationSchedules(env, options = {}) {
           "Separa oportunidades pessoais, da Pechoty e conjuntas. Não usa recursos, marca, contactos ou orçamento da empresa numa oportunidade pessoal sem autorização.",
           "Entrega: (1) o que aconteceu desde o último briefing; (2) o que os agentes fizeram e encontraram; (3) três prioridades de hoje em ordem; (4) uma oportunidade principal com passos de validação; (5) um desafio diário; (6) conteúdo recomendado e canais a testar; (7) métricas que existem e métricas ainda não ligadas; (8) decisões que exigem o Fundador.",
           "Quando houver oportunidade empresarial, prepara um pedido claro para a IA Mãe coordenar SCOUT, SALES, CREATOR, PRODUCER e ADMIN. Quando for pessoal, mantém-na separada.",
-          "SNAPSHOT OPERACIONAL: "+JSON.stringify(founderSnapshot||{}),
+          "SNAPSHOT OPERACIONAL: "+JSON.stringify(founderSnapshot||{}).slice(0,2200),
           "Não inventes seguidores, visualizações, comentários, receitas, clientes, tendências ou métricas. Não publicar, enviar mensagens, candidatar-se, contratar ou gastar dinheiro."
         ] : [
           "AUTOMAÇÃO RECORRENTE — ETAPA 1/2: INTELIGÊNCIA E IDEAÇÃO.",
