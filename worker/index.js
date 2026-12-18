@@ -827,6 +827,7 @@ async function runTrainingAssessmentWithRepair(env,options={}){
   validateChannelInput("standard",retryPrompt);
   const repaired=await runModel(env,evaluatorProvider,evaluatorModel,retryPrompt,{allowFallback:false,jsonMode:true,jsonSchema:TRAINING_ASSESSMENT_JSON_SCHEMA,maxOutputTokens:5000,channel:"standard"});
   return {evaluated:repaired,assessment:parseTrainingAssessment(repaired.answer,rubric),format_repaired:true};
+ }
 }
 
 const INDEPENDENT_VERIFIER_SCHEMA = {
