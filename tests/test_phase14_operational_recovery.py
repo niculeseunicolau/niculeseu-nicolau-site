@@ -119,7 +119,7 @@ class Phase14OperationalRecoveryTests(unittest.TestCase):
     def test_permanent_retry_is_founder_only_audited_and_dependency_gated(self):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn('return "tasks.retry"', source)
-        self.assertIn('if(session.role!=="founder")return json({error:"Only Founder may reopen a failed task."},403)', source)
+        self.assertIn('if(session.role!=="founder")return json({error:"Only Founder may reopen a permanently blocked task."},403)', source)
         self.assertIn('if(task.status!=="failed")return json({error:"Só é possível reabrir uma tarefa que tenha falhado."},409)', source)
         self.assertIn("dependencyReadySql(\"p\")", source)
         self.assertIn("dependencyBlockedSql(\"p\")", source)
