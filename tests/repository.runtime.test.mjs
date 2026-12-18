@@ -48,7 +48,7 @@ test("repository reader can inspect bounded Genblaze pipeline and provenance gui
     const result = await readPublicRepositoryFile({
       path: "backblaze-labs/genblaze/" + path,
       fetchImpl: async url => {
-        assert.match(String(url), /repos\\/backblaze-labs\\/genblaze\\/contents\\//);
+        assert.ok(String(url).includes("repos/backblaze-labs/genblaze/contents/"));
         return responseFor("# Bounded Genblaze guide");
       }
     });
