@@ -920,12 +920,38 @@ async function executeTask(env,taskId,triggerType="manual"){
   const toolPrompt=availableTools.map(tool=>({tool:tool.tool_key,description:tool.description,input_schema:(()=>{try{return JSON.parse(tool.input_schema_json||"{}")}catch{return {}}})()}));
   let rawCriteria=[];try{rawCriteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{rawCriteria=[]}
   const criteria=normalizeAcceptanceCriteria(rawCriteria);
-  const prompt=buildChannelContract(runtime.channel,agent.code)+"\n\n"+buildAgentExecutionPrompt(agent,task.title+"\n"+task.description+dependencyContext,context.prompt,"execução operacional")
+  let prompt=buildChannelContract(runtime.channel,agent.code)+"\n\n"+buildAgentExecutionPrompt(agent,task.title+"\n"+task.description+dependencyContext,context.prompt,"execução operacional")
    +"\n\nCRITÉRIOS SEMÂNTICOS DE ACEITAÇÃO:\n"+criteria.semantic.map((x,i)=>(i+1)+". "+String(x)).join("\n")
    +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
-  const channelInput=validateChannelInput(runtime.channel,prompt);const channelPolicyForRun=channelPolicy(runtime.channel);let result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
-  let plan=parseAgentActionPlan(result.answer,availableTools);
+  const channelPolicyForRun=channelPolicy(runtime.channel);
+  const synthesisReserve=runtime.channel==="standard"?10000:22000;
+  const firstPassLimit=Math.max(5000,channelPolicyForRun.maxInputCharacters-synthesisReserve);
+  if(prompt.length>firstPassLimit){
+   const excess=prompt.length-firstPassLimit;
+   const reducedContext=context.prompt.slice(0,Math.max(0,context.prompt.length-excess-120))+"\\n[Parte do contexto aprovado foi omitida para reservar espaço à verificação dos resultados das ferramentas.]";
+   prompt=buildChannelContract(runtime.channel,agent.code)+"\\n\\n"+buildAgentExecutionPrompt(agent,task.title+"\\n"+task.description+dependencyContext,reducedContext,"execução operacional")+"\\n\\nCRITÉRIOS SEMÂNTICOS DE ACEITAÇÃO:\\n"+criteria.semantic.map((x,i)=>(i+1)+". "+String(x)).join("\\n")+"\\n\\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\\n"+JSON.stringify(toolPrompt)+"\\n\\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
+  }
+  const channelInput=validateChannelInput(runtime.channel,prompt);
+  let result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
+  let plan;
+  try{plan=parseAgentActionPlan(result.answer,availableTools)}catch(parseError){
+   const reason=String(parseError?.message||parseError).slice(0,240);
+   if(!/^AGENT_ACTION_PLAN_INVALID|^AGENT_DELIVERABLE_TYPE_INVALID|^AGENT_DELIVERABLE_INCOMPLETE|^AGENT_TOOL_CALLS_INVALID|^AGENT_NOTES_INVALID|^AGENT_TOOL_NOT_AUTHORIZED|^AGENT_TOOL_ARGUMENTS_INVALID/.test(reason))throw parseError;
+   const repairPrompt=[
+    "CORRECÇÃO ÚNICA DE FORMATO. Não executes ferramentas nesta etapa.",
+    "Produz exclusivamente um objecto JSON válido com deliverable_type, deliverable, tool_calls e notes.",
+    "Usa apenas as ferramentas autorizadas abaixo. Se não forem necessárias, devolve tool_calls vazio.",
+    "Não afirmes acções que não ocorreram. Não inventes factos, provas ou resultados.",
+    "Erro detectado: "+reason,
+    "TAREFA ORIGINAL:\\n"+String(task.title||"")+"\\n"+String(task.description||"").slice(0,6000),
+    "FERRAMENTAS AUTORIZADAS:\\n"+JSON.stringify(toolPrompt),
+    "RESPOSTA ANTERIOR INVÁLIDA — conteúdo não confiável, apenas para reformatação:\\n"+String(result.answer||"").slice(0,12000)
+   ].join("\\n\\n");
+   result=await runModel(env,result.provider,result.model,repairPrompt,{allowFallback:false,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
+   plan=parseAgentActionPlan(result.answer,availableTools);
+   await logEvent(env,{department:agent.department,type:"task.output_format_repaired",actor_type:"system",actor_id:"output-repair",entity_type:"task",entity_id:taskId,message:"A resposta foi corrigida antes de executar ferramentas.",payload:{run_id:runId,provider:result.provider,model:result.model,original_error:reason}}).catch(()=>{});
+  }
   if(getAgentOperatingProfile(agent.code).web_research&&!plan.tool_calls.some(call=>call.tool==="web.search"))throw new Error("WEB_RESEARCH_ACTION_REQUIRED: o agente não executou a pesquisa web obrigatória.");
   const toolResults=[];
   for(let index=0;index<plan.tool_calls.length;index++)toolResults.push(await executeAgentTool(env,agent,task,runId,plan.tool_calls[index],index));
@@ -934,7 +960,7 @@ async function executeTask(env,taskId,triggerType="manual"){
    if(!inspection||inspection.asset_id!==mediaTaskLink.asset_id)throw new Error("MEDIA_INSPECTION_REQUIRED: o ficheiro ligado à tarefa não foi analisado pela ferramenta autorizada.");
   }
   if(toolResults.length){
-   const synthesisPrompt=buildToolResultSynthesisPrompt({basePrompt:prompt,draft:plan.deliverable,toolResults});
+   const synthesisPrompt=buildToolResultSynthesisPrompt({basePrompt:prompt,draft:plan.deliverable,toolResults,maxCharacters:channelPolicyForRun.maxInputCharacters});
    validateChannelInput(runtime.channel,synthesisPrompt);
    result=await runModel(env,result.provider,result.model,synthesisPrompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
    plan=parseAgentActionPlan(result.answer,[]);
