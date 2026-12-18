@@ -33,7 +33,7 @@ export async function cleanupOperationalRetention(env) {
         "DELETE FROM operational_events WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND lower(event_type) NOT LIKE 'security.%' AND lower(event_type) NOT LIKE '%consent%' AND lower(event_type) NOT LIKE '%approval%' AND lower(event_type) NOT LIKE '%contract%' AND lower(event_type) NOT LIKE '%payment%' AND lower(event_type) NOT LIKE '%legal%' AND lower(event_type) NOT LIKE '%privacy%' AND COALESCE(lower(entity_type),'') NOT IN ('approval','contract','payment','legal_evidence','consent')"
       ),
       env.DB.prepare(
-        "UPDATE ai_conversations SET status='closed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE channel='internal' AND status='open' AND updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"
+        "UPDATE ai_conversations SET status='closed' WHERE channel='internal' AND status='open' AND updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"
       ),
       env.DB.prepare(
         "DELETE FROM ai_conversations WHERE channel='internal' AND status='closed' AND updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"
