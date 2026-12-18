@@ -306,7 +306,7 @@ td select{background:#0a111b;color:#e2e8f0;border-color:rgba(148,163,184,.2)}
       <div class="agent-room-eyebrow"><span></span> PECHOTY INTELLIGENCE / AGENT OPERATIONS</div>
       <h1>Sala de operações</h1>
       <p>Doze unidades especializadas, coordenadas pela IA Mãe. Cada agente trabalha dentro da sua missão, com limites claros e supervisão humana.</p>
-      <div class="agent-room-tags"><span>12 agentes oficiais</span><span>Orquestração central</span><span>Fundador · autoridade final</span></div>
+      <div class="agent-room-tags"><span>12 agentes da empresa + 1 especialista pessoal</span><span>Orquestração central</span><span>Fundador · autoridade final</span></div>
     </div>
     <div class="agent-room-visual" aria-hidden="true">
       <div class="agent-room-orbit orbit-a"></div><div class="agent-room-orbit orbit-b"></div><div class="agent-room-orbit orbit-c"></div>
@@ -467,7 +467,7 @@ function applySessionRole(role){
 }
 const WORKSPACE_NAV = {
  command:{label:"Comando",pages:[["overview","Visão geral"],["chat","Conversa com IA Mãe"],["mothership","Nave-Mãe · Canais IA"]]},
- team:{label:"Equipa",pages:[["agents","Os 12 agentes"],["departments","Salas de trabalho"],["training","Formação e avaliação"]]},
+ team:{label:"Equipa",pages:[["agents","12 agentes + 1 pessoal"],["departments","Salas de trabalho"],["training","Formação e avaliação"]]},
  work:{label:"Trabalho",pages:[["tasks","Fila de trabalho"],["documents","Entregáveis e documentos"]]},
  knowledge:{label:"Conhecimento",pages:[["knowledge","Memória empresarial"]]},
  commercial:{label:"Comercial",pages:[["leads","CRM e oportunidades"],["customers","Atendimento e marcações"]]},
@@ -575,10 +575,10 @@ async function loadCommandCenter(){
   if(pendingMigrationCount>0)add("Proteger as migrações pendentes","Há "+pendingMigrationCount+" migração(ões) de produção pendentes. Não executar até exportar a D1, guardar o ficheiro fora da Cloudflare e validar um restauro isolado.","SISTEMA","integrations","danger","BACKUP");
   if(n(data.tasks?.pending)>0&&n(data.tasks?.unassigned)>0)add("Atribuir trabalho sem responsável",n(data.tasks.unassigned)+" tarefa(s) pendentes não têm agente atribuído. A IA Mãe pode redistribuir objectivos; confirme dependências e capacidade.","TRABALHO","tasks","warning","ATRIBUIÇÃO");
   if(n(data.training?.draft)>0||n(data.training?.failed_runs)>0)add("Concluir formação e avaliação",n(data.training?.draft)+" módulo(s) continuam em rascunho e "+n(data.training?.failed_runs)+" avaliação(ões) falharam. Validar currículos e avaliações antes de certificar prontidão.","EQUIPA","training","warning","FORMAÇÃO");
-  if(n(data.agents?.active)!==12||n(data.agents?.total)!==12)add("Rever a equipa oficial",n(data.agents?.active)+" de 12 agentes activos. A estrutura oficial permanece fixa em 12; rever pausas e estados sem criar agentes duplicados.","EQUIPA","agents","warning","ESTRUTURA");
+  if(n(data.agents?.active)!==13||n(data.agents?.total)!==13)add("Rever a equipa",n(data.agents?.active)+" de 13 agentes activos (12 empresariais + 1 pessoal). Rever pausas e estados sem criar duplicados.","EQUIPA","agents","warning","ESTRUTURA");
   const selected=items.slice(0,8);
   const sourceTime=data.generated_at?new Date(data.generated_at).toLocaleString("pt-PT"):"agora";
-  summary.textContent="Estado consultado em "+sourceTime+" · "+n(data.agents?.active)+"/12 agentes activos · "+n(data.tasks?.pending)+" tarefas pendentes · "+n(data.tasks?.failed)+" falhas · "+n(data.approvals?.pending)+" aprovações pendentes. Dados de D1 e configuração; sem inferência de IA.";
+  summary.textContent="Estado consultado em "+sourceTime+" · "+n(data.agents?.active)+"/13 agentes activos (12 empresa + 1 pessoal) · "+n(data.tasks?.pending)+" tarefas pendentes · "+n(data.tasks?.failed)+" falhas · "+n(data.approvals?.pending)+" aprovações pendentes. Dados de D1 e configuração; sem inferência de IA.";
   actions.innerHTML=selected.length?selected.map(item=>'<article class="command-action '+item.kind+'"><div class="command-action-main"><div class="command-action-top"><span class="command-tag">'+item.tag+'</span><span class="muted" style="font-size:9px;font-weight:700">'+item.area+'</span></div><h3>'+esc(item.title)+'</h3><p>'+esc(item.detail)+'</p></div><button type="button" class="btn secondary" data-command-page="'+item.page+'" '+(item.target?'data-command-target="'+item.target+'"':'')+'>Abrir</button></article>').join(""):'<div class="command-empty">Não há prioridades identificadas neste momento. A operação está sem alertas nos indicadores consultados. Mantêm-se as regras de aprovação humana para qualquer acção externa.</div>';
  }catch(error){
   summary.textContent="Não foi possível actualizar as prioridades. Os restantes módulos continuam acessíveis.";
@@ -635,6 +635,7 @@ async function loadOverview(){
 
 function agentAvatar(agent){
  const designs={
+  FOUNDER_ADVISOR:{ink:"#9333ea",pale:"#f3e8ff",glyph:'<circle cx="24" cy="24" r="16" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M24 8v32M8 24h32M13 13l22 22M35 13L13 35" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="24" cy="24" r="5" fill="currentColor"/>'},
   MOTHER:{ink:"#67e8f9",pale:"#0b3142",glyph:'<circle cx="24" cy="24" r="19" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/><path d="M12 22c0-10 5-16 12-16s12 6 12 16c-4-4-8-6-12-10-3 4-7 7-12 10Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M15 23c0-6 4-10 9-10s9 4 9 10v7c0 7-4 11-9 11s-9-4-9-11z" fill="none" stroke="currentColor" stroke-width="2.1"/><path d="M19 25h3m4 0h3M21 33q3 3 6 0M8 23h5m22 0h5M24 3v5M24 40v5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'},
   ADMIN:{ink:"#475569",pale:"#e2e8f0",glyph:'<path d="M24 6l14 5v10c0 9-5.5 16-14 21-8.5-5-14-12-14-21V11z" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M16.5 23.5l5 5 10-11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>'},
   ANALYST:{ink:"#0369a1",pale:"#e0f2fe",glyph:'<path d="M10 37h28" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><rect x="12" y="25" width="6" height="12" rx="1.5" fill="currentColor" opacity=".55"/><rect x="21" y="18" width="6" height="19" rx="1.5" fill="currentColor" opacity=".75"/><rect x="30" y="10" width="6" height="27" rx="1.5" fill="currentColor"/><path d="M11 18l9-5 7 2 10-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>'},
@@ -658,9 +659,9 @@ async function loadAgents(){
   agents=d.agents||[];
   $("agentGrid").innerHTML=agents.map(a=>{
    const code=String(a.code||"").toUpperCase(),mother=code==="MOTHER";
-   return '<article class="agent-station '+(mother?'mother-station':'')+'" data-agent-code="'+esc(code)+'">'+
+   return '<article class="agent-station '+(mother?'mother-station':personal?'personal-station':'')+'" data-agent-code="'+esc(code)+'">'+
     '<div class="agent-station-top">'+agentAvatar(a)+'<div class="agent-station-status">'+agentStatusBadge(a.status)+'</div></div>'+
-    '<div class="agent-station-code">'+esc(code)+'</div>'+
+    '<div class="agent-station-code">'+esc(code)+(personal?' · ESPECIALISTA PESSOAL':'')+'</div>'+
     '<h3>'+esc(a.name)+'</h3><p>'+esc(a.purpose)+'</p>'+
     '<div class="agent-meta"><span class="pill">'+(a.brain==="mother"?"IA Mãe":a.brain==="third"?"Investigação e análise":"Execução especializada")+'</span>'+
     '<span class="pill">Preferido: '+esc(a.model_provider||"gemini")+'</span>'+
