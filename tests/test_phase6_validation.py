@@ -157,13 +157,13 @@ if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !sco
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) throw new Error("ANALYST_RUNTIME:"+JSON.stringify(analystRuntime));
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
-if (scoutRuntime.provider === "groq" || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
+if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
 const unconfirmedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (!unconfirmedSearchRuntime.researchBlocked) throw new Error("RUNTIME_ASSERTION_15");
 const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.model !== "gemini-3.8-flash" || approvedSearchRuntime.allowFallback !== true) throw new Error("RUNTIME_ASSERTION_11");
 const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"SCOUT",model_provider:"workers_ai",model_id:"model"});
-if (noSearchKey.provider === "workers_ai") throw new Error("RUNTIME_ASSERTION_12");
+if (noSearchKey.provider !== "gemini" || noSearchKey.model !== "gemini-3.8-flash") throw new Error("RUNTIME_ASSERTION_12:"+JSON.stringify(noSearchKey));
 const actionPlan = parseAgentActionPlan({deliverable_type:"crm_operation",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"knowledge.search",arguments:{query:"approved company services"}}],notes:[]},[{tool_key:"knowledge.search"}]);
 if (actionPlan.tool_calls.length !== 1 || actionPlan.tool_calls[0].tool !== "knowledge.search") throw new Error("RUNTIME_ASSERTION_13");
 let unauthorizedToolRejected=false;try{parseAgentActionPlan({deliverable_type:"document",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"payment.execute",arguments:{amount:1}}],notes:[]},[{tool_key:"knowledge.search"}]);}catch{unauthorizedToolRejected=true;}
