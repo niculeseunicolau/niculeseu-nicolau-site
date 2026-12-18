@@ -933,6 +933,13 @@ async function executeTask(env,taskId,triggerType="manual"){
   return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,execution_channel:runtime.channel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null,tool_executions:toolResults,result:outputText,verification,attempt,correlation_id:task.correlation_id||null});
  }catch(error){
   const message=String(error.message||error).slice(0,1000);
+  console.error(JSON.stringify({
+   event:"task_execution_failed",
+   task_id:String(taskId),
+   trigger_type:String(triggerType||"manual"),
+   error_category:String(classifyProviderError(error)||"unknown").slice(0,80),
+   error_code:message.split(/[\\s:]/,1)[0].slice(0,80)
+  }));
   if(claimed){
    const permanent=/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
    const providerBackoff=/\b429\b|\b503\b|rate.?limit|quota|overload|timed?\s*out|timeout|aborted/i.test(message);
