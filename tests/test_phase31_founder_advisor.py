@@ -31,6 +31,7 @@ class FounderAdvisorTests(unittest.TestCase):
         self.assertIn("SNAPSHOT OPERACIONAL", AUTOMATION)
         self.assertIn("social_metrics_note", AUTOMATION)
         self.assertIn("/api/admin/company-opening", AUTOMATION)
+        self.assertIn("session?.role !== \"founder\"", AUTOMATION)
         self.assertIn("automation:daily_founder_briefing:", AUTOMATION)
         self.assertIn("triggerCompanyOpening()", ADMIN)
         self.assertIn("companyOpeningNotice", ADMIN)
