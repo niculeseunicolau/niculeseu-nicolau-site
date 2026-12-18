@@ -73,7 +73,7 @@ class Phase33TrafficAndOpenRouterTests(unittest.TestCase):
         self.assertIn('Custo por lead CRM', self.admin)
         self.assertIn('CTR calculado', self.admin)
         self.assertIn('ROAS calculado', self.admin)
-        self.assertIn('metrics de plataforma: introdução manual', self.admin)
+        self.assertIn('métricas de plataforma: introdução manual', self.admin)
 
     def test_openrouter_is_selectable_for_founder_chat_and_orchestration(self):
         self.assertIn('["gemini","zai","openrouter"].includes(requestedProvider)', self.worker)
