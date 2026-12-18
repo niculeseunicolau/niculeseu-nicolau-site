@@ -1853,21 +1853,23 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  }
  const taskRetryMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/retry$/i);
  if(taskRetryMatch&&request.method==="POST"){
-  if(session.role!=="founder")return json({error:"Only Founder may reopen a permanently blocked task."},403);
+  if(session.role!=="founder")return json({error:"Only the Founder may reopen a failed task."},403);
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const reason=String(body.reason||"").trim().slice(0,2000);
-  if(reason.length<10)return json({error:"A retry reason of at least 10 characters is required."},422);
+  if(reason.length<10)return json({error:"A correction note of at least 10 characters is required."},422);
   try{
-   const task=await env.DB.prepare("SELECT id,title,status,last_error,archived_at FROM tasks WHERE id=?").bind(taskRetryMatch[1]).first();
+   const task=await env.DB.prepare("SELECT id,title,status,last_error,archived_at,attempt_count,max_attempts FROM tasks WHERE id=?").bind(taskRetryMatch[1]).first();
    if(!task)return json({error:"Task not found."},404);
    if(task.archived_at)return json({error:"TASK_ARCHIVED"},409);
-   if(task.status!=="failed")return json({error:"Só é possível reabrir uma tarefa que tenha falhado."},409);
+   const exhausted=Number(task.attempt_count||0)>=Number(task.max_attempts||3);
+   const permanent=String(task.last_error||"").startsWith("PERMANENT: ");
+   if(task.status!=="failed"||(!exhausted&&!permanent))return json({error:"Only failed tasks with exhausted attempts or a permanent block can be reopened."},409);
    const deps=await env.DB.prepare("SELECT COUNT(*) AS pending,SUM(CASE WHEN "+dependencyBlockedSql("p")+" THEN 1 ELSE 0 END) AS failed FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND NOT "+dependencyReadySql("p")).bind(task.id).first();
    if(Number(deps?.pending||0)>0)return json({error:Number(deps.failed||0)>0?"TASK_DEPENDENCY_FAILED":"TASK_DEPENDENCIES_PENDING"},409);
-   const changed=await env.DB.prepare("UPDATE tasks SET status='pending',attempt_count=0,last_error=NULL,available_at=NULL,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='failed' AND archived_at IS NULL").bind(task.id).run();
-   if(Number(changed.meta.changes)!==1)return json({error:"Task changed before retry; reload and retry."},409);
-   await logEvent(env,{type:"task.permanent_failure_reopened",actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:task.id,message:"Fundador reabriu tarefa após registar a correcção: "+task.title,payload:{reason,previous_error:String(task.last_error).slice(0,500),attempt_history_preserved:true,attempt_counter_reset:true}});
-   await logSecurity(env,{type:"task.permanent_failure_reopened",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"task",resource_id:task.id,reason,metadata:{attempt_history_preserved:true}});
+   const changed=await env.DB.prepare("UPDATE tasks SET status='pending',attempt_count=0,last_error=NULL,available_at=NULL,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='failed' AND (attempt_count>=max_attempts OR last_error LIKE 'PERMANENT:%') AND archived_at IS NULL").bind(task.id).run();
+   if(Number(changed.meta?.changes||0)!==1)return json({error:"Task changed before retry; reload and retry."},409);
+   await logEvent(env,{type:"task.failure_reopened",actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:task.id,message:"O Fundador reabriu um trabalho após registar a correcção: "+task.title,payload:{reason,previous_error:String(task.last_error||"").slice(0,500),previous_attempts:Number(task.attempt_count||0),attempt_history_preserved:true}});
+   await logSecurity(env,{type:"task.failure_reopened",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"task",resource_id:task.id,reason,metadata:{attempt_history_preserved:true}});
    return json({ok:true,task_id:task.id,status:"pending",attempt_count:0,attempt_history_preserved:true});
   }catch(error){return json({error:"Unable to reopen task.",detail:String(error.message||error).slice(0,250)},503)}
  }
