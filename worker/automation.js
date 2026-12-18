@@ -1,3 +1,4 @@
+import { dependencyReadySql } from "./dependency-gates.js";
 function localClock(now, timezone) {
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone || "Africa/Luanda",
