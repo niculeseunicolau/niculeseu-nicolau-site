@@ -155,7 +155,7 @@ const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",d
 const scoutPrompt = buildAgentExecutionPrompt({code:"SCOUT",name:"Scout",department:"Research",purpose:"Research",skills_json:"[]",instructions:""}, "Market scan", "Approved context", "training");
 if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("web.search")) throw new Error("RUNTIME_ASSERTION_3");
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (analystRuntime.model !== "gemini-4-argon" || analystRuntime.allowFallback !== true) throw new Error("ANALYST_RUNTIME:"+JSON.stringify(analystRuntime));
+if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) throw new Error("ANALYST_RUNTIME:"+JSON.stringify(analystRuntime));
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
 if (scoutRuntime.provider === "groq" || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
 const unconfirmedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
