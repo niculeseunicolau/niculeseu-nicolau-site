@@ -1978,28 +1978,44 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     const asset=await env.DB.prepare("SELECT id,object_key,status FROM media_library_assets WHERE status IN ('stored','pending_upload') ORDER BY CASE status WHEN 'stored' THEN 0 ELSE 1 END,created_at DESC LIMIT 1").first();
     if(!asset)return json({error:"B2_TEST_ASSET_REQUIRED",detail:"Não existe um objecto registado para determinar o prefixo permitido para o teste temporário de escrita."},409);
     const bucket=resolveMediaBucket(env);
-    if(!bucket||typeof bucket.head!=="function"||typeof bucket.put!=="function"||typeof bucket.delete!=="function")return json({error:"B2_WRITE_TEST_UNAVAILABLE"},503);
+    if(!bucket||typeof bucket.head!=="function"||typeof bucket.get!=="function"||typeof bucket.delete!=="function"||typeof bucket.createMultipartUpload!=="function")return json({error:"B2_MULTIPART_READ_TEST_UNAVAILABLE"},503);
     const sourceKey=String(asset.object_key||"");
     const slash=sourceKey.lastIndexOf("/");
     const prefix=slash>=0?sourceKey.slice(0,slash+1):"";
-    const testKey=prefix+".pechoty-write-check-"+crypto.randomUUID()+".txt";
-    let created=false;
+    const testKey=prefix+".pechoty-multipart-check-"+crypto.randomUUID()+".txt";
+    const abortKey=prefix+".pechoty-abort-check-"+crypto.randomUUID()+".tmp";
+    const payload="PECHOTY_B2_MULTIPART_READ_CHECK";
+    const payloadBytes=new TextEncoder().encode(payload);
+    let upload=null,abortUpload=null,objectCreated=false;
     try{
-     await bucket.put(testKey,"PECHOTY_B2_WRITE_CHECK",{httpMetadata:{contentType:"text/plain"}});
-     created=true;
+     upload=await bucket.createMultipartUpload(testKey,{httpMetadata:{contentType:"text/plain"}});
+     const part=await upload.uploadPart(1,payloadBytes);
+     await upload.complete([{partNumber:1,etag:part.etag}]);
+     upload=null;
+     objectCreated=true;
      const head=await bucket.head(testKey);
-     if(!head)throw new Error("B2_WRITE_VERIFY_MISSING");
+     if(!head||head.size!==payloadBytes.byteLength)throw new Error("B2_MULTIPART_HEAD_VERIFY_FAILED");
+     const object=await bucket.get(testKey);
+     if(!object)throw new Error("B2_MULTIPART_GET_VERIFY_MISSING");
+     const readBack=new TextDecoder().decode(new Uint8Array(await object.arrayBuffer()));
+     if(readBack!==payload)throw new Error("B2_MULTIPART_GET_VERIFY_MISMATCH");
      await bucket.delete(testKey);
-     created=false;
-     const diagnostic="PutObject, HeadObject e DeleteObject autorizados no mesmo prefixo do ficheiro real.";
-     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: escrita, leitura e remoção autorizadas",payload:{provider:"backblaze_b2",asset_id:asset.id,write_status:"success",head_status:"success",delete_status:"success",prefix,diagnostic}});
-     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,write_status:"success",head_status:"success",delete_status:"success",test_object_removed:true,response:diagnostic});
+     objectCreated=false;
+     abortUpload=await bucket.createMultipartUpload(abortKey,{httpMetadata:{contentType:"text/plain"}});
+     await abortUpload.abort();
+     abortUpload=null;
+     const diagnostic="CreateMultipartUpload, UploadPart, CompleteMultipartUpload, HeadObject, GetObject, DeleteObject e AbortMultipartUpload autorizados. Conteúdo devolvido e comparado com o original.";
+     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: envio multipart, leitura integral, remoção e cancelamento autorizados",payload:{provider:"backblaze_b2",asset_id:asset.id,multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",prefix,diagnostic}});
+     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",test_object_removed:true,diagnostic});
     }catch(error){
-     if(created)await bucket.delete(testKey).catch(()=>{});
+     const cleanupErrors=[];
+     if(upload)await upload.abort().catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
+     if(abortUpload)await abortUpload.abort().catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
+     if(objectCreated)await bucket.delete(testKey).then(()=>{objectCreated=false}).catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
      const detail=String(error?.message||error).slice(0,400);
-     const diagnosis=/PUT_OBJECT_FAILED:403/i.test(detail)?"O B2 permite a verificação anterior, mas bloqueia escrita. A Application Key precisa de writeFiles no bucket e no prefixo usado pelo ficheiro.":/HEAD_OBJECT_FAILED:403/i.test(detail)?"A Application Key não tem readFiles no prefixo do objecto.":/DELETE_OBJECT_FAILED:403/i.test(detail)?"A Application Key não tem deleteFiles para remover o objecto de teste.":/SignatureDoesNotMatch/i.test(detail)?"A assinatura AWS V4 foi rejeitada. Confirme B2_KEY_ID, B2_APPLICATION_KEY, região e endpoint.":"Verifique o código de erro devolvido pelo B2 e as permissões da Application Key.";
-     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis,prefix}}).catch(()=>{});
-     return json({ok:false,provider:"backblaze_b2",error:"B2 write/read/delete test failed",detail,diagnosis,test_object_removed:!created},502);
+     const diagnosis=/InvalidAccessKeyId|Malformed Access Key Id/i.test(detail)?"O B2 rejeitou o identificador da chave. Confirme que B2_KEY_ID contém o ID de uma Application Key criada manualmente para a API S3; a chave principal da conta não é aceite. Não partilhe a chave secreta.":/PUT_OBJECT_FAILED:403|UPLOAD_PART_FAILED:403|CREATE_MULTIPART_FAILED:403|COMPLETE_MULTIPART_FAILED:403|ABORT_MULTIPART_FAILED:403/i.test(detail)?"A chave não tem permissão writeFiles para o bucket e prefixo deste ficheiro. Essa permissão inclui criação, envio, conclusão e cancelamento de envios multipart.":/GET_OBJECT_FAILED:403|HEAD_OBJECT_FAILED:403/i.test(detail)?"A chave não tem permissão readFiles para consultar metadados e descarregar o conteúdo do ficheiro.":/DELETE_OBJECT_FAILED:403/i.test(detail)?"A chave necessita das permissões writeFiles e deleteFiles para remover objectos pela API S3 compatível.":/SignatureDoesNotMatch/i.test(detail)?"A assinatura AWS V4 foi rejeitada. Confirme o B2_KEY_ID, a chave de aplicação, a região e o endpoint configurado.":"O teste completo de armazenamento falhou. Verifique o código B2 apresentado e as permissões da Application Key.";
+     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis,prefix,cleanup_errors:cleanupErrors,temporary_object_removed:!objectCreated,multipart_sessions_closed:!upload&&!abortUpload}}).catch(()=>{});
+     return json({ok:false,provider:"backblaze_b2",error:"B2 multipart/read/delete test failed",detail,diagnosis,test_object_removed:!objectCreated,multipart_sessions_closed:!upload&&!abortUpload,cleanup_errors:cleanupErrors},502);
     }
    }
    if(provider==="tavily"){
