@@ -44,6 +44,19 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         self.assertIn('bucket privado `pechoty2`', docs)
         self.assertIn('B2_KEY_ID', docs)
 
+    def test_backblaze_diagnostic_can_run_without_switching_primary_r2_storage(self):
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        self.assertIn("createBackblazeB2Adapter, hasBackblazeB2Config", worker)
+        diagnostic = worker.split('if(provider==="backblaze_b2"){', 1)[1].split('if(provider==="tavily"){', 1)[0]
+        self.assertIn("if(!hasBackblazeB2Config(env))", diagnostic)
+        self.assertIn("const bucket=createBackblazeB2Adapter(env)", diagnostic)
+        self.assertIn("await bucket.put(putKey", diagnostic)
+        self.assertIn("await bucket.createMultipartUpload(multipartKey", diagnostic)
+        self.assertIn("await bucket.delete(putKey)", diagnostic)
+        self.assertIn("await bucket.delete(multipartKey)", diagnostic)
+        self.assertNotIn("env.MEDIA_BUCKET||", diagnostic)
+        self.assertIn("temporary_objects_removed", diagnostic)
+
     def test_qwen_is_not_registered_in_worker_runtime(self):
         for path in (ROOT / "worker").glob("*.js"):
             self.assertNotIn("qwen", path.read_text(encoding="utf-8").lower(), str(path))
