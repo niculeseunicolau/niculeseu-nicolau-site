@@ -1967,17 +1967,28 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     const asset=await env.DB.prepare("SELECT id,object_key,status FROM media_library_assets WHERE status IN ('stored','pending_upload') ORDER BY CASE status WHEN 'stored' THEN 0 ELSE 1 END,created_at DESC LIMIT 1").first();
     if(!asset)return json({error:"B2_TEST_ASSET_REQUIRED",detail:"Não existe um objecto registado para verificar HeadObject sem criar ficheiros de teste."},409);
     const bucket=resolveMediaBucket(env);
-    if(!bucket||typeof bucket.head!=="function")return json({error:"B2_HEAD_OBJECT_UNAVAILABLE"},503);
+    if(!bucket||typeof bucket.head!=="function"||typeof bucket.put!=="function"||typeof bucket.delete!=="function")return json({error:"B2_WRITE_TEST_UNAVAILABLE"},503);
+    const sourceKey=String(asset.object_key||"");
+    const slash=sourceKey.lastIndexOf("/");
+    const prefix=slash>=0?sourceKey.slice(0,slash+1):"";
+    const testKey=prefix+".pechoty-write-check-"+crypto.randomUUID()+".txt";
+    let created=false;
     try{
-     const head=await bucket.head(asset.object_key);
-     const diagnostic=head?"HeadObject autorizado; objecto encontrado.":"HeadObject autorizado; objecto não encontrado (normal para um upload ainda pendente).";
-     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: HeadObject autorizado",payload:{provider:"backblaze_b2",asset_id:asset.id,head_status:head?"found":"not_found",diagnostic}});
-     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,head_status:head?"found":"authorized_not_found",object_exists:Boolean(head),size_bytes:head?.size??null,response:diagnostic});
+     await bucket.put(testKey,"PECHOTY_B2_WRITE_CHECK",{httpMetadata:{contentType:"text/plain"}});
+     created=true;
+     const head=await bucket.head(testKey);
+     if(!head)throw new Error("B2_WRITE_VERIFY_MISSING");
+     await bucket.delete(testKey);
+     created=false;
+     const diagnostic="PutObject, HeadObject e DeleteObject autorizados no mesmo prefixo do ficheiro real.";
+     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: escrita, leitura e remoção autorizadas",payload:{provider:"backblaze_b2",asset_id:asset.id,write_status:"success",head_status:"success",delete_status:"success",prefix,diagnostic}});
+     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,write_status:"success",head_status:"success",delete_status:"success",test_object_removed:true,response:diagnostic});
     }catch(error){
+     if(created)await bucket.delete(testKey).catch(()=>{});
      const detail=String(error?.message||error).slice(0,400);
-     const diagnosis=/HEAD_OBJECT_FAILED:403/i.test(detail)?"A resposta 403 em HeadObject indica falta de readFiles ou uma restrição de prefixo que exclui este objecto. Confirme acesso ao bucket pechoty2 e aos caminhos library/ e media/.":/SignatureDoesNotMatch/i.test(detail)?"A assinatura AWS V4 foi rejeitada. Confirme B2_KEY_ID, B2_APPLICATION_KEY, região e endpoint.":"Verifique o código de erro devolvido pelo B2 e as permissões da Application Key.";
-     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis}}).catch(()=>{});
-     return json({ok:false,provider:"backblaze_b2",error:"B2 connection test failed",detail,diagnosis},502);
+     const diagnosis=/PUT_OBJECT_FAILED:403/i.test(detail)?"O B2 permite a verificação anterior, mas bloqueia escrita. A Application Key precisa de writeFiles no bucket e no prefixo usado pelo ficheiro.":/HEAD_OBJECT_FAILED:403/i.test(detail)?"A Application Key não tem readFiles no prefixo do objecto.":/DELETE_OBJECT_FAILED:403/i.test(detail)?"A Application Key não tem deleteFiles para remover o objecto de teste.":/SignatureDoesNotMatch/i.test(detail)?"A assinatura AWS V4 foi rejeitada. Confirme B2_KEY_ID, B2_APPLICATION_KEY, região e endpoint.":"Verifique o código de erro devolvido pelo B2 e as permissões da Application Key.";
+     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis,prefix}}).catch(()=>{});
+     return json({ok:false,provider:"backblaze_b2",error:"B2 write/read/delete test failed",detail,diagnosis,test_object_removed:!created},502);
     }
    }
    if(provider==="tavily"){
