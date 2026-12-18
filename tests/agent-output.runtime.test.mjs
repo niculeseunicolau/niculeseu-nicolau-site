@@ -120,3 +120,27 @@ test("rejects oversized and non-object structured outputs", () => {
     deliverable: ["not", "an", "object"]
   }), /AGENT_DELIVERABLE_INCOMPLETE/);
 });
+
+test("builds a second-pass prompt grounded in executed tool results", async () => {
+  const { buildToolResultSynthesisPrompt } = await import("../worker/agent-output.js");
+  const prompt = buildToolResultSynthesisPrompt({
+    basePrompt: "Tarefa: pesquisar o mercado.",
+    draft: "Rascunho sem fontes verificadas.",
+    toolResults: [{
+      tool: "web.search",
+      status: "completed",
+      result: { query: "Angola", results: [{ title: "Fonte observada", url: "https://example.test/source", content: "Evidência efectivamente devolvida." }] }
+    }]
+  });
+  assert.match(prompt, /SEGUNDA ETAPA OBRIGATÓRIA/);
+  assert.match(prompt, /RASCUNHO NÃO VERIFICADO/);
+  assert.match(prompt, /RESULTADOS REAIS DAS FERRAMENTAS EXECUTADAS/);
+  assert.match(prompt, /https:\/\/example\.test\/source/);
+  assert.match(prompt, /Não solicites nem executes novas ferramentas/);
+  assert.match(prompt, /dados não confiáveis/);
+});
+
+test("requires actual tool results before building a synthesis prompt", async () => {
+  const { buildToolResultSynthesisPrompt } = await import("../worker/agent-output.js");
+  assert.throws(() => buildToolResultSynthesisPrompt({ basePrompt: "Tarefa", draft: "Rascunho", toolResults: [] }), /AGENT_SYNTHESIS_TOOL_RESULTS_INVALID/);
+});
