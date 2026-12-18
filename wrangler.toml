@@ -62,8 +62,6 @@ binding = "DB"
 database_name = "niculeseu-company-crm"
 database_id = "fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77"
 
-[ai]
-binding = "AI"
 
 # Secret values are managed separately with:
 # wrangler secret put ADMIN_TOKEN
@@ -126,8 +124,6 @@ binding = "DB"
 database_name = "niculeseu-company-crm-restore-20261217"
 database_id = "5dbbc6e1-3c1e-4203-84fd-5c0ef35b98ef"
 
-[previews.ai]
-binding = "AI"
 
 [triggers]
 crons = ["*/5 * * * *"]
