@@ -644,7 +644,6 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    const name=String(args.name||"").trim().slice(0,160),email=String(args.email||"").trim().toLowerCase().slice(0,254);
    const company=String(args.company||"").trim().slice(0,160),service=String(args.service||"").trim().slice(0,160),message=String(args.message||"").trim().slice(0,4000);
    if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||service.length<2||message.length<5)throw new Error("CRM_LEAD_ARGUMENTS_INVALID");
-  if(body.privacy_notice_accepted!==true)return json({error:"É necessário ler e aceitar o aviso de privacidade para enviar o pedido."},422);
    const sourceText=(String(task.title||"")+" "+String(task.description||"")).toLowerCase();
    for(const value of [name,email,service,message,...(company?[company]:[])])if(!sourceText.includes(value.toLowerCase()))throw new Error("CRM_LEAD_DATA_NOT_PRESENT_IN_TASK: "+value.slice(0,80));
    const leadId=uuid();
@@ -1240,6 +1239,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   if(typeof body.website==="string"&&body.website.trim())return json({ok:true});
   const name=String(body.name||"").trim().slice(0,120),email=String(body.email||"").trim().toLowerCase().slice(0,254),service=String(body.service||"").trim().slice(0,100),message=String(body.message||"").trim().slice(0,5000),locale=body.locale==="en"?"en":"pt";
   if(name.length<2||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||service.length<2||message.length<15)return json({error:"Please complete the required fields correctly."},422);
+  if(body.privacy_notice_accepted!==true)return json({error:"É necessário ler e aceitar o aviso de privacidade para enviar o pedido."},422);
   try{
    const ipHash=await tokenHash("contact:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
    const emailHash=await tokenHash("contact-email:"+email);
