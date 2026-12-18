@@ -58,6 +58,9 @@ class FounderAdvisorTests(unittest.TestCase):
         self.assertIn('writeFiles', WORKER)
         self.assertIn('readFiles', WORKER)
         self.assertIn('TESTADO · ESCRITA/LEITURA/REMOÇÃO', WORKER)
+        self.assertIn('configured=hasBackblazeB2Config(env),active=!env.MEDIA_BUCKET&&configured', WORKER)
+        self.assertIn('execution_enabled:configured', WORKER)
+        self.assertIn('R2 PRIMÁRIO · B2 DISPONÍVEL PARA DIAGNÓSTICO', WORKER)
 
     def test_opportunity_workflow_keeps_human_approval(self):
         self.assertIn("'founder_opportunity'", MIGRATION)
