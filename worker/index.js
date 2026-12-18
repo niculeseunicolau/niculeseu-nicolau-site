@@ -409,7 +409,8 @@ function getModelRegistrySnapshot(env){
 }
 function getAgentRuntimeConfig(env,agent){
  const profile=getAgentOperatingProfile(agent.code);
- const provider=["gemini","zai","openrouter"].includes(agent.model_provider)?agent.model_provider:"gemini";
+ const storedProvider=String(agent.model_provider||"").trim().toLowerCase();
+ const provider=["gemini","zai","openrouter"].includes(storedProvider)?storedProvider:"gemini";
  const channel=resolveExecutionChannel({requestedChannel:agent.execution_channel,agentCode:agent.code,modelClass:profile.model_class,title:agent.title,description:agent.description});
  const taskClass=channel==="advanced"?"complex":"fast";
  const model=getProviderModel(env,provider,taskClass,channel);
