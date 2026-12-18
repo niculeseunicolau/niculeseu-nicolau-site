@@ -8,9 +8,24 @@ const BLOCKED_NAME = /(?:^|[._-])(?:secret|credentials?|password|private|token)(
 const BLOCKED_EXTENSION = /\.(?:pem|key|p12|pfx|der)$/i;
 const ALLOWED_ROOT_FILES = new Set(["README.md"]);
 const ALLOWED_PREFIXES = ["worker/", "tests/", "docs/operating-model/"];
+const BACKBLAZE_B2_MCP_FILES = new Set([
+  "docs/deployment/cloudflare-workers.md",
+  "docs/references/deployment/cloudflare-workers.md",
+  "deploy/cloudflare-worker/README.md",
+  "deploy/cloudflare-worker/worker.ts"
+]);
 
-function isAllowedRepositoryPath(path) {
-  return ALLOWED_ROOT_FILES.has(path) || ALLOWED_PREFIXES.some(prefix => path.startsWith(prefix));
+function resolveRepositoryTarget(path) {
+  const b2Prefix = "backblaze-labs/b2-mcp/";
+  if (path.startsWith(b2Prefix)) {
+    const filePath = path.slice(b2Prefix.length);
+    if (!BACKBLAZE_B2_MCP_FILES.has(filePath)) throw new Error("REPOSITORY_PATH_NOT_ALLOWLISTED");
+    return { owner: "backblaze-labs", repository: "b2-mcp", path: filePath };
+  }
+  if (ALLOWED_ROOT_FILES.has(path) || ALLOWED_PREFIXES.some(prefix => path.startsWith(prefix))) {
+    return { owner: REPOSITORY_OWNER, repository: REPOSITORY_NAME, path };
+  }
+  throw new Error("REPOSITORY_PATH_NOT_ALLOWLISTED");
 }
 
 export async function readPublicRepositoryFile({ path, fetchImpl = fetch } = {}) {
@@ -20,8 +35,8 @@ export async function readPublicRepositoryFile({ path, fetchImpl = fetch } = {})
       || normalizedPath.split("/").some(segment => !segment || segment === "." || segment === "..")) {
     throw new Error("REPOSITORY_PATH_INVALID");
   }
-  if (!isAllowedRepositoryPath(normalizedPath)) throw new Error("REPOSITORY_PATH_NOT_ALLOWLISTED");
-  const segments = normalizedPath.split("/");
+  const target = resolveRepositoryTarget(normalizedPath);
+  const segments = target.path.split("/");
   const basename = segments[segments.length - 1];
   if (segments.some(segment => BLOCKED_SEGMENT.test(segment) || BLOCKED_NAME.test(segment))
       || BLOCKED_NAME.test(basename)
@@ -30,7 +45,7 @@ export async function readPublicRepositoryFile({ path, fetchImpl = fetch } = {})
   }
 
   const encodedPath = segments.map(encodeURIComponent).join("/");
-  const url = "https://api.github.com/repos/" + REPOSITORY_OWNER + "/" + REPOSITORY_NAME
+  const url = "https://api.github.com/repos/" + target.owner + "/" + target.repository
     + "/contents/" + encodedPath + "?ref=" + DEFAULT_REF;
   const response = await fetchImpl(url, {
     method: "GET",
@@ -71,7 +86,8 @@ export async function readPublicRepositoryFile({ path, fetchImpl = fetch } = {})
 
   return {
     read_only: true,
-    path: normalizedPath,
+    repository: target.owner + "/" + target.repository,
+    path: target.path,
     ref: DEFAULT_REF,
     sha: String(item.sha || ""),
     size_bytes: size,
