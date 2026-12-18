@@ -1,6 +1,6 @@
 # Pechoty Entertainment — Escritório IA
 
-Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena a equipa de 12 agentes; o Fundador mantém a autoridade final sobre decisões empresariais e todas as acções externas sensíveis.
+Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena 12 agentes empresariais e um Especialista Pessoal do Fundador, com âmbito separado; o Fundador mantém a autoridade final sobre decisões empresariais e todas as acções externas sensíveis.
 
 **Princípio de produto:** a pessoa começa por um objectivo ou conteúdo; a IA Mãe identifica o trabalho, distribui tarefas, os agentes produzem entregáveis, o sistema verifica e o Fundador valida o que exige decisão humana.
 
@@ -25,7 +25,7 @@ A navegação foi consolidada em sete espaços, preservando as 16 secções func
 | Espaço | Secções |
 |---|---|
 | **Comando** | Visão geral, Conversa com IA Mãe, Nave-Mãe |
-| **Equipa** | 12 agentes, Salas de trabalho, Formação e avaliação |
+| **Equipa** | 12 agentes empresariais + 1 especialista pessoal, Salas de trabalho, Formação e avaliação |
 | **Trabalho** | Fila de trabalho, Entregáveis e documentos |
 | **Conhecimento** | Memória empresarial |
 | **Comercial** | CRM e oportunidades, Atendimento e marcações |
@@ -34,7 +34,7 @@ A navegação foi consolidada em sete espaços, preservando as 16 secções func
 
 As secções mantêm os seus IDs, permissões, carregadores e contratos de API; a unificação é de navegação e contexto, não de dados ou endpoints diferentes. O Centro de Comando apresenta indicadores consultados na D1 e na configuração do Worker e encaminha para a próxima acção. O plano da IA Mãe é opcional, gerado apenas a pedido pelo Fundador, com snapshot factual e rota Z.AI explícita sem fallback para fornecedores pagos; não executa as recomendações nem substitui as prioridades determinísticas.
 
-## Equipa oficial — 12 agentes
+## Equipa — 12 agentes empresariais + 1 especialista pessoal
 
 | Agente | Responsabilidade principal |
 |---|---|
