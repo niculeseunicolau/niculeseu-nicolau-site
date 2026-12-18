@@ -108,9 +108,9 @@ test("previously blocked automation runs are recalculated after task recovery", 
   let updateSql = "";
   const env = { DB: { prepare(sql) { updateSql = sql; return { run: async () => ({ meta: { changes: 1 } }) }; } } };
   assert.equal(await syncAgentAutomationRuns(env), true);
-  assert.match(updateSql, /WHERE status NOT IN \\(\\'completed\\',\\'cancelled\\'\\)/);
-  assert.match(updateSql, /THEN 'blocked'/);
-  assert.match(updateSql, /THEN 'running'/);
-  assert.match(updateSql, /ELSE 'queued' END/);
-  assert.match(updateSql, /first_task_id AND t\.status IN \\(\\'pending\\',\\'in_progress\\'\\)\) THEN NULL/);
+  assert.ok(updateSql.includes("WHERE status NOT IN ('completed','cancelled')"));
+  assert.ok(updateSql.includes("THEN 'blocked'"));
+  assert.ok(updateSql.includes("THEN 'running'"));
+  assert.ok(updateSql.includes("ELSE 'queued' END"));
+  assert.ok(updateSql.includes("first_task_id AND t.status IN ('pending','in_progress') THEN NULL"));
 });
