@@ -165,7 +165,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
             "WHERE independent_check.task_id=p.id AND independent_check.run_id="
             "(SELECT latest_run.id FROM task_runs latest_run WHERE latest_run.task_id=p.id "
             "ORDER BY latest_run.started_at DESC,latest_run.id DESC LIMIT 1) "
-            "AND independent_check.verifier_type='independent_agent' AND independent_check.status='failed')))"
+            "AND independent_check.verifier_type='independent_agent' AND independent_check.status='failed'))))"
         )
         dependency_blocked = (
             "(p.status IN ('failed','cancelled') OR (p.status='completed' AND "
