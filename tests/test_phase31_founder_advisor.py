@@ -7,6 +7,7 @@ WORKER = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
 AUTOMATION = (ROOT / "worker" / "automation.js").read_text(encoding="utf-8")
 ADMIN = (ROOT / "admin.html").read_text(encoding="utf-8")
 MOTHERSHIP = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
+WORKER = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
 
 class FounderAdvisorTests(unittest.TestCase):
     def test_adds_one_personal_advisor_without_replacing_company_agents(self):
@@ -39,6 +40,13 @@ class FounderAdvisorTests(unittest.TestCase):
         self.assertIn("automation:daily_founder_briefing:", AUTOMATION)
         self.assertIn("triggerCompanyOpening()", ADMIN)
         self.assertIn("companyOpeningNotice", ADMIN)
+
+    def test_backblaze_diagnostic_checks_write_read_and_delete(self):
+        self.assertIn('bucket.put(testKey,"PECHOTY_B2_WRITE_CHECK"', WORKER)
+        self.assertIn("const head=await bucket.head(testKey)", WORKER)
+        self.assertIn("await bucket.delete(testKey)", WORKER)
+        self.assertIn("B2_WRITE_VERIFY_MISSING", WORKER)
+        self.assertIn("TESTADO · ESCRITA/LEITURA/REMOÇÃO", WORKER)
 
     def test_opportunity_workflow_keeps_human_approval(self):
         self.assertIn("'founder_opportunity'", MIGRATION)
