@@ -2378,10 +2378,73 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    notion:{...status("notion",false),mode:"A integrar"}
   }});
  }
+  const campaignMatch=url.pathname.match(/^\/api\/admin\/traffic\/campaigns\/([0-9a-f-]{36})$/i);
+  const campaignPath=url.pathname==="/api/admin/traffic/campaigns";
+  const campaignTrackingUrl=campaign=>{
+   try{
+    const target=new URL(campaign.landing_url);
+    for(const key of ["utm_source","utm_medium","utm_campaign","utm_content","utm_term"])if(campaign[key])target.searchParams.set(key,campaign[key]);
+    return target.toString();
+   }catch{return null}
+  };
+  if(campaignPath&&request.method==="GET"){
+   try{
+    const result=await env.DB.prepare("SELECT c.*,(SELECT COUNT(*) FROM leads l WHERE l.utm_campaign=c.utm_campaign) AS attributed_leads FROM marketing_campaigns c ORDER BY c.created_at DESC LIMIT 100").all();
+    return json({campaigns:(result.results||[]).map(c=>({...c,tracking_url:campaignTrackingUrl(c)})),metrics_source:"local D1; attributed leads are consented contact-form submissions; platform metrics are manually reported"});
+   }catch(error){return json({error:"CAMPAIGN_SCHEMA_NOT_READY",detail:String(error.message||error).slice(0,180)},503)}
+  }
+  if(campaignPath&&request.method==="POST"){
+   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+   const name=String(body.name||"").trim().slice(0,160),channel=String(body.channel||"").trim(),objective=String(body.objective||"").trim().slice(0,180);
+   const landing=String(body.landing_url||"").trim().slice(0,1000),utmSource=String(body.utm_source||"").trim().toLowerCase(),utmMedium=String(body.utm_medium||"").trim().toLowerCase(),utmCampaign=String(body.utm_campaign||"").trim().toLowerCase();
+   const utmContent=String(body.utm_content||"").trim().slice(0,100),utmTerm=String(body.utm_term||"").trim().slice(0,100),notes=String(body.notes||"").trim().slice(0,2000);
+   const allowedChannels=["organic","meta_ads","google_ads","tiktok_ads","other"];
+   const validSlug=value=>/^[a-z0-9][a-z0-9._-]{1,79}$/.test(value);
+   let landingUrl;
+   try{landingUrl=new URL(landing)}catch{return json({error:"LANDING_URL_INVALID"},422)}
+   if(name.length<3||objective.length<3||!allowedChannels.includes(channel)||!["https:","http:"].includes(landingUrl.protocol)||landingUrl.username||landingUrl.password||!validSlug(utmSource)||!validSlug(utmMedium)||!validSlug(utmCampaign))return json({error:"CAMPAIGN_FIELDS_INVALID"},422);
+   if((utmContent&&!/^[a-zA-Z0-9 ._-]+$/.test(utmContent))||(utmTerm&&!/^[a-zA-Z0-9 ._-]+$/.test(utmTerm)))return json({error:"CAMPAIGN_UTM_TAG_INVALID"},422);
+   const budget=body.budget_planned_aoa===undefined||body.budget_planned_aoa===""?0:Number(body.budget_planned_aoa);
+   if(!Number.isSafeInteger(budget)||budget<0||budget>1000000000)return json({error:"CAMPAIGN_BUDGET_INVALID"},422);
+   const id=uuid();
+   try{
+    await env.DB.prepare("INSERT INTO marketing_campaigns(id,name,channel,objective,landing_url,utm_source,utm_medium,utm_campaign,utm_content,utm_term,budget_planned_aoa,status,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,'planned',?,?)").bind(id,name,channel,objective,landingUrl.toString(),utmSource,utmMedium,utmCampaign,utmContent||null,utmTerm||null,budget,notes||null,session.actor_id).run();
+    const campaign={id,name,channel,objective,landing_url:landingUrl.toString(),utm_source:utmSource,utm_medium:utmMedium,utm_campaign:utmCampaign,utm_content:utmContent||null,utm_term:utmTerm||null,budget_planned_aoa:budget,status:"planned"};
+    return json({ok:true,campaign,tracking_url:campaignTrackingUrl(campaign),external_campaign_created:false,advertising_activated:false},201);
+   }catch(error){return json({error:String(error.message||error).includes("UNIQUE")?"UTM_CAMPAIGN_ALREADY_EXISTS":"CAMPAIGN_CREATE_FAILED",detail:String(error.message||error).slice(0,180)},409)}
+  }
+  if(campaignMatch&&request.method==="PATCH"){
+   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+   const allowedNumeric=["budget_planned_aoa","spend_actual_aoa","impressions","clicks","conversions","revenue_aoa"],updates=[],values=[];
+   for(const key of allowedNumeric){
+    if(!Object.prototype.hasOwnProperty.call(body,key))continue;
+    const raw=body[key];
+    if(key!=="budget_planned_aoa"&&(raw===null||raw==="")){updates.push(key+"=?");values.push(null);continue}
+    const value=Number(raw);
+    if(!Number.isSafeInteger(value)||value<0||value>(key==="budget_planned_aoa"?1000000000:1000000000000))return json({error:"CAMPAIGN_METRIC_INVALID",field:key},422);
+    updates.push(key+"=?");values.push(value);
+   }
+   if(Object.prototype.hasOwnProperty.call(body,"status")){
+    const status=String(body.status||"");
+    if(!["planned","running","paused","completed"].includes(status))return json({error:"CAMPAIGN_STATUS_INVALID"},422);
+    updates.push("status=?");values.push(status);
+   }
+   if(Object.prototype.hasOwnProperty.call(body,"notes")){
+    const notes=String(body.notes||"").trim().slice(0,2000);
+    updates.push("notes=?");values.push(notes||null);
+   }
+   if(!updates.length)return json({error:"CAMPAIGN_UPDATE_EMPTY"},422);
+   updates.push("updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+   try{
+    const result=await env.DB.prepare("UPDATE marketing_campaigns SET "+updates.join(",")+" WHERE id=?").bind(...values,campaignMatch[1]).run();
+    if(Number(result.meta?.changes||0)!==1)return json({error:"CAMPAIGN_NOT_FOUND"},404);
+    return json({ok:true,id:campaignMatch[1]});
+   }catch(error){return json({error:"CAMPAIGN_UPDATE_FAILED",detail:String(error.message||error).slice(0,180)},503)}
+  }
   if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
   if(status&&!statuses.includes(status))return json({error:"Invalid status"},400);
-  try{let sql="SELECT id,name,email,company,service,message,locale,status,source,created_at,updated_at FROM leads";const clauses=[],params=[];if(status){clauses.push("status=?");params.push(status)}if(q){clauses.push("(name LIKE ? OR email LIKE ? OR company LIKE ?)");params.push("%"+q+"%","%"+q+"%","%"+q+"%")}if(clauses.length)sql+=" WHERE "+clauses.join(" AND ");sql+=" ORDER BY created_at DESC LIMIT ?";params.push(limit);const rows=await env.DB.prepare(sql).bind(...params).all();return json({leads:rows.results||[],count:(rows.results||[]).length})}catch{return json({error:"Unable to load leads"},503)}
+  try{let sql="SELECT id,name,email,company,service,message,locale,status,source,utm_source,utm_medium,utm_campaign,utm_content,utm_term,landing_path,created_at,updated_at FROM leads";const clauses=[],params=[];if(status){clauses.push("status=?");params.push(status)}if(q){clauses.push("(name LIKE ? OR email LIKE ? OR company LIKE ?)");params.push("%"+q+"%","%"+q+"%","%"+q+"%")}if(clauses.length)sql+=" WHERE "+clauses.join(" AND ");sql+=" ORDER BY created_at DESC LIMIT ?";params.push(limit);const rows=await env.DB.prepare(sql).bind(...params).all();return json({leads:rows.results||[],count:(rows.results||[]).length})}catch{return json({error:"Unable to load leads"},503)}
  }
  const leadMatch=url.pathname.match(/^\/api\/admin\/leads\/([0-9a-f-]{36})$/i);
  if(leadMatch&&request.method==="PATCH"){
