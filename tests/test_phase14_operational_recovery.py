@@ -119,18 +119,19 @@ class Phase14OperationalRecoveryTests(unittest.TestCase):
     def test_permanent_retry_is_founder_only_audited_and_dependency_gated(self):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn('return "tasks.retry"', source)
-        self.assertIn('if(session.role!=="founder")return json({error:"Only Founder may reopen a permanently blocked task."},403)', source)
-        self.assertIn('if(task.status!=="failed")return json({error:"Só é possível reabrir uma tarefa que tenha falhado."},409)', source)
+        self.assertIn('if(session.role!=="founder")return json({error:"Only the Founder may reopen an exhausted task."},403)', source)
+        self.assertIn('if(!exhausted&&!permanent)return json({error:"TASK_RETRY_NOT_EXHAUSTED"},409)', source)
         self.assertIn("dependencyReadySql(\"p\")", source)
         self.assertIn("dependencyBlockedSql(\"p\")", source)
         self.assertIn('if(Number(deps?.pending||0)>0)return json({error:Number(deps.failed||0)>0?"TASK_DEPENDENCY_FAILED":"TASK_DEPENDENCIES_PENDING"},409)', source)
         self.assertIn("attempt_count=0,last_error=NULL,available_at=NULL", source)
         self.assertIn("attempt_history_preserved:true", source)
-        self.assertIn("attempt_counter_reset:true", source)
+        self.assertIn("previous_attempts:previousAttempts", source)
+        self.assertIn("attempt_history_preserved:true", source)
 
     def test_founder_office_exposes_retry_only_for_permanent_blocks(self):
         html = ADMIN.read_text(encoding="utf-8")
-        self.assertIn('d.can_retry&&t.status==="failed"&&!t.archived_at', html)
+        self.assertIn('d.can_retry&&t.status==="failed"&&!t.archived_at&&(Number(t.attempt_count||0)>=Number(t.max_attempts||3)||String(t.last_error||"").startsWith("PERMANENT: "))', html)
         self.assertIn('data-retry=', html)
         self.assertIn('/api/admin/tasks/"+retry.dataset.retry+"/retry', html)
 
