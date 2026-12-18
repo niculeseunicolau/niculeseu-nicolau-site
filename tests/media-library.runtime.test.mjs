@@ -328,7 +328,7 @@ test("multipart media completion stores the original SHA-256 and provenance mani
     },
     async run() {
      if (sql.startsWith("INSERT INTO media_library_assets")) {
-      const [id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status,upload_expires_at,metadata_json,parent_asset_id,is_derived] = params;
+      const [id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,upload_expires_at,metadata_json,parent_asset_id,is_derived] = params;
       asset = { id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status:"pending_upload",upload_expires_at,metadata_json,parent_asset_id,is_derived,sha256:null };
       return { meta: { changes: 1 } };
      }
@@ -402,7 +402,7 @@ test("multipart media completion stores the original SHA-256 and provenance mani
  const partResponse = await send("/api/admin/media-library/uploads/" + assetId + "/parts/1", "PUT", original);
  assert.equal(partResponse.status, 200);
  const completed = await send("/api/admin/media-library/uploads/" + assetId + "/complete", "POST", { defer_analysis: true });
- assert.equal(completed.status, 201);
+ assert.equal(completed.status, 201, JSON.stringify(await completed.clone().json()));
  const body = await completed.json();
  assert.equal(body.asset.status, "stored");
  assert.match(body.asset.sha256, /^[a-f0-9]{64}$/);
