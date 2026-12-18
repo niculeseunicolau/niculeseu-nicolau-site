@@ -649,7 +649,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    const leadId=uuid();
    result={lead_id:leadId,status:"new",name,email,company:company||null,service,source:"agent"};
    await env.DB.batch([
-    env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,?,?,?,'pt','new','agent')").bind(leadId,name,email,company||null,service,message),
+    env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until) VALUES(?,?,?,?,?,?,'pt','new','agent',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(leadId,name,email,company||null,service,message),
     env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(result),existing.id)
    ]);
    return {tool:toolKey,status:"completed",result,reused:false};
@@ -1249,7 +1249,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    ]);
    if(Number(ipRecent.total||0)>=5||Number(emailRecent.total||0)>=3)return json({error:"Too many requests. Please try again later."},429);
    await env.DB.prepare("INSERT INTO contact_rate_limits(id,ip_hash,email_hash) VALUES(?,?,?)").bind(uuid(),ipHash,emailHash).run();
-   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source) VALUES(?,?,?,NULL,?,?,?,'new','website')").bind(id,name,email,service,message,locale).run();
+   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until) VALUES(?,?,?,NULL,?,?,?,'new','website',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(id,name,email,service,message,locale).run();
    await enqueueEventTask(env,"SALES",{eventKey:"lead:"+id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
    return json({ok:true,reference:id},201)
   }catch{return json({error:"Unable to save your request right now."},503)}
@@ -2372,7 +2372,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
  if(leadMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=String(body.status||"");if(!statuses.includes(status))return json({error:"Invalid status"},422);
-  try{const result=await env.DB.prepare("UPDATE leads SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,leadMatch[1]).run();if(!result.meta.changes)return json({error:"Lead not found"},404);return json({ok:true})}catch{return json({error:"Unable to update lead"},503)}
+  try{const result=await env.DB.prepare("UPDATE leads SET status=?,retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,leadMatch[1]).run();if(!result.meta.changes)return json({error:"Lead not found"},404);return json({ok:true})}catch{return json({error:"Unable to update lead"},503)}
  }
  return json({error:"Not found."},404);
 }};
