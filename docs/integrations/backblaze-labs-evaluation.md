@@ -48,6 +48,11 @@ Não conceder administração de buckets, gestão de chaves ou outras operaçõe
 - Os exemplos Genblaze e Nemotron consultados dependem de fornecedores de IA externos e não constituem uma alternativa gratuita automática.
 - O teste de integração foi reforçado para verificar criação de envio multipart, envio de uma parte, conclusão, metadados, leitura integral e comparação do conteúdo, remoção do objecto e cancelamento de uma segunda sessão. Ainda precisa de ser executado com a sessão MFA do Fundador; nenhum teste B2 de escrita foi efectuado durante esta auditoria.
 
+
+## Pré-visualização e isolamento
+
+A pré-visualização do Worker foi validada com um token de compilação activo e uma D1 de restauração separada. O aviso de que as variáveis públicas do B2 não estão configuradas na pré-visualização é intencional: as credenciais de armazenamento não são copiadas para ambientes de teste. O teste B2 completo só deve correr na sessão autenticada do Fundador, no ambiente de produção, com a chave de aplicação já guardada como segredo e limitada ao bucket/prefixo autorizado. Nunca copiar a chave para variáveis de pré-visualização, logs ou documentação.
+
 ## Decisão técnica
 
 **Não adicionar agora o B2 MCP ou Genblaze ao Worker de produção.** Primeiro corrigir a elegibilidade e diagnóstico das permissões B2; depois testar o SDK TypeScript oficial numa branch isolada e comparar os resultados com o adaptador actual. A IA Mãe recebe apenas operações de ficheiro autorizadas, nunca controlo administrativo total do B2.
