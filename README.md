@@ -13,7 +13,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena 12 a
 | Dados operacionais | Cloudflare D1 `niculeseu-company-crm` |
 | Orquestração | Uma IA Mãe (MOTHER), um Worker e uma base D1 |
 | Canais de execução | STANDARD e ADVANCED; são políticas lógicas, não sistemas separados |
-| Armazenamento de ficheiros | Backblaze B2 S3, bucket privado `pechoty2`; credenciais ainda pendentes |
+| Armazenamento de ficheiros | Backblaze B2 S3, bucket privado `pechoty2`; credenciais configuradas; erro de autorização B2 em investigação |
 | Fuso de operação | `Africa/Luanda` |
 
 O deployment de produção do Pages `c404cfb2-dfd8-41bf-b8b6-4394a0a67cf3` foi concluído com estado `success`, associado ao commit `0810e90d763efdc1b1924394f971a193fa11fefd`. O Worker `niculeseu-company-api` está na versão `0c2de81a-2bde-4da2-aed2-4813ef443104`, com 100% do tráfego no deployment `752775f8-e563-49f1-afc9-0dbdd89ca0d9`. Um deploy automático não significa que todas as integrações externas estejam activas.
@@ -38,7 +38,7 @@ As secções mantêm os seus IDs, permissões, carregadores e contratos de API; 
 
 | Agente | Responsabilidade principal |
 |---|---|
-| MOTHER — IA Mãe | Direcção operacional, decomposição de objectivos, atribuição e supervisão |
+| MOTHER — IA Mãe | Direcção operacional, decomposição de objectivos, atribuição e supervisão |\n| FOUNDER_ADVISOR | Especialista pessoal do Fundador: oportunidades, rendimento, marca pessoal, metas e desafios; separado da operação empresarial |
 | SCOUT | Pesquisa e recolha de informação pública |
 | RESEARCH | Método de pesquisa, fontes e verificação |
 | ANALYST | Métricas, avaliação, controlo de qualidade e evidência |
@@ -51,7 +51,7 @@ As secções mantêm os seus IDs, permissões, carregadores e contratos de API; 
 | OPERATIONS | Processos, prioridades, dependências e prazos |
 | ADMIN | Registos, documentação, conformidade e controlo operacional |
 
-A criação de agentes adicionais está bloqueada. Perfis de trabalho presentes em `.agents/` são instruções de workspace e não aumentam o roster da aplicação.
+Existem 12 agentes empresariais e um único Especialista Pessoal do Fundador. O `FOUNDER_ADVISOR` mantém âmbito separado, pesquisa oportunidades verificáveis em Angola, África e mercados lusófonos, valida elegibilidade/custos/pagamentos/risco e define metas e desafios. Quando uma oportunidade pertence à Pechoty, prepara a delegação à IA Mãe; não mistura orçamento, marca, contactos ou activos pessoais e empresariais. A rotina `daily_founder_briefing` está agendada para 07:00 (`Africa/Luanda`) e resume tarefas, eventos, agentes e utilização dos modelos. Métricas sociais só são comunicadas quando existirem dados ligados e verificáveis. A criação genérica de agentes adicionais continua bloqueada.
 
 ## Modelos e integrações de IA
 
