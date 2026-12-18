@@ -37,11 +37,6 @@ SELECT a.id,t.tool_key,'allow',1,'{}','founder'
 FROM agents a JOIN agent_tool_catalog t ON t.tool_key IN ('web.search','knowledge.search','document.create','media.prepare_video','media.inspect')
 WHERE a.code='FOUNDER_ADVISOR' AND t.enabled=1;
 
-INSERT OR IGNORE INTO agent_tool_permissions(agent_id,tool_key,permission,enabled,scope_json,granted_by)
-SELECT a.id,'crm.lead.read','allow',1,'{"read_only":true,"contact_fields":false}','founder'
-FROM agents a JOIN agent_tool_catalog t ON t.tool_key='crm.lead.read' AND t.enabled=1
-WHERE a.code='FOUNDER_ADVISOR';
-
 UPDATE agents SET
  purpose=purpose||' Coordena com FOUNDER_ADVISOR quando a oportunidade exigir separação entre crescimento pessoal do Fundador e execução empresarial.',
  instructions=instructions||' O FOUNDER_ADVISOR é o especialista pessoal do Fundador. Recebe oportunidades pessoais e conjuntas; mantém recursos e dados separados. Quando uma oportunidade exigir execução da Pechoty, transforma-a num pedido de delegação e coordena SCOUT, SALES, CREATOR, PRODUCER e ADMIN. Não mistura trabalho pessoal com trabalho empresarial.',
