@@ -186,16 +186,15 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
           ('waiting','pending','pending',NULL),
           ('running','in_progress','pending',NULL),
           ('dependency-running','in_progress','pending',NULL),
-          ('done','completed','passed',NULL),
+          ('done','completed','needs_human_review',NULL),
           ('dependency-failed','failed','failed',NULL),
-          ('dependency-review','completed','needs_human_review',NULL),
           ('archived','pending','pending','2026-12-16T00:00:00.000Z');
         INSERT INTO task_dependencies VALUES
           ('dep-blocked','blocked','dependency-failed'),
           ('dep-waiting','waiting','dependency-running'),
-          ('dep-ready','ready','dependency-review');
-        INSERT INTO task_runs VALUES('review-run','dependency-review','2026-12-18T08:00:00.000Z');
-        INSERT INTO task_verifications VALUES('dependency-review','review-run','deterministic','passed');
+          ('dep-ready','ready','done');
+        INSERT INTO task_runs VALUES('review-run','done','2026-12-18T08:00:00.000Z');
+        INSERT INTO task_verifications VALUES('done','review-run','deterministic','passed');
         """)
         row = db.execute(sql).fetchone()
         self.assertEqual(row[0], 3, "only non-archived pending tasks belong in the active queue")
