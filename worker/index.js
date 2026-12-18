@@ -1253,7 +1253,15 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    ]);
    if(Number(ipRecent.total||0)>=5||Number(emailRecent.total||0)>=3)return json({error:"Too many requests. Please try again later."},429);
    await env.DB.prepare("INSERT INTO contact_rate_limits(id,ip_hash,email_hash) VALUES(?,?,?)").bind(uuid(),ipHash,emailHash).run();
-   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until,consent_status,privacy_notice_version,privacy_notice_accepted_at) VALUES(?,?,?,NULL,?,?,?,'new','website',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),'granted','2026-12-18-v1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(id,name,email,service,message,locale).run();
+   const rawAttribution=body.attribution&&typeof body.attribution==="object"&&!Array.isArray(body.attribution)?body.attribution:{};
+   const cleanUtm=(value,max=80)=>{const v=String(value||"").trim().toLowerCase();return v.length<=max&&/^[a-z0-9][a-z0-9._-]*$/.test(v)?v:null};
+   const cleanTag=(value,max=100)=>{const v=String(value||"").trim().slice(0,max);return v&&/^[a-zA-Z0-9 ._-]+$/.test(v)?v:null};
+   const utmSource=cleanUtm(rawAttribution.utm_source),utmMedium=cleanUtm(rawAttribution.utm_medium),utmCampaign=cleanUtm(rawAttribution.utm_campaign);
+   const utmContent=cleanTag(rawAttribution.utm_content),utmTerm=cleanTag(rawAttribution.utm_term);
+   const rawLanding=String(rawAttribution.landing_path||"").trim().slice(0,200);
+   const landingPath=rawLanding.startsWith("/")&&!rawLanding.startsWith("//")&&!rawLanding.includes("?")&&!rawLanding.includes("#")?rawLanding:null;
+   const hasAttribution=Boolean(utmSource&&utmMedium&&utmCampaign);
+   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until,utm_source,utm_medium,utm_campaign,utm_content,utm_term,landing_path,consent_status,privacy_notice_version,privacy_notice_accepted_at) VALUES(?,?,?,NULL,?,?,?,'new','website',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),?,?,?,?,?,?,'granted','2026-12-18-v1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(id,name,email,service,message,locale,hasAttribution?utmSource:null,hasAttribution?utmMedium:null,hasAttribution?utmCampaign:null,hasAttribution?utmContent:null,hasAttribution?utmTerm:null,hasAttribution?landingPath:null).run();
    await enqueueEventTask(env,"SALES",{eventKey:"lead:"+id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
    return json({ok:true,reference:id},201)
   }catch{return json({error:"Unable to save your request right now."},503)}
