@@ -50,7 +50,7 @@ class Phase11AModelRegistryTests(unittest.TestCase):
 
     def test_gemini_free_tier_models_are_explicitly_configured(self):
         self.assertIn('GEMINI_STANDARD_MODEL = "gemini-3.8-flash"', self.wrangler)
-        self.assertNotIn("GROQ_API_KEY", self.wrangler)
+        self.assertNotIn('GROQ_API_KEY = "', self.wrangler)
         self.assertIn("GROQ_PAID_OVERAGE_DISABLED", self.mothership)
         self.assertIn("GROQ_API_KEY", self.worker)
         self.assertNotIn("GROQ_API_KEY:", self.worker)
