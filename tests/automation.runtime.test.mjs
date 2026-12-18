@@ -102,3 +102,15 @@ test("automation status endpoint ignores unrelated methods and paths", async () 
   args.url = new URL("https://unit.test/api/admin/automation/other");
   assert.equal(await handleAgentAutomationRequest(args), null);
 });
+
+
+test("previously blocked automation runs are recalculated after task recovery", async () => {
+  let updateSql = "";
+  const env = { DB: { prepare(sql) { updateSql = sql; return { run: async () => ({ meta: { changes: 1 } }) }; } } };
+  assert.equal(await syncAgentAutomationRuns(env), true);
+  assert.match(updateSql, /WHERE status NOT IN \\(\\'completed\\',\\'cancelled\\'\\)/);
+  assert.match(updateSql, /THEN 'blocked'/);
+  assert.match(updateSql, /THEN 'running'/);
+  assert.match(updateSql, /ELSE 'queued' END/);
+  assert.match(updateSql, /first_task_id AND t\.status IN \\(\\'pending\\',\\'in_progress\\'\\)\) THEN NULL/);
+});
