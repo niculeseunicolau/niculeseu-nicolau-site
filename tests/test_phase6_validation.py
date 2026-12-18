@@ -95,8 +95,7 @@ class Phase6Validation(unittest.TestCase):
         start = worker.index("function extractJsonObject(text){")
         end = worker.index("async function runModel", start)
         helpers = worker[start:end]
-        agent_output = (ROOT / "worker" / "agent-output.js").read_text(encoding="utf-8").replace("export function parseAgentActionPlan", "function parseAgentActionPlan")
-        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + "\n" + agent_output + r"""
+        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + r"""
 const rubric = [{criterion: "Rigor", weight: 60}, {criterion: "Completude", weight: 40}];
 const valid = {
   score: 91,
@@ -138,7 +137,8 @@ if (!missingCriterionRejected) throw new Error("RUNTIME_ASSERTION_5");
         start = worker.index("const AGENT_OPERATING_PROFILES = {")
         end = worker.index("async function runModel(env,provider,model,prompt,options={})", start)
         helpers = worker[start:end]
-        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + r"""
+        agent_output = (ROOT / "worker" / "agent-output.js").read_text(encoding="utf-8").replace("export function parseAgentActionPlan", "function parseAgentActionPlan")
+        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + "\n" + agent_output + r"""
 const codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
 if (Object.keys(AGENT_OPERATING_PROFILES).length !== 13) throw new Error("RUNTIME_ASSERTION_1");
 for (const code of codes) {
