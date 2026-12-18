@@ -51,6 +51,7 @@ button,input,textarea,select{font:inherit}
 .agent-grid .card{min-height:142px;transition:transform .16s,box-shadow .16s,border-color .16s}
 .agent-grid .card:hover{transform:translateY(-2px);border-color:#c9d9f6;box-shadow:0 12px 30px #193a7010}
 .agent{gap:14px}
+.agent-avatar img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
 .agent-avatar{width:52px;height:52px;flex:0 0 52px;border-radius:16px;overflow:hidden;background:var(--avatar-pale);box-shadow:inset 0 0 0 1px #ffffffb8}
 .agent-avatar svg{display:block;width:100%;height:100%}
 .agent h3{font-size:13px;color:#1b2b45;font-weight:750}
@@ -722,6 +723,7 @@ function agentAvatar(agent){
   SUPPORT:{ink:"#0f766e",pale:"#d1fae5",glyph:'<path d="M9 25v-3a15 15 0 0130 0v3M9 25h5v11h-3a2 2 0 01-2-2zM39 25h-5v11h3a2 2 0 002-2zM34 37c-2 3-5 4-10 4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="41" r="2" fill="currentColor"/>'}
  };
  const code=String(agent.code||"").toUpperCase(),design=designs[code]||designs.MOTHER;
+ if(code==="MOTHER")return '<div class="agent-avatar holo-person" role="img" aria-label="IA Mãe Pechoty — retrato holográfico"><img src="/ia-mae-avatar.webp" alt="" loading="lazy" decoding="async"></div>';
  return '<div class="agent-avatar holo-person" style="--avatar-ink:'+design.ink+';--avatar-pale:'+design.pale+';color:'+design.ink+'" role="img" aria-label="Avatar holográfico '+esc(agent.name||code)+'"><svg viewBox="0 0 48 58" aria-hidden="true"><defs><linearGradient id="holo-'+esc(code)+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--avatar-ink)" stop-opacity=".72"/><stop offset="1" stop-color="var(--avatar-ink)" stop-opacity=".14"/></linearGradient></defs><ellipse cx="24" cy="55" rx="15" ry="2.2" fill="var(--avatar-ink)" opacity=".22"/><path d="M9 55V43c0-9 6-15 15-15s15 6 15 15v12Z" fill="url(#holo-'+esc(code)+')" stroke="currentColor" stroke-width="1.25"/><path d="M13 41c-3 2-5 7-6 11M35 41c3 2 5 7 6 11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M17 32q7-5 14 0M18 45h12" fill="none" stroke="currentColor" stroke-width="1" opacity=".8"/><circle cx="24" cy="15" r="10" fill="url(#holo-'+esc(code)+')" stroke="currentColor" stroke-width="1.5"/><path d="M16 13q8-9 16 0M17 16h3m8 0h3M21 20q3 2 6 0" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/><path d="M13 12q-2 7 2 11M35 12q2 7-2 11" fill="none" stroke="currentColor" stroke-width="1.1" opacity=".7"/><rect x="18" y="34" width="12" height="12" rx="3" fill="var(--avatar-pale)" stroke="currentColor" stroke-width=".9"/><svg x="19" y="35" width="10" height="10" viewBox="0 0 48 48">'+design.glyph+'</svg><path d="M4 9h40M4 11h40M4 49h40" stroke="currentColor" stroke-width=".45" opacity=".12"/></svg></div>';
 }
 
