@@ -14,6 +14,13 @@ const BACKBLAZE_B2_MCP_FILES = new Set([
   "deploy/cloudflare-worker/README.md",
   "deploy/cloudflare-worker/worker.ts"
 ]);
+const GENBLAZE_FILES = new Set([
+  "docs/features/manifest-provenance.md",
+  "docs/features/object-storage.md",
+  "docs/features/pipeline.md",
+  "docs/features/trust-modes.md",
+  "docs/features/model-registry.md"
+]);
 
 function resolveRepositoryTarget(path) {
   const b2Prefix = "backblaze-labs/b2-mcp/";
@@ -21,6 +28,12 @@ function resolveRepositoryTarget(path) {
     const filePath = path.slice(b2Prefix.length);
     if (!BACKBLAZE_B2_MCP_FILES.has(filePath)) throw new Error("REPOSITORY_PATH_NOT_ALLOWLISTED");
     return { owner: "backblaze-labs", repository: "b2-mcp", path: filePath };
+  }
+  const genblazePrefix = "backblaze-labs/genblaze/";
+  if (path.startsWith(genblazePrefix)) {
+    const filePath = path.slice(genblazePrefix.length);
+    if (!GENBLAZE_FILES.has(filePath)) throw new Error("REPOSITORY_PATH_NOT_ALLOWLISTED");
+    return { owner: "backblaze-labs", repository: "genblaze", path: filePath };
   }
   if (ALLOWED_ROOT_FILES.has(path) || ALLOWED_PREFIXES.some(prefix => path.startsWith(prefix))) {
     return { owner: REPOSITORY_OWNER, repository: REPOSITORY_NAME, path };
