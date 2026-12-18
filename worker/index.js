@@ -644,6 +644,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    const name=String(args.name||"").trim().slice(0,160),email=String(args.email||"").trim().toLowerCase().slice(0,254);
    const company=String(args.company||"").trim().slice(0,160),service=String(args.service||"").trim().slice(0,160),message=String(args.message||"").trim().slice(0,4000);
    if(name.length<2||!/^\S+@\S+\.\S+$/.test(email)||service.length<2||message.length<5)throw new Error("CRM_LEAD_ARGUMENTS_INVALID");
+  if(body.privacy_notice_accepted!==true)return json({error:"É necessário ler e aceitar o aviso de privacidade para enviar o pedido."},422);
    const sourceText=(String(task.title||"")+" "+String(task.description||"")).toLowerCase();
    for(const value of [name,email,service,message,...(company?[company]:[])])if(!sourceText.includes(value.toLowerCase()))throw new Error("CRM_LEAD_DATA_NOT_PRESENT_IN_TASK: "+value.slice(0,80));
    const leadId=uuid();
@@ -757,7 +758,6 @@ async function runModel(env,provider,model,prompt,options={}){
   let providerAttempted=false;
   const startedAt=Date.now();
   let candidateModel=null;
-  if(body.privacy_notice_accepted!==true)return json({error:"É necessário ler e aceitar o aviso de privacidade para enviar o pedido."},422);
   try{
    candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,policy.defaultModelClass,channel);
    if(!modelAllowedForChannel(channel,candidate,candidateModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+candidate+":"+channel);
