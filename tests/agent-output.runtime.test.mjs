@@ -30,14 +30,11 @@ test("accepts wrapped JSON and safe aliases for result fields", () => {
   assert.ok(plan.notes.includes("Verificar antes de publicar."));
 });
 
-test("defaults an unknown type to analysis but preserves tool authorisation", () => {
-  const plan = parseAgentActionPlan({
+test("rejects unknown delivery types instead of silently relabelling them", () => {
+  assert.throws(() => parseAgentActionPlan({
     deliverable_type: "commercial_dossier_v2",
     deliverable: DELIVERABLE
-  });
-  assert.equal(plan.deliverable_type, "analysis");
-  assert.deepEqual(plan.tool_calls, []);
-  assert.equal(plan.notes.length, 1);
+  }), /AGENT_DELIVERABLE_TYPE_INVALID/);
 });
 
 test("rejects any tool call that is not explicitly granted to the agent", () => {
@@ -143,4 +140,34 @@ test("builds a second-pass prompt grounded in executed tool results", async () =
 test("requires actual tool results before building a synthesis prompt", async () => {
   const { buildToolResultSynthesisPrompt } = await import("../worker/agent-output.js");
   assert.throws(() => buildToolResultSynthesisPrompt({ basePrompt: "Tarefa", draft: "Rascunho", toolResults: [] }), /AGENT_SYNTHESIS_TOOL_RESULTS_INVALID/);
+});
+
+test("bounds tool-result synthesis to the selected execution channel", async () => {
+  const { buildToolResultSynthesisPrompt } = await import("../worker/agent-output.js");
+  const prompt = buildToolResultSynthesisPrompt({
+    basePrompt: "B".repeat(28000),
+    taskBrief: "TAREFA REAL: " + "T".repeat(8000),
+    draft: "D".repeat(8000),
+    toolResults: [{ tool: "crm.lead.create", status: "completed", result: { lead_id: "evidence-id", result: "R".repeat(18000) } }],
+    maxCharacters: 30000
+  });
+  assert.ok(prompt.length <= 30000);
+  assert.match(prompt, /TAREFA REAL/);
+  assert.match(prompt, /crm.lead.create/);
+  assert.match(prompt, /evidence-id/);
+  assert.match(prompt, /dados não confiáveis/);
+});
+
+test("preserves source provenance and prohibits tools during synthesis", async () => {
+  const { buildToolResultSynthesisPrompt } = await import("../worker/agent-output.js");
+  const prompt = buildToolResultSynthesisPrompt({
+    basePrompt: "BASE",
+    taskBrief: "Tarefa: produzir um relatório verificável.",
+    draft: "Rascunho inicial.",
+    toolResults: [{ tool: "web.search", status: "completed", result: { url: "https://example.test/a" } }],
+    maxCharacters: 30000
+  });
+  assert.ok(prompt.length <= 30000);
+  assert.match(prompt, /https:\\/\\/example\\.test\\/a/);
+  assert.match(prompt, /tool_calls como array vazio/);
 });
