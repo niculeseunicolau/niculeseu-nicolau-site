@@ -18,7 +18,7 @@ const zai = normalizeProviderUsage("zai", {usage:{prompt_tokens:10,completion_to
 assert(zai.input_tokens===10 && zai.output_tokens===4 && zai.total_tokens===14 && zai.usage_reported, "Z.AI usage mapping");
 const gemini = normalizeProviderUsage("gemini", {usageMetadata:{promptTokenCount:20,candidatesTokenCount:8,totalTokenCount:28}});
 assert(gemini.input_tokens===20 && gemini.output_tokens===8 && gemini.total_tokens===28 && gemini.usage_reported, "Gemini usage mapping");
-const openrouter = normalizeProviderUsage("openrouter", {result:{usage:{input_tokens:5,output_tokens:3,total_tokens:8}}});
+const openrouter = normalizeProviderUsage("openrouter", {usage:{prompt_tokens:5,completion_tokens:3,total_tokens:8}});
 assert(openrouter.input_tokens===5 && openrouter.output_tokens===3 && openrouter.total_tokens===8 && openrouter.usage_reported, "OpenRouter usage mapping");
 const unknown = normalizeProviderUsage("unknown_provider", {response:"ok"});
 assert(!unknown.usage_reported && unknown.total_tokens===null, "missing usage stays unknown");
