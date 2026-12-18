@@ -208,8 +208,9 @@ export async function syncAgentAutomationRuns(env) {
 }
 
 
-export async function handleAgentAutomationRequest({ env, request, url, json, enqueueTask, logEvent }) {
+export async function handleAgentAutomationRequest({ env, request, url, json, enqueueTask, logEvent, session }) {
   if (request.method === "POST" && url.pathname === "/api/admin/company-opening") {
+    if (session?.role !== "founder") return json({error:"FOUNDER_ONLY"},403);
     if (typeof enqueueTask !== "function") return json({error:"COMPANY_OPENING_UNAVAILABLE"},503);
     try {
       const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Luanda",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));
