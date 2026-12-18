@@ -101,10 +101,15 @@ export async function enqueueDueAgentAutomationSchedules(env, options = {}) {
           "Cria para cada ideia seleccionada um briefing para o Copywriter CREATOR: objectivo, público, ângulo, mensagem central, formato, fontes, restrições, CTA permitido e prompt de criação.",
           "Distingue factos de hipóteses. Não inventes tendências, métricas, preços, concorrentes ou feedback. Sem pesquisa web realmente executada, declara que a actualidade externa não foi verificada.",
           "A entrega será encaminhada automaticamente para CREATOR apenas depois de esta tarefa ser concluída e verificada. Não publicar, enviar mensagens, contratar ou gastar dinheiro."
-        ]).join("\\n"),
+        ]).join("\n"),
         priority: "normal",
         executionChannel: "advanced",
-        semanticCriteria: [
+        semanticCriteria: founderOpening ? [
+          "O briefing distingue dados reais, lacunas e hipóteses; inclui o estado das tarefas e eventos recentes.",
+          "Cada oportunidade tem fonte verificável, elegibilidade em Angola, custos, requisitos, pagamento e riscos.",
+          "O plano contém prioridades, desafio diário, passos e indicadores sem prometer rendimento.",
+          "Oportunidades pessoais e empresariais estão separadas; nenhuma acção externa é executada."
+        ] : [
           "Cada ideia separa factos, hipóteses, evidência e lacunas.",
           "A entrega contém briefings e prompts accionáveis para CREATOR.",
           "Não existem alegações de pesquisa externa sem fontes efectivamente consultadas.",
@@ -131,7 +136,7 @@ export async function enqueueDueAgentAutomationSchedules(env, options = {}) {
           "Transforma os briefings aprovados no próprio resultado antecedente em rascunhos prontos: gancho, copy, legenda, guião quando aplicável, CTA, variantes por canal e prompts visuais/audiovisuais.",
           "Regista fontes, pressupostos, direitos e elementos que exigem validação. Não inventes dados, testemunhos, preços, promessas ou resultados.",
           "Produz apenas material interno para revisão. Não cria rascunhos em plataformas externas, não agenda e não publica."
-        ]).join("\\n"),
+        ]).join("\n"),
         priority: "normal",
         executionChannel: "advanced",
         parentTaskId: research.task_id,
