@@ -118,6 +118,7 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
  if(m==="GET"&&path==="/api/admin/pipelines")return "pipelines.read";
  if(m==="GET"&&path==="/api/admin/automation")return "tasks.read";
+ if(m==="POST"&&path==="/api/admin/company-opening")return "tasks.create";
  if(m==="POST"&&path==="/api/admin/pipelines")return "pipelines.create";
  if(m==="POST"&&/^\/api\/admin\/pipelines\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path))return "pipelines.review";
  if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
@@ -1346,7 +1347,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  if(mediaResponse)return mediaResponse;
  const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
  if(pipelineResponse)return pipelineResponse;
- const automationResponse=await handleAgentAutomationRequest({env,request,url,json});
+ const automationResponse=await handleAgentAutomationRequest({env,request,url,json,enqueueTask:(agentCode,details)=>enqueueEventTask(env,agentCode,details),logEvent});
  if(automationResponse)return automationResponse;
  const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
  if(enableWebchatMatch&&request.method==="POST"){
