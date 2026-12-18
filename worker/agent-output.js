@@ -67,7 +67,7 @@ function extractObject(source) {
 }
 
 function normalizeType(value) {
-  const key = typeof value === "string" ? value.trim().toLowerCase().replace(/[\\s-]+/g, "_") : "";
+  const key = typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/g, "_") : "";
   if (DELIVERY_TYPES.has(key)) return { type: key, changed: false };
   return { type: DELIVERY_TYPE_ALIASES[key] || "analysis", changed: true };
 }
