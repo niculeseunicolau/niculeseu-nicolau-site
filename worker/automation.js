@@ -197,6 +197,7 @@ export async function syncAgentAutomationRuns(env) {
       "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='cancelled') OR EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.first_task_id AND t.status='cancelled') THEN 'cancelled' " +
       "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='failed' AND t.attempt_count>=t.max_attempts) THEN 'failed' " +
       "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.first_task_id AND t.status='failed' AND t.attempt_count>=t.max_attempts) THEN 'blocked' " +
+      "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.first_task_id AND t.status='in_progress') OR EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='in_progress') THEN 'running' " +
       "ELSE 'queued' END, " +
       "last_error=CASE " +
       "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.first_task_id AND t.status IN ('pending','in_progress')) THEN NULL " +
