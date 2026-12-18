@@ -475,7 +475,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   const modelErrors=[];
   for(let index=0;index<modelCandidates.length;index++){
    const m=modelCandidates[index];
-   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{...(m==="gemini-4-hydrogen"?{thinkingConfig:{thinkingLevel:options.jsonMode?"LOW":"HIGH"}}:{temperature:options.jsonMode?0.1:0.25}),maxOutputTokens:options.maxOutputTokens||(options.jsonMode?5000:6000),...(options.jsonMode?{responseMimeType:"application/json",responseJsonSchema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA}:{})}};
+   const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{...(m==="gemini-4-argon"?{thinkingConfig:{thinkingLevel:options.jsonMode?"LOW":"HIGH"}}:{temperature:options.jsonMode?0.1:0.25}),maxOutputTokens:options.maxOutputTokens||(options.jsonMode?5000:6000),...(options.jsonMode?{responseMimeType:"application/json",responseJsonSchema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA}:{})}};
    let r;
    try{r=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)},{provider:"Gemini",timeoutMs:90000,maxAttempts:1});}
    catch(error){if(index<modelCandidates.length-1&&[404,429,503].includes(Number(error.status))){modelErrors.push(String(error.message||error));continue;}throw error;}
@@ -485,31 +485,6 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   }
   throw new Error("GEMINI_MODEL_CHAIN_FAILED");
  }
-  if(provider==="openrouter"){
-   const m=model||getProviderModel(env,"groq",options.channel==="advanced"?"complex":"fast",options.channel||"standard");
-   if(!["openai/gpt-oss-20b","openai/gpt-oss-120b"].includes(m))throw new Error("GROQ_MODEL_NOT_ALLOWED_FOR_CHANNEL: "+String(m));
-   const responseFormat=options.jsonMode
-    ? (options.jsonSchema?{type:"json_schema",json_schema:{name:"pechoty_structured_output",strict:true,schema:options.jsonSchema}}:{type:"json_object"})
-    : undefined;
-   const response=await fetchWithRetry("https://api.groq.com/openai/v1/chat/completions",{
-    method:"POST",
-    headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},
-    body:JSON.stringify({
-     model:m,
-     messages:[{
-      role:"user",
-      content:"INSTRUÇÕES DA PECHOTY: responde em português claro. Não inventes factos, fontes, métricas ou acções externas. Quando for pedido JSON, respeita exactamente o esquema fornecido.\n\nTAREFA E CONTEXTO:\n"+String(prompt||"")
-     }],
-     max_completion_tokens:options.maxOutputTokens||3000,
-     reasoning_effort:options.channel==="advanced"?"high":"low",
-     temperature:options.jsonMode?0.1:0.25,
-     ...(responseFormat?{response_format:responseFormat}:{})
-    })
-   },{provider:"Groq",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
-   const data=await response.json().catch(()=>({}));
-   if(!response.ok)throw new Error("Groq HTTP "+response.status+": "+String(data.error?.message||data.message||"request failed").slice(0,260));
-   return {provider:"groq",model:data.model||m,answer:extractOpenAICompatibleText(data,"groq"),usage:normalizeProviderUsage("groq",data)};
-  }
   if(provider==="openrouter"){
   if(!env.OPENROUTER_API_KEY)throw new Error("OPENROUTER_NOT_CONFIGURED");
   if(!modelAllowedForChannel(options.channel||"standard","openrouter",model))throw new Error("OPENROUTER_FREE_MODEL_NOT_ALLOWED_FOR_CHANNEL");
@@ -730,7 +705,7 @@ async function recordProviderUsage(env,event){
 }
 
 async function runModel(env,provider,model,prompt,options={}){
- const requested=["gemini","groq","zai","workers_ai","openrouter"].includes(provider)?provider:"gemini";
+ const requested=["gemini","zai","openrouter"].includes(provider)?provider:"gemini";
  const channel=normalizeExecutionChannel(options.channel)||"standard";
  const policy=channelPolicy(channel);
  const allowFallback=options.allowFallback!==false;
@@ -1823,7 +1798,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/agents"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();const agents=(r.results||[]).map(agent=>{const operatingProfile=getAgentOperatingProfile(agent.code);const provider=["gemini","groq","zai","workers_ai","openrouter"].includes(agent.model_provider)?agent.model_provider:"gemini";const executionChannel=resolveExecutionChannel({agentCode:agent.code,modelClass:operatingProfile.model_class});const taskClass=executionChannel==="advanced"?"complex":"fast";const eligible=eligibleProviders(env,executionChannel,MODEL_REGISTRY,(candidate,lane)=>getProviderModel(env,candidate,lane==="advanced"?"complex":"fast",lane));const effectiveProvider=eligible.includes(provider)?provider:providerFallbackOrder(provider).find(candidate=>eligible.includes(candidate))||null;const effectiveModel=effectiveProvider?getProviderModel(env,effectiveProvider,taskClass,executionChannel):null;return {...agent,operating_profile:getAgentOperatingProfile(agent.code),effective_provider:effectiveProvider,effective_model:effectiveModel||agent.model_id,effective_model_channel:executionChannel,effective_model_ready:Boolean(effectiveProvider)}});return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();const agents=(r.results||[]).map(agent=>{const operatingProfile=getAgentOperatingProfile(agent.code);const provider=["gemini","zai","openrouter"].includes(agent.model_provider)?agent.model_provider:"gemini";const executionChannel=resolveExecutionChannel({agentCode:agent.code,modelClass:operatingProfile.model_class});const taskClass=executionChannel==="advanced"?"complex":"fast";const eligible=eligibleProviders(env,executionChannel,MODEL_REGISTRY,(candidate,lane)=>getProviderModel(env,candidate,lane==="advanced"?"complex":"fast",lane));const effectiveProvider=eligible.includes(provider)?provider:providerFallbackOrder(provider).find(candidate=>eligible.includes(candidate))||null;const effectiveModel=effectiveProvider?getProviderModel(env,effectiveProvider,taskClass,executionChannel):null;return {...agent,operating_profile:getAgentOperatingProfile(agent.code),effective_provider:effectiveProvider,effective_model:effectiveModel||agent.model_id,effective_model_channel:executionChannel,effective_model_ready:Boolean(effectiveProvider)}});return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/documents"&&request.method==="GET"){
   try{
@@ -1959,7 +1934,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   const requestedChannel=String(body.execution_channel||"auto").trim().toLowerCase();
   const requestedProvider=String(body.provider||"gemini").trim().toLowerCase();
   if(!["auto","standard","advanced"].includes(requestedChannel))return json({error:"Invalid execution channel"},422);
-  if(!["gemini","groq","zai","openrouter"].includes(requestedProvider))return json({error:"Invalid AI provider for chat"},422);
+  if(!["gemini","zai","openrouter"].includes(requestedProvider))return json({error:"Invalid AI provider for chat"},422);
   if(requestedProvider!=="gemini"&&session.role!=="founder")return json({error:"Only the Founder may select a direct non-Gemini provider."},403);
   try{
    const conversationId=await ensureConversation(env,String(body.conversation_id||""));
@@ -1978,7 +1953,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/orchestrate"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const objective=String(body.objective||"").trim().slice(0,5000),requestedProvider=String(body.provider||"gemini").trim().toLowerCase();if(objective.length<10)return json({error:"Objectivo demasiado curto"},422);
-  if(!["gemini","groq","zai","openrouter"].includes(requestedProvider))return json({error:"Invalid orchestration provider"},422);
+  if(!["gemini","zai","openrouter"].includes(requestedProvider))return json({error:"Invalid orchestration provider"},422);
   if(requestedProvider!=="gemini"&&session.role!=="founder")return json({error:"Only the Founder may select a direct non-Gemini orchestration provider."},403);
   try{
    const available=await env.DB.prepare("SELECT id,code,name,department,purpose FROM agents WHERE status='active' ORDER BY department,name").all();
@@ -2022,7 +1997,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=body.status===undefined?null:String(body.status),provider=body.model_provider===undefined?null:String(body.model_provider),model=body.model_id===undefined?null:String(body.model_id).slice(0,120),instructions=body.instructions===undefined?null:String(body.instructions).slice(0,4000),skills=Array.isArray(body.skills)?JSON.stringify(body.skills.slice(0,30)):null;
   if(status!==null&&!["active","paused"].includes(status))return json({error:"Invalid agent status"},422);
-  if(provider!==null&&!["gemini","groq","zai","openrouter"].includes(provider))return json({error:"Invalid model provider"},422);
+  if(provider!==null&&!["gemini","zai","openrouter"].includes(provider))return json({error:"Invalid model provider"},422);
   if(provider!==null&&session.role!=="founder")return json({error:"Only the Founder may change an agent model provider."},403);
   try{const current=await env.DB.prepare("SELECT id,status,model_provider,model_id,instructions,skills_json FROM agents WHERE id=?").bind(agentMatch[1]).first();if(!current)return json({error:"Agent not found"},404);
    await env.DB.prepare("UPDATE agents SET status=?,model_provider=?,model_id=?,instructions=?,skills_json=?,updated_by='founder',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status||current.status,provider||current.model_provider,model||current.model_id,instructions===null?current.instructions:instructions,skills===null?current.skills_json:skills,agentMatch[1]).run();
@@ -2490,7 +2465,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   };
   const geminiModelTestOptions=[
       {model:"gemini-3.8-flash",channel:"standard"},
-   {model:"gemini-4-hydrogen",channel:"advanced"}
+   {model:"gemini-4-argon",channel:"advanced"}
   ].map(option=>{
    const eligible=providerCredentialIsPresent(env,"gemini")&&providerBillingIsFree(env,"gemini")&&modelFreeQuotaIsConfirmed(env,"gemini",option.channel,option.model);
    return {...option,free_quota_confirmed:modelFreeQuotaIsConfirmed(env,"gemini",option.channel,option.model),eligible,blocked_reason:eligible?null:!providerCredentialIsPresent(env,"gemini")?"GEMINI_API_KEY_MISSING":!providerBillingIsFree(env,"gemini")?"GEMINI_FREE_ONLY_POLICY_NOT_CONFIRMED":"MODEL_FREE_QUOTA_NOT_CONFIRMED"};
