@@ -67,3 +67,56 @@ test("extracts an object from surrounding text and ignores braces inside strings
   assert.equal(plan.deliverable_type, "document");
   assert.match(plan.deliverable, /\{não interpretar como estrutura\}/);
 });
+
+test("normalizes multimedia planning and analysis types without claiming rendered files", () => {
+  const plan = parseAgentActionPlan({
+    deliverable_type: "video_storyboard",
+    deliverable: DELIVERABLE + " O storyboard é um plano de produção, não um vídeo renderizado.",
+    tool_calls: [],
+    notes: []
+  });
+  assert.equal(plan.deliverable_type, "document");
+  assert.match(plan.deliverable, /não um vídeo renderizado/);
+});
+
+test("normalizes asset and media analysis aliases", () => {
+  for (const type of ["media_analysis", "asset_analysis", "image_analysis", "audio_analysis", "research_brief", "idea_bank"]) {
+    const plan = parseAgentActionPlan({
+      deliverable_type: type,
+      deliverable: DELIVERABLE,
+      tool_calls: [],
+      notes: []
+    });
+    assert.equal(plan.deliverable_type, "analysis", type);
+  }
+});
+
+test("preserves structured deliverables as JSON text for downstream media drafts", () => {
+  const plan = parseAgentActionPlan({
+    deliverable_type: "creative_brief",
+    deliverable: {
+      title: "Campanha",
+      post_text: "Texto factual com contexto, mensagem central, público e chamada para acção.",
+      script_text: "Plano de guião, não uma gravação."
+    },
+    tool_calls: [],
+    notes: []
+  });
+  assert.equal(plan.deliverable_type, "document");
+  assert.deepEqual(JSON.parse(plan.deliverable), {
+    title: "Campanha",
+    post_text: "Texto factual com contexto, mensagem central, público e chamada para acção.",
+    script_text: "Plano de guião, não uma gravação."
+  });
+});
+
+test("rejects oversized and non-object structured outputs", () => {
+  assert.throws(() => parseAgentActionPlan({
+    deliverable_type: "analysis",
+    deliverable: { text: "x".repeat(40050) }
+  }), /AGENT_DELIVERABLE_INCOMPLETE/);
+  assert.throws(() => parseAgentActionPlan({
+    deliverable_type: "analysis",
+    deliverable: ["not", "an", "object"]
+  }), /AGENT_DELIVERABLE_INCOMPLETE/);
+});
