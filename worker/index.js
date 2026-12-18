@@ -509,11 +509,12 @@ async function callModelProvider(env,provider,model,prompt,options={}){
     headers:{"Authorization":"Bearer "+env.GROQ_API_KEY,"Content-Type":"application/json"},
     body:JSON.stringify({
      model:m,
-     messages:[
-      {role:"system",content:"És um agente especializado da Pechoty Entertainment. Responde em português claro. Não inventes factos, fontes, métricas ou acções externas. Quando for pedido JSON, respeita exactamente o esquema fornecido."},
-      {role:"user",content:String(prompt||"")}
-     ],
-     max_tokens:options.maxOutputTokens||3000,
+     messages:[{
+      role:"user",
+      content:"INSTRUÇÕES DA PECHOTY: responde em português claro. Não inventes factos, fontes, métricas ou acções externas. Quando for pedido JSON, respeita exactamente o esquema fornecido.\n\nTAREFA E CONTEXTO:\n"+String(prompt||"")
+     }],
+     max_completion_tokens:options.maxOutputTokens||3000,
+     reasoning_effort:options.channel==="advanced"?"high":"low",
      temperature:options.jsonMode?0.1:0.25,
      ...(responseFormat?{response_format:responseFormat}:{})
     })
