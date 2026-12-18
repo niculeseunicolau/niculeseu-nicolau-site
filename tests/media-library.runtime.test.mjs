@@ -416,3 +416,102 @@ test("multipart media completion stores the original SHA-256 and provenance mani
  assert.ok(lastUpdate.sql.includes("SET sha256=?,metadata_json=?,status='stored'"));
  assert.equal(events.some(event => event.type === "media.asset_uploaded"), true);
 });
+
+
+function verifyFixture({ previousHash = null, sizeBytes = 12 } = {}) {
+ const original = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,0]);
+ const asset = {
+  id:"asset-existing",owner_id:"founder-1",kind:"image",
+  object_key:"library/image/asset-existing/source.png",content_type:"image/png",
+  original_filename:"source.png",size_bytes:sizeBytes,sha256:previousHash,
+  status:"stored",metadata_json:"{}"
+ };
+ const updates = [];
+ let reads = 0;
+ const DB = {
+  prepare(sql) {
+   let params=[];
+   return {
+    bind(...values){params=values;return this;},
+    async first(){
+     if(sql.includes("FROM media_library_assets WHERE id=? AND owner_id=?"))return {...asset};
+     return null;
+    },
+    async run(){
+     updates.push({sql,params});
+     if(sql.startsWith("UPDATE media_library_assets SET sha256=")){
+      const mismatch=Number(params[0])===1;
+      asset.sha256=mismatch?asset.sha256:params[1];
+      asset.metadata_json=params[2];
+      asset.status=params[3];
+      return {meta:{changes:1}};
+     }
+     return {meta:{changes:1}};
+    }
+   };
+  }
+ };
+ const MEDIA_BUCKET={
+  async createMultipartUpload(){return {uploadId:"unused"};},
+  async get(){
+   reads++;
+   const bytes=new Uint8Array(original);
+   return {async arrayBuffer(){return bytes.buffer;}};
+  }
+ };
+ return {env:{DB,MEDIA_BUCKET},asset,updates,getReads:()=>reads,original};
+}
+
+test("founder can backfill SHA-256 for a previously stored small media asset", async () => {
+ const f=verifyFixture();
+ const events=[];
+ const response=await handleMediaLibraryRequest({
+  env:f.env,
+  request:new Request("https://unit.test/api/admin/media-library/assets/asset-existing/verify",{method:"POST",headers:{"X-Request-Id":"integrity-check-001"}}),
+  url:url("/api/admin/media-library/assets/asset-existing/verify"),
+  session:{role:"founder",actor_id:"founder-1"},
+  json,logSecurity:async(_env,event)=>events.push(event)
+ });
+ assert.equal(response.status,200);
+ const result=await response.json();
+ assert.equal(result.integrity_status,"verified");
+ assert.match(result.sha256,/^[a-f0-9]{64}$/);
+ assert.equal(f.asset.sha256,result.sha256);
+ assert.equal(f.asset.status,"stored");
+ assert.equal(f.getReads(),1);
+ assert.equal(events[0].type,"media.asset_integrity_verified");
+});
+
+test("integrity recheck quarantines an object when its stored hash no longer matches", async () => {
+ const originalHash="a".repeat(64);
+ const f=verifyFixture({previousHash:originalHash});
+ const events=[];
+ const response=await handleMediaLibraryRequest({
+  env:f.env,
+  request:new Request("https://unit.test/api/admin/media-library/assets/asset-existing/verify",{method:"POST"}),
+  url:url("/api/admin/media-library/assets/asset-existing/verify"),
+  session:{role:"founder",actor_id:"founder-1"},
+  json,logSecurity:async(_env,event)=>events.push(event)
+ });
+ assert.equal(response.status,409);
+ const result=await response.json();
+ assert.equal(result.integrity_status,"mismatch_quarantined");
+ assert.equal(f.asset.status,"quarantined");
+ assert.equal(f.asset.sha256,originalHash);
+ assert.equal(JSON.parse(f.asset.metadata_json).integrity_mismatch.observed_sha256,result.observed_sha256);
+ assert.equal(events[0].type,"media.asset_integrity_mismatch");
+});
+
+test("large assets are not read into memory during manual integrity verification", async () => {
+ const f=verifyFixture({sizeBytes:16*1024*1024+1});
+ const response=await handleMediaLibraryRequest({
+  env:f.env,
+  request:new Request("https://unit.test/api/admin/media-library/assets/asset-existing/verify",{method:"POST"}),
+  url:url("/api/admin/media-library/assets/asset-existing/verify"),
+  session:{role:"founder",actor_id:"founder-1"},
+  json,logSecurity:async()=>{}
+ });
+ assert.equal(response.status,413);
+ assert.equal((await response.json()).error,"MEDIA_PROVENANCE_HASH_SIZE_LIMIT");
+ assert.equal(f.getReads(),0);
+});
