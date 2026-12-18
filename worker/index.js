@@ -2394,6 +2394,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    }catch(error){return json({error:"CAMPAIGN_SCHEMA_NOT_READY",detail:String(error.message||error).slice(0,180)},503)}
   }
   if(campaignPath&&request.method==="POST"){
+   if(session.role!=="founder")return json({error:"Only the Founder may create campaigns."},403);
    let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
    const name=String(body.name||"").trim().slice(0,160),channel=String(body.channel||"").trim(),objective=String(body.objective||"").trim().slice(0,180);
    const landing=String(body.landing_url||"").trim().slice(0,1000),utmSource=String(body.utm_source||"").trim().toLowerCase(),utmMedium=String(body.utm_medium||"").trim().toLowerCase(),utmCampaign=String(body.utm_campaign||"").trim().toLowerCase();
@@ -2414,6 +2415,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    }catch(error){return json({error:String(error.message||error).includes("UNIQUE")?"UTM_CAMPAIGN_ALREADY_EXISTS":"CAMPAIGN_CREATE_FAILED",detail:String(error.message||error).slice(0,180)},409)}
   }
   if(campaignMatch&&request.method==="PATCH"){
+   if(session.role!=="founder")return json({error:"Only the Founder may update campaigns."},403);
    let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
    const allowedNumeric=["budget_planned_aoa","spend_actual_aoa","impressions","clicks","conversions","revenue_aoa"],updates=[],values=[];
    for(const key of allowedNumeric){
