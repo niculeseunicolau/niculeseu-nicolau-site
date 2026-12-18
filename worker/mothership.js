@@ -27,7 +27,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     maxOutputTokens: 6144,
     defaultModelClass: "complex",
     models: Object.freeze({
-      gemini: "gemini-4-hydrogen",
+      gemini: "gemini-4-argon",
       zai: "glm-4.5-flash",
       openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free"
     })
@@ -148,7 +148,7 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
     gemini: {
       "gemini-3.5-flash-lite": "GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED",
       "gemini-3.8-flash": "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED",
-      "gemini-4-hydrogen": "GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"
+      "gemini-4-argon": "GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"
     },
     zai: {
       "glm-4.7-flash": "ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED",
