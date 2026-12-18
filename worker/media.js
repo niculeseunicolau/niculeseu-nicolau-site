@@ -5,8 +5,8 @@ import { mediaStorageConfigured } from "./media-storage.js";
  * Provider calls remain blocked until account-level free-plan and overage controls are verified.
  */
 export const MEDIA_MODELS = Object.freeze({
-  image: "@cf/black-forest-labs/flux-1-schnell",
-  transcription: "@cf/openai/whisper"
+  image: null,
+  transcription: null
 });
 
 export const MEDIA_LIMITS = Object.freeze({
@@ -18,31 +18,19 @@ export const MEDIA_LIMITS = Object.freeze({
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const AUDIO_TYPES = new Set(["audio/wav", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm"]);
 
-function truthyFlag(env, key) {
-  return String(env?.[key] ?? "").trim().toLowerCase() === "true";
-}
-
 export function mediaCapabilityStatus(env = {}, kind) {
-  const model = MEDIA_MODELS[kind];
-  if (!model) return { enabled: false, state: "unsupported_media_kind", model: null };
-  const checks = {
-    workers_ai_binding: Boolean(env.AI),
-    media_bucket_binding: mediaStorageConfigured(env),
-    provider_free_quota: truthyFlag(env, "WORKERS_AI_FREE_QUOTA_CONFIRMED"),
-    provider_billing_free: String(env.WORKERS_AI_BILLING_MODE || "") === "free",
-    account_plan_free: truthyFlag(env, "WORKERS_AI_PLAN_FREE_CONFIRMED"),
-    paid_overage_disabled: truthyFlag(env, "WORKERS_AI_PAID_OVERAGE_DISABLED"),
-    media_quota_confirmed: truthyFlag(env, "WORKERS_AI_MEDIA_FREE_QUOTA_CONFIRMED"),
-    model_quota_confirmed: truthyFlag(env, kind === "image"
-      ? "WORKERS_AI_MODEL_FLUX_1_SCHNELL_FREE_CONFIRMED"
-      : "WORKERS_AI_MODEL_WHISPER_FREE_CONFIRMED")
-  };
-  const enabled = Object.values(checks).every(Boolean);
+  if (!Object.prototype.hasOwnProperty.call(MEDIA_MODELS, kind)) {
+    return { enabled: false, state: "unsupported_media_kind", model: null };
+  }
   return {
-    enabled,
-    state: enabled ? "eligible_but_adapter_not_implemented" : "blocked_unverified_or_missing_configuration",
-    model,
-    checks,
+    enabled: false,
+    state: "blocked_provider_removed",
+    provider: "not_configured",
+    model: null,
+    checks: {
+      media_bucket_binding: mediaStorageConfigured(env),
+      provider_adapter_implemented: false
+    },
     provider_calls_enabled: false,
     tool_exposed: false
   };
