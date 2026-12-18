@@ -205,7 +205,7 @@ export async function syncAgentAutomationRuns(env) {
       "WHEN EXISTS (SELECT 1 FROM tasks t WHERE t.id=agent_automation_runs.last_task_id AND t.status='completed' AND t.verification_status IN ('passed','needs_human_review')) THEN NULL " +
       "ELSE COALESCE((SELECT t.last_error FROM tasks t WHERE t.id=agent_automation_runs.last_task_id),(SELECT t.last_error FROM tasks t WHERE t.id=agent_automation_runs.first_task_id)) END, " +
       "updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') " +
-      "WHERE status NOT IN ('completed','cancelled','failed')"
+      "WHERE status NOT IN ('completed','cancelled')"
     ).run();
     return true;
   } catch {
