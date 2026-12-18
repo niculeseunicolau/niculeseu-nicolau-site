@@ -1,4 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
+import { cleanupOperationalRetention } from "./retention.js";
 import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
 import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
@@ -969,7 +970,11 @@ function isAgentScheduled(code,minute){
 async function processScheduledTasks(env,cron){
  const minute=luandaMinuteOfDay();
  const hour=Math.floor(minute/60);
- if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour,minute};
+ const retention=await cleanupOperationalRetention(env).catch(error=>{
+  logEvent(env,{type:"retention.cleanup_failed",message:"Falha na rotina de retenção de 30 dias",payload:{error:String(error?.message||error).slice(0,180)}}).catch(()=>{});
+  return {error:String(error?.message||error).slice(0,180)};
+ });
+ if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour,minute,retention};
  
  await env.DB.batch([
   env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text='Execution lease expired; safe retry required',lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
@@ -990,7 +995,7 @@ async function processScheduledTasks(env,cron){
   processed.push({task_id:candidate.id,agent_code:candidate.code});
  }
  await syncAgentAutomationRuns(env).catch(()=>false);
- return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
+ return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,retention,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
@@ -1282,11 +1287,11 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     let conversation=await env.DB.prepare("SELECT id,consent_status,status FROM customer_conversations WHERE workspace_id=? AND channel='webchat' AND external_thread_id=?").bind(workspace.id,thread).first();
     if(!conversation){
      const id=uuid();
-     await env.DB.prepare("INSERT INTO customer_conversations(id,workspace_id,channel,external_thread_id,customer_name,customer_contact,consent_status,status,retention_until) VALUES(?,?,'webchat',?,?,?,'granted','open',strftime('%Y-%m-%dT%H:%M:%fZ','now','+90 days'))").bind(id,workspace.id,thread,name,contact||null).run();
+     await env.DB.prepare("INSERT INTO customer_conversations(id,workspace_id,channel,external_thread_id,customer_name,customer_contact,consent_status,status,retention_until) VALUES(?,?,'webchat',?,?,?,'granted','open',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(id,workspace.id,thread,name,contact||null).run();
      conversation={id,consent_status:"granted",status:"open"};
     }else{
      if(conversation.consent_status==="withdrawn"||conversation.status==="closed")return json({error:"Esta conversa foi encerrada. Inicie uma nova sessão."},409);
-     await env.DB.prepare("UPDATE customer_conversations SET customer_name=?,customer_contact=?,consent_status='granted',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,contact||null,conversation.id).run();
+     await env.DB.prepare("UPDATE customer_conversations SET customer_name=?,customer_contact=?,consent_status='granted',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,contact||null,conversation.id).run();
     }
     await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'inbound',?,'customer','received')").bind(uuid(),conversation.id,message).run();
     const urgent=/(emerg[eê]ncia|urgente|dor forte|dificuldade em respirar|falta de ar|desmaio|hemorragia|sangramento intenso|suic[ií]dio)/i.test(message);
@@ -1306,7 +1311,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
      answer=String(model.answer||"Não consegui responder neste momento. Deixe o seu contacto para a equipa dar seguimento.").slice(0,3500);
     }
     await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'agent','sent')").bind(uuid(),conversation.id,answer).run();
-    await env.DB.prepare("UPDATE customer_conversations SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+    await env.DB.prepare("UPDATE customer_conversations SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
     return json({ok:true,conversation_id:conversation.id,answer,escalated:urgent&&answer.includes("atendimento humano prioritário")});
    }
    if(action==="appointments"&&request.method==="POST"){
@@ -1609,7 +1614,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     const id=uuid();
     await env.DB.batch([
      env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'human','sent')").bind(id,conversation.id,message),
-     env.DB.prepare("UPDATE customer_conversations SET status='open',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id)
+     env.DB.prepare("UPDATE customer_conversations SET status='open',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id)
     ]);
     await logEvent(env,{department:"Atendimento",type:"customer.conversation_human_reply",actor_type:"user",actor_id:session.actor_id,entity_type:"conversation",entity_id:conversation.id,message:"Resposta humana registada no webchat"});
     return json({ok:true,message_id:id,status:"sent"},201);
