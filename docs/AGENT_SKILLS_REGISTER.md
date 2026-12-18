@@ -41,6 +41,8 @@ Este registo descreve competências operacionais reais. Não declara certificaç
 - Limite: painel gratuito não significa impressões gratuitas; anúncios pagos exigem orçamento e aprovação expressa.
 
 ### Vendas e atendimento
+- **SPIN Selling:** perguntas estruturadas sobre Situação, Problema, Implicação e Necessidade de solução, usadas na descoberta consultiva.
+- **BANT:** orçamento, autoridade, necessidade e prazo como critérios de qualificação, aplicados com flexibilidade e sem tratar estimativas como dados confirmados.
 - Qualificação consultiva baseada em problema, autoridade, necessidade, prazo e capacidade de decisão.
 - Registo de estágio, próxima acção, consentimento e motivo de perda no CRM.
 - Respostas sem promessas, descontos ou compromissos não autorizados.
