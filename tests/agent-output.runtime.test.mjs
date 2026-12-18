@@ -168,6 +168,6 @@ test("preserves source provenance and prohibits tools during synthesis", async (
     maxCharacters: 30000
   });
   assert.ok(prompt.length <= 30000);
-  assert.match(prompt, /https:\\/\\/example\\.test\\/a/);
+  assert.ok(prompt.includes("https://example.test/a"));
   assert.match(prompt, /tool_calls como array vazio/);
 });
