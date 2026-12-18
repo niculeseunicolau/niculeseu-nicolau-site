@@ -6,6 +6,7 @@ MIGRATION = (ROOT / "migrations" / "0031_founder_personal_advisor.sql").read_tex
 WORKER = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
 AUTOMATION = (ROOT / "worker" / "automation.js").read_text(encoding="utf-8")
 ADMIN = (ROOT / "admin.html").read_text(encoding="utf-8")
+MOTHERSHIP = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
 
 class FounderAdvisorTests(unittest.TestCase):
     def test_adds_one_personal_advisor_without_replacing_company_agents(self):
@@ -20,6 +21,9 @@ class FounderAdvisorTests(unittest.TestCase):
         self.assertIn("FOUNDER_ADVISOR:[{criterion:", WORKER)
         self.assertIn("FOUNDER_ADVISOR:[\"Pesquisar cinco oportunidades", WORKER)
         self.assertIn("t.tool_key IN ('web.search','knowledge.search'", MIGRATION)
+        self.assertIn('FOUNDER_ADVISOR: ["standard", "advanced"]', MOTHERSHIP)
+        self.assertIn('"web.search": ["FOUNDER_ADVISOR", "SCOUT"', MOTHERSHIP)
+        self.assertNotIn("'crm.lead.read','allow'", MIGRATION)
         self.assertIn("'knowledge.search','allow',1", MIGRATION)
         self.assertNotIn("'messaging.send','allow',1", MIGRATION)
         self.assertNotIn("'payment.execute','allow',1", MIGRATION)
