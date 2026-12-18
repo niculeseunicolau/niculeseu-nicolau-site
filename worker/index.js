@@ -123,6 +123,9 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/pipelines")return "pipelines.create";
  if(m==="POST"&&/^\/api\/admin\/pipelines\/[0-9a-f-]{36}\/(approve|reject)$/i.test(path))return "pipelines.review";
  if(m==="GET"&&path==="/api/admin/metrics/autonomy")return "tasks.read";
+ if(m==="GET"&&path==="/api/admin/traffic/campaigns")return "leads.read";
+ if(m==="POST"&&path==="/api/admin/traffic/campaigns")return "leads.update";
+ if(m==="PATCH"&&/^\/api\/admin\/traffic\/campaigns\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
  if(path.startsWith("/api/admin/media-library/"))return "media.manage";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
  if(m==="DELETE"&&path.startsWith("/api/admin/documents/"))return "tasks.read";
@@ -1835,8 +1838,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   const requestedChannel=String(body.execution_channel||"auto").trim().toLowerCase();
   const requestedProvider=String(body.provider||"gemini").trim().toLowerCase();
   if(!["auto","standard","advanced"].includes(requestedChannel))return json({error:"Invalid execution channel"},422);
-  if(!["gemini","zai"].includes(requestedProvider))return json({error:"Invalid AI provider for chat"},422);
-  if(requestedProvider==="zai"&&session.role!=="founder")return json({error:"Only the Founder may request direct Z.AI execution."},403);
+  if(!["gemini","zai","openrouter"].includes(requestedProvider))return json({error:"Invalid AI provider for chat"},422);
+  if(requestedProvider!=="gemini"&&session.role!=="founder")return json({error:"Only the Founder may select a direct non-Gemini provider."},403);
   try{
    const conversationId=await ensureConversation(env,String(body.conversation_id||""));
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,'user',?)").bind(uuid(),conversationId,message).run();
@@ -1853,7 +1856,9 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  }
  if(url.pathname==="/api/admin/orchestrate"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const objective=String(body.objective||"").trim().slice(0,5000);if(objective.length<10)return json({error:"Objectivo demasiado curto"},422);
+  const objective=String(body.objective||"").trim().slice(0,5000),requestedProvider=String(body.provider||"gemini").trim().toLowerCase();if(objective.length<10)return json({error:"Objectivo demasiado curto"},422);
+  if(!["gemini","zai","openrouter"].includes(requestedProvider))return json({error:"Invalid orchestration provider"},422);
+  if(requestedProvider!=="gemini"&&session.role!=="founder")return json({error:"Only the Founder may select a direct non-Gemini orchestration provider."},403);
   try{
    const available=await env.DB.prepare("SELECT id,code,name,department,purpose FROM agents WHERE status='active' ORDER BY department,name").all();
    const roster=available.results||[];if(!roster.length)return json({error:"Não existem agentes activos"},409);
@@ -1863,7 +1868,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const prompt=buildChannelContract(orchestrationChannel,"MOTHER")+"\n\n"+
     "És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve APENAS JSON válido no formato "+planShape+". Escolhe standard para pesquisa, texto, síntese, classificação e CRM corrente; advanced para código, arquitectura, análise complexa e produção. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. acceptance_criteria deve ser um objecto com deterministic (min_length:80 e max_length:12000) e semantic (1 a 5 critérios claros, avaliáveis por um segundo fornecedor). Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
    validateChannelInput(orchestrationChannel,prompt);
-   const result=await runModel(env,"gemini",getProviderModel(env,"gemini","complex",orchestrationChannel),prompt,{allowFallback:true,channel:orchestrationChannel,maxOutputTokens:channelPolicy(orchestrationChannel).maxOutputTokens});
+   const result=await runModel(env,requestedProvider,getProviderModel(env,requestedProvider,"complex",orchestrationChannel),prompt,{allowFallback:requestedProvider==="gemini",channel:orchestrationChannel,maxOutputTokens:channelPolicy(orchestrationChannel).maxOutputTokens});
    const raw=result.answer.replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,"");
    const jsonText=raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1);const plan=JSON.parse(jsonText);
    if(!Array.isArray(plan.tasks)||!plan.tasks.length||plan.tasks.length>8)throw new Error("Plano inválido ou fora do limite");
@@ -1896,7 +1901,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=body.status===undefined?null:String(body.status),provider=body.model_provider===undefined?null:String(body.model_provider),model=body.model_id===undefined?null:String(body.model_id).slice(0,120),instructions=body.instructions===undefined?null:String(body.instructions).slice(0,4000),skills=Array.isArray(body.skills)?JSON.stringify(body.skills.slice(0,30)):null;
   if(status!==null&&!["active","paused"].includes(status))return json({error:"Invalid agent status"},422);
-  if(provider!==null&&!["gemini","workers_ai"].includes(provider))return json({error:"Invalid model provider"},422);
+  if(provider!==null&&!["gemini","zai","openrouter"].includes(provider))return json({error:"Invalid model provider"},422);
+  if(provider!==null&&session.role!=="founder")return json({error:"Only the Founder may change an agent model provider."},403);
   try{const current=await env.DB.prepare("SELECT id,status,model_provider,model_id,instructions,skills_json FROM agents WHERE id=?").bind(agentMatch[1]).first();if(!current)return json({error:"Agent not found"},404);
    await env.DB.prepare("UPDATE agents SET status=?,model_provider=?,model_id=?,instructions=?,skills_json=?,updated_by='founder',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status||current.status,provider||current.model_provider,model||current.model_id,instructions===null?current.instructions:instructions,skills===null?current.skills_json:skills,agentMatch[1]).run();
    await logEvent(env,{department:"Direcção",type:"agent.updated",actor_type:"founder",entity_type:"agent",entity_id:agentMatch[1],message:"Configuração do agente actualizada"});
