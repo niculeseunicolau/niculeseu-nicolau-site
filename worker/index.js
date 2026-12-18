@@ -757,6 +757,7 @@ async function runModel(env,provider,model,prompt,options={}){
   let providerAttempted=false;
   const startedAt=Date.now();
   let candidateModel=null;
+  if(body.privacy_notice_accepted!==true)return json({error:"É necessário ler e aceitar o aviso de privacidade para enviar o pedido."},422);
   try{
    candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,policy.defaultModelClass,channel);
    if(!modelAllowedForChannel(channel,candidate,candidateModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+candidate+":"+channel);
@@ -1249,7 +1250,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    ]);
    if(Number(ipRecent.total||0)>=5||Number(emailRecent.total||0)>=3)return json({error:"Too many requests. Please try again later."},429);
    await env.DB.prepare("INSERT INTO contact_rate_limits(id,ip_hash,email_hash) VALUES(?,?,?)").bind(uuid(),ipHash,emailHash).run();
-   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until) VALUES(?,?,?,NULL,?,?,?,'new','website',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(id,name,email,service,message,locale).run();
+   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until,consent_status,privacy_notice_version,privacy_notice_accepted_at) VALUES(?,?,?,NULL,?,?,?,'new','website',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),'granted','2026-12-18-v1',strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(id,name,email,service,message,locale).run();
    await enqueueEventTask(env,"SALES",{eventKey:"lead:"+id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
    return json({ok:true,reference:id},201)
   }catch{return json({error:"Unable to save your request right now."},503)}
