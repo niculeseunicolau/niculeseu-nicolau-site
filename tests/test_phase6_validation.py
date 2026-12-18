@@ -95,7 +95,7 @@ class Phase6Validation(unittest.TestCase):
         start = worker.index("function extractJsonObject(text){")
         end = worker.index("async function runModel", start)
         helpers = worker[start:end]
-        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + r"""
+        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); const { parseAgentActionPlan } = await import("./worker/agent-output.js"); ' + helpers + r"""
 const rubric = [{criterion: "Rigor", weight: 60}, {criterion: "Completude", weight: 40}];
 const valid = {
   score: 91,
