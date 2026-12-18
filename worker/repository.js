@@ -10,7 +10,8 @@ const ALLOWED_ROOT_FILES = new Set(["README.md"]);
 const ALLOWED_PREFIXES = ["worker/", "tests/", "docs/operating-model/"];
 const BACKBLAZE_B2_MCP_FILES = new Set([
   "deploy/cloudflare-worker/README.md",
-  "deploy/cloudflare-worker/worker.ts"
+  "deploy/cloudflare-worker/worker.ts",
+  "docs/deployment/cloudflare-workers.md"
 ]);
 const GENBLAZE_FILES = new Set([
   "docs/features/manifest-provenance.md",
