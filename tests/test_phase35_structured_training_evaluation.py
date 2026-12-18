@@ -21,7 +21,7 @@ class Phase35StructuredTrainingEvaluationTests(unittest.TestCase):
         self.assertIn("Devolve exclusivamente um objecto JSON válido", WORKER)
         self.assertIn("evidência observável com até 240 caracteres", WORKER)
         self.assertIn("feedback deve resumir pontos fortes e fracos em até 600 caracteres", WORKER)
-        self.assertIn("max de cinco correcções concretas", WORKER)
+        self.assertIn("corrections deve conter no máximo cinco correcções concretas", WORKER)
 
     def test_strict_score_rubric_and_evidence_validation_remains_intact(self):
         self.assertIn("criteria must match the full rubric", WORKER)
