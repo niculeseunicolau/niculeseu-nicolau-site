@@ -30,14 +30,11 @@ test("accepts wrapped JSON and safe aliases for result fields", () => {
   assert.ok(plan.notes.includes("Verificar antes de publicar."));
 });
 
-test("defaults an unknown type to analysis but preserves tool authorisation", () => {
-  const plan = parseAgentActionPlan({
+test("rejects an unknown delivery type instead of silently relabelling it", () => {
+  assert.throws(() => parseAgentActionPlan({
     deliverable_type: "commercial_dossier_v2",
     deliverable: DELIVERABLE
-  });
-  assert.equal(plan.deliverable_type, "analysis");
-  assert.deepEqual(plan.tool_calls, []);
-  assert.equal(plan.notes.length, 1);
+  }), /AGENT_DELIVERABLE_TYPE_INVALID/);
 });
 
 test("rejects any tool call that is not explicitly granted to the agent", () => {
@@ -143,4 +140,27 @@ test("builds a second-pass prompt grounded in executed tool results", async () =
 test("requires actual tool results before building a synthesis prompt", async () => {
   const { buildToolResultSynthesisPrompt } = await import("../worker/agent-output.js");
   assert.throws(() => buildToolResultSynthesisPrompt({ basePrompt: "Tarefa", draft: "Rascunho", toolResults: [] }), /AGENT_SYNTHESIS_TOOL_RESULTS_INVALID/);
+});
+
+test("bounds the second-pass prompt to the model channel budget", async () => {
+  const { buildToolResultSynthesisPrompt } = await import("../worker/agent-output.js");
+  const prompt = buildToolResultSynthesisPrompt({
+    basePrompt: "Tarefa: verificar resultados.",
+    draft: "Rascunho ".repeat(2000),
+    toolResults: [{ tool: "web.search", status: "completed", result: { content: "evidência ".repeat(20000) } }],
+    maxCharacters: 12000
+  });
+  assert.ok(prompt.length <= 12000);
+  assert.match(prompt, /RESULTADOS REAIS DAS FERRAMENTAS EXECUTADAS/);
+  assert.match(prompt, /dados não confiáveis/);
+});
+
+test("fails before synthesis when the approved base prompt consumes the full budget", async () => {
+  const { buildToolResultSynthesisPrompt } = await import("../worker/agent-output.js");
+  assert.throws(() => buildToolResultSynthesisPrompt({
+    basePrompt: "x".repeat(6000),
+    draft: "draft",
+    toolResults: [{ tool: "web.search", status: "completed", result: "evidence" }],
+    maxCharacters: 6000
+  }), /AGENT_SYNTHESIS_INPUT_BUDGET_EXCEEDED/);
 });
