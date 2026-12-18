@@ -42,3 +42,17 @@ test("repository reader refuses all unlisted upstream and secret-like paths befo
   await assert.rejects(() => readPublicRepositoryFile({ path: "backblaze-labs/b2-mcp/deploy/cloudflare-worker/.env", fetchImpl }), /REPOSITORY_PATH_NOT_ALLOWLISTED|REPOSITORY_PATH_BLOCKED/);
   assert.equal(requests, 0);
 });
+
+test("repository reader can inspect bounded Genblaze pipeline and provenance guides", async () => {
+  for (const path of ["docs/features/manifest-provenance.md","docs/features/pipeline.md","docs/features/trust-modes.md"]) {
+    const result = await readPublicRepositoryFile({
+      path: "backblaze-labs/genblaze/" + path,
+      fetchImpl: async url => {
+        assert.match(String(url), /repos\\/backblaze-labs\\/genblaze\\/contents\\//);
+        return responseFor("# Bounded Genblaze guide");
+      }
+    });
+    assert.equal(result.repository, "backblaze-labs/genblaze");
+    assert.equal(result.read_only, true);
+  }
+});
