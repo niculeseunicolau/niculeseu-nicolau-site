@@ -114,7 +114,7 @@ test("automation sync can reclassify a previously blocked daily run after its pr
     }
   };
   assert.equal(await syncAgentAutomationRuns(env), true);
-  assert.match(statement, /WHERE status NOT IN \('completed','cancelled','failed'\)/);
+  assert.match(statement, /WHERE status NOT IN \('completed','cancelled'\)/);
   assert.doesNotMatch(statement, /WHERE status NOT IN \('completed','cancelled','failed','blocked'\)/);
   assert.match(statement, /THEN 'blocked'/);
   assert.match(statement, /THEN 'running'/);
