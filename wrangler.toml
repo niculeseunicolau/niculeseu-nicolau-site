@@ -29,6 +29,13 @@ GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"
 ZAI_STANDARD_MODEL = "glm-4.7-flash"
 ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
+GROQ_STANDARD_MODEL = "openai/gpt-oss-20b"
+GROQ_ADVANCED_MODEL = "openai/gpt-oss-120b"
+GROQ_FREE_QUOTA_CONFIRMED = "false"
+GROQ_BILLING_MODE = "unknown"
+GROQ_PAID_OVERAGE_DISABLED = "false"
+GROQ_MODEL_GPT_OSS_20B_FREE_CONFIRMED = "false"
+GROQ_MODEL_GPT_OSS_120B_FREE_CONFIRMED = "false"
 B2_S3_ENDPOINT = "https://s3.eu-central-003.backblazeb2.com"
 B2_REGION = "eu-central-003"
 B2_BUCKET_NAME = "pechoty2"
@@ -80,6 +87,7 @@ binding = "AI"
 # wrangler secret put ZAI_API_KEY
 # wrangler secret put TAVILY_API_KEY
 # wrangler secret put OPENROUTER_API_KEY
+# wrangler secret put GROQ_API_KEY
 
 # Private media storage: R2 binding takes precedence when configured.
 # Cloudflare R2 remains optional and is not activated without a payment method.
