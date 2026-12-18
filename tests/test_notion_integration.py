@@ -52,7 +52,7 @@ assert.equal(blocked,true);
         self.assertIn('path==="/api/admin/integrations/notion/test")return "integrations.test"', worker)
         self.assertIn('if(url.pathname==="/api/admin/integrations/notion/search"&&request.method==="GET")', worker)
         self.assertIn('if(url.pathname==="/api/admin/integrations/notion/test"&&request.method==="POST")', worker)
-        self.assertIn('notion:{...status("notion",Boolean(env.NOTION_API_KEY))', worker)
+        self.assertIn('notion:(()=>{const last=latest.notion||null,configured=Boolean(env.NOTION_API_KEY)', worker)
         self.assertIn("writes_enabled:false", worker)
 
 
