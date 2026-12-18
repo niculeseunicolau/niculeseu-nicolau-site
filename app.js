@@ -83,8 +83,8 @@ contactForm.addEventListener("submit", async event => {
     if (!response.ok) throw new Error(result.error || "Request failed");
     contactForm.reset();
     formNote.textContent = language === "pt"
-      ? "Pedido registado com sucesso. Entraremos em contacto através do email indicado."
-      : "Request received successfully. We will contact you using the email provided.";
+      ? "Pedido registado no sistema. A equipa irá analisar a sua solicitação; o envio deste formulário não representa uma resposta automática nem garante aceitação do projecto."
+      : "Your request has been recorded for team review. Submitting this form does not send an automatic reply or guarantee that the project will be accepted.";
   } catch {
     formNote.textContent = language === "pt"
       ? "Não foi possível registar o pedido. Tente novamente mais tarde."
