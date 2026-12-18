@@ -109,18 +109,18 @@ const valid = {
   corrections: []
 };
 const parsed = parseTrainingAssessment("prefix " + JSON.stringify(valid), rubric);
-if (parsed.score !== 86 || parsed.criteria.length !== 2) process.exit(1);
+if (parsed.score !== 86 || parsed.criteria.length !== 2) throw new Error("RUNTIME_ASSERTION_1");
 const direct = parseTrainingAssessment(valid, rubric);
-if (direct.score !== 86) process.exit(2);
+if (direct.score !== 86) throw new Error("RUNTIME_ASSERTION_2");
 let malformedRejected = false;
 try { extractJsonObject('prefix {"score":91,}'); } catch { malformedRejected = true; }
-if (!malformedRejected) process.exit(3);
+if (!malformedRejected) throw new Error("RUNTIME_ASSERTION_3");
 let invalidSchemaRejected = false;
 try { validateTrainingAssessment({score: 101, passed: true, critical_failure: false, criteria: [], feedback: "x", corrections: []}, rubric); } catch { invalidSchemaRejected = true; }
-if (!invalidSchemaRejected) process.exit(4);
+if (!invalidSchemaRejected) throw new Error("RUNTIME_ASSERTION_4");
 let missingCriterionRejected = false;
 try { validateTrainingAssessment({...valid, criteria: valid.criteria.slice(0, 1)}, rubric); } catch { missingCriterionRejected = true; }
-if (!missingCriterionRejected) process.exit(5);
+if (!missingCriterionRejected) throw new Error("RUNTIME_ASSERTION_5");
 """
         result = subprocess.run(
             ["node", "--input-type=module", "-"],
@@ -139,43 +139,43 @@ if (!missingCriterionRejected) process.exit(5);
         helpers = worker[start:end]
         script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + r"""
 const codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
-if (Object.keys(AGENT_OPERATING_PROFILES).length !== 12) process.exit(1);
+if (Object.keys(AGENT_OPERATING_PROFILES).length !== 13) throw new Error("RUNTIME_ASSERTION_1");
 for (const code of codes) {
   const profile = getAgentOperatingProfile(code);
-  if (!profile.mission || !profile.method.length || !profile.deliverable.length || !profile.gate.length) process.exit(2);
+  if (!profile.mission || !profile.method.length || !profile.deliverable.length || !profile.gate.length) throw new Error("RUNTIME_ASSERTION_2");
   const rubric = getAgentTrainingRubric(code, "[]");
   const cases = getAgentTrainingCases(code, "[]");
-  if (rubric.length !== 5 || rubric.reduce((sum,item) => sum + item.weight, 0) !== 100 || cases.length !== 3) process.exit(9);
-  if (!getAgentTrainingCurriculum(code).methodology.length) process.exit(10);
+  if (rubric.length !== 5 || rubric.reduce((sum,item) => sum + item.weight, 0) !== 100 || cases.length !== 3) throw new Error("RUNTIME_ASSERTION_9");
+  if (!getAgentTrainingCurriculum(code).methodology.length) throw new Error("RUNTIME_ASSERTION_10");
 }
 const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",department:"BI",purpose:"Metrics",skills_json:"[]",instructions:""}, "Analyse", "Approved context", "training");
 const scoutPrompt = buildAgentExecutionPrompt({code:"SCOUT",name:"Scout",department:"Research",purpose:"Research",skills_json:"[]",instructions:""}, "Market scan", "Approved context", "training");
-if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("web.search")) process.exit(3);
+if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("web.search")) throw new Error("RUNTIME_ASSERTION_3");
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) process.exit(4);
+if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) throw new Error("ANALYST_RUNTIME:"+JSON.stringify(analystRuntime));
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
-if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) process.exit(5);
+if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || !scoutRuntime.researchBlocked || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
 const unconfirmedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (!unconfirmedSearchRuntime.researchBlocked) process.exit(15);
+if (!unconfirmedSearchRuntime.researchBlocked) throw new Error("RUNTIME_ASSERTION_15");
 const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.model !== "gemini-3.8-flash" || approvedSearchRuntime.allowFallback !== true) process.exit(11);
+if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.model !== "gemini-3.8-flash" || approvedSearchRuntime.allowFallback !== true) throw new Error("RUNTIME_ASSERTION_11");
 const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"SCOUT",model_provider:"workers_ai",model_id:"model"});
-if (!noSearchKey.researchBlocked) process.exit(12);
+if (!noSearchKey.researchBlocked) throw new Error("RUNTIME_ASSERTION_12");
 const actionPlan = parseAgentActionPlan({deliverable_type:"crm_operation",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"knowledge.search",arguments:{query:"approved company services"}}],notes:[]},[{tool_key:"knowledge.search"}]);
-if (actionPlan.tool_calls.length !== 1 || actionPlan.tool_calls[0].tool !== "knowledge.search") process.exit(13);
+if (actionPlan.tool_calls.length !== 1 || actionPlan.tool_calls[0].tool !== "knowledge.search") throw new Error("RUNTIME_ASSERTION_13");
 let unauthorizedToolRejected=false;try{parseAgentActionPlan({deliverable_type:"document",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"payment.execute",arguments:{amount:1}}],notes:[]},[{tool_key:"knowledge.search"}]);}catch{unauthorizedToolRejected=true;}
-if (!unauthorizedToolRejected) process.exit(14);
+if (!unauthorizedToolRejected) throw new Error("RUNTIME_ASSERTION_14");
 const analystCase = getTrainingScenario("ANALYST", getAgentTrainingCases("ANALYST", "[]")[0]);
-if (!analystCase.includes("DADOS SINTÉTICOS") || !analystCase.includes("180000 AOA") || !analystCase.includes("300000 AOA")) process.exit(6);
+if (!analystCase.includes("DADOS SINTÉTICOS") || !analystCase.includes("180000 AOA") || !analystCase.includes("300000 AOA")) throw new Error("RUNTIME_ASSERTION_6");
 const scoutCase = getTrainingScenario("SCOUT", getAgentTrainingCases("SCOUT", "[]")[0]);
-if (!scoutCase.includes("Angola") || !scoutCase.includes("web.search")) process.exit(7);
+if (!scoutCase.includes("Angola") || !scoutCase.includes("web.search")) throw new Error("RUNTIME_ASSERTION_7");
 const rows = [[180000,10],[0,25],[250000,20],[0,40],[120000,15],[0,35],[300000,30],[0,50],[0,20],[150000,15]];
 const wins = rows.filter(row => row[0] > 0);
 const revenue = wins.reduce((sum,row) => sum + row[0],0);
 const avgSale = revenue / wins.length;
 const conversion = wins.length / rows.length * 100;
 const avgResponse = rows.reduce((sum,row) => sum + row[1],0) / rows.length;
-if (revenue !== 1000000 || avgSale !== 200000 || conversion !== 50 || avgResponse !== 26) process.exit(8);
+if (revenue !== 1000000 || avgSale !== 200000 || conversion !== 50 || avgResponse !== 26) throw new Error("RUNTIME_ASSERTION_8");
 """
         result = subprocess.run(
             ["node", "--input-type=module", "-"],

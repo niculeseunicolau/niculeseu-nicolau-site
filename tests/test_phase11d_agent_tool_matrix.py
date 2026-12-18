@@ -8,12 +8,12 @@ WORKER = ROOT / "worker" / "index.js"
 
 
 class Phase11DAgentToolMatrixTests(unittest.TestCase):
-    def test_matrix_covers_exactly_the_twelve_existing_agents(self):
+    def test_matrix_covers_twelve_company_agents_plus_the_personal_advisor(self):
         script = r"""
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX } from "./worker/mothership.js";
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const agents = Object.keys(AGENT_CAPABILITY_MATRIX).sort();
-assert(agents.length === 12, "must preserve exactly twelve agents");
+assert(agents.length === 13, "must preserve twelve company agents plus one personal advisor");
 assert(JSON.stringify(agents) === JSON.stringify(Object.keys(AGENT_TOOL_CAPABILITY_MATRIX).sort()), "tool matrix must match the existing roster");
 for (const code of agents) assert(AGENT_TOOL_CAPABILITY_MATRIX[code].includes("knowledge.search"), code + " must retain knowledge search eligibility");
 assert(AGENT_TOOL_CAPABILITY_MATRIX.SCOUT.includes("web.search"), "SCOUT must retain web research eligibility");
@@ -22,6 +22,10 @@ assert(AGENT_TOOL_CAPABILITY_MATRIX.SALES.includes("crm.lead.create"), "SALES mu
 assert(AGENT_TOOL_CAPABILITY_MATRIX.SUPPORT.includes("customer.conversation.read"), "SUPPORT must retain consented conversation read eligibility");
 assert(AGENT_TOOL_CAPABILITY_MATRIX.CREATOR.includes("document.create"), "CREATOR must retain document creation eligibility");
 assert(AGENT_TOOL_CAPABILITY_MATRIX.PRODUCER.includes("media.prepare_video"), "PRODUCER must retain video preparation eligibility");
+assert(AGENT_TOOL_CAPABILITY_MATRIX.FOUNDER_ADVISOR.includes("web.search"), "Founder Advisor must research current opportunities");
+assert(AGENT_TOOL_CAPABILITY_MATRIX.FOUNDER_ADVISOR.includes("document.create"), "Founder Advisor must prepare internal opportunity dossiers");
+assert(AGENT_TOOL_CAPABILITY_MATRIX.FOUNDER_ADVISOR.includes("media.prepare_video"), "Founder Advisor must prepare production handoff briefs");
+assert(!AGENT_TOOL_CAPABILITY_MATRIX.FOUNDER_ADVISOR.includes("crm.lead.read"), "Founder Advisor must not read customer contact records");
 for (const code of agents) {
   assert(!AGENT_TOOL_CAPABILITY_MATRIX[code].includes("image.generate"), "unimplemented image generation must not be advertised");
   assert(!AGENT_TOOL_CAPABILITY_MATRIX[code].includes("audio.transcribe"), "unimplemented audio transcription must not be advertised");
