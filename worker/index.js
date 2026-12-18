@@ -757,7 +757,6 @@ async function runModel(env,provider,model,prompt,options={}){
   let providerAttempted=false;
   const startedAt=Date.now();
   let candidateModel=null;
-  if(body.privacy_notice_accepted!==true)return json({error:"É necessário ler e aceitar o aviso de privacidade para enviar o pedido."},422);
   try{
    candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,policy.defaultModelClass,channel);
    if(!modelAllowedForChannel(channel,candidate,candidateModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+candidate+":"+channel);
@@ -1240,6 +1239,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   if(typeof body.website==="string"&&body.website.trim())return json({ok:true});
   const name=String(body.name||"").trim().slice(0,120),email=String(body.email||"").trim().toLowerCase().slice(0,254),service=String(body.service||"").trim().slice(0,100),message=String(body.message||"").trim().slice(0,5000),locale=body.locale==="en"?"en":"pt";
   if(name.length<2||! /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||service.length<2||message.length<15)return json({error:"Please complete the required fields correctly."},422);
+  if(body.privacy_notice_accepted!==true)return json({error:"É necessário ler e aceitar o aviso de privacidade para enviar o pedido."},422);
   try{
    const ipHash=await tokenHash("contact:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
    const emailHash=await tokenHash("contact-email:"+email);
