@@ -332,7 +332,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='media_library_assets'").first();
   const migrationReady=Boolean(schema?.name);
   const rows=migrationReady
-   ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 200").bind(owner).all()
+   ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,sha256,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 200").bind(owner).all()
    :{results:[]};
   const legacy=await env.DB.prepare("SELECT id,kind,content_type,size_bytes,status,created_at FROM media_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 100").bind(owner).all().catch(()=>({results:[]}));
   const storageReady=migrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function");
