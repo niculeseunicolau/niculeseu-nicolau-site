@@ -153,9 +153,32 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         sql_start = source.index(marker) + len(marker)
         sql_end = source.index('";', sql_start)
         sql = source[sql_start:sql_end]
+        dependency_ready = (
+            "(p.status='completed' AND (p.verification_status='passed' OR "
+            "(p.verification_status='needs_human_review' AND "
+            "EXISTS (SELECT 1 FROM task_verifications deterministic_check "
+            "WHERE deterministic_check.task_id=p.id AND deterministic_check.run_id="
+            "(SELECT latest_run.id FROM task_runs latest_run WHERE latest_run.task_id=p.id "
+            "ORDER BY latest_run.started_at DESC,latest_run.id DESC LIMIT 1) "
+            "AND deterministic_check.verifier_type='deterministic' AND deterministic_check.status='passed') AND "
+            "NOT EXISTS (SELECT 1 FROM task_verifications independent_check "
+            "WHERE independent_check.task_id=p.id AND independent_check.run_id="
+            "(SELECT latest_run.id FROM task_runs latest_run WHERE latest_run.task_id=p.id "
+            "ORDER BY latest_run.started_at DESC,latest_run.id DESC LIMIT 1) "
+            "AND independent_check.verifier_type='independent_agent' AND independent_check.status='failed'))))"
+        )
+        dependency_blocked = (
+            "(p.status IN ('failed','cancelled') OR (p.status='completed' AND "
+            "(p.verification_status='failed' OR (p.verification_status='needs_human_review' AND NOT "
+            + dependency_ready + "))))"
+        )
+        sql = sql.replace('"+dependencyBlockedSql("p")+")', dependency_blocked + ")")
+        sql = sql.replace('"+dependencyReadySql("p")+")', dependency_ready + ")")
         db = sqlite3.connect(":memory:")
         db.executescript("""
         CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,archived_at TEXT);
+        CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT);
+        CREATE TABLE task_verifications(task_id TEXT,run_id TEXT,verifier_type TEXT,status TEXT);
         CREATE TABLE task_dependencies(id TEXT PRIMARY KEY,task_id TEXT,depends_on_task_id TEXT);
         INSERT INTO tasks VALUES
           ('ready','pending','pending',NULL),
@@ -163,12 +186,15 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
           ('waiting','pending','pending',NULL),
           ('running','in_progress','pending',NULL),
           ('dependency-running','in_progress','pending',NULL),
-          ('done','completed','passed',NULL),
+          ('done','completed','needs_human_review',NULL),
           ('dependency-failed','failed','failed',NULL),
           ('archived','pending','pending','2026-12-16T00:00:00.000Z');
         INSERT INTO task_dependencies VALUES
           ('dep-blocked','blocked','dependency-failed'),
-          ('dep-waiting','waiting','dependency-running');
+          ('dep-waiting','waiting','dependency-running'),
+          ('dep-ready','ready','done');
+        INSERT INTO task_runs VALUES('review-run','done','2026-12-18T08:00:00.000Z');
+        INSERT INTO task_verifications VALUES('done','review-run','deterministic','passed');
         """)
         row = db.execute(sql).fetchone()
         self.assertEqual(row[0], 3, "only non-archived pending tasks belong in the active queue")

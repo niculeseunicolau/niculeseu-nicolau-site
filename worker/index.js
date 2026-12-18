@@ -1,11 +1,12 @@
 import { verifyTaskResult } from "./verification.js";
+import { dependencyReadySql, dependencyBlockedSql, formatDependencyContext } from "./dependency-gates.js";
 import { cleanupOperationalRetention } from "./retention.js";
 import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
 import { mediaStorageConfigured, resolveMediaBucket } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
-import { parseAgentActionPlan } from "./agent-output.js";
+import { parseAgentActionPlan, buildToolResultSynthesisPrompt } from "./agent-output.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText, extractWorkersAiText } from "./usage.js";
@@ -848,6 +849,16 @@ async function persistMediaTaskOutcome(env,taskId,agent,plan,toolResults,verific
   const payload={deliverable:plan.deliverable,inspection,provider,model,verification_status:verification.status,notes:plan.notes};
   await env.DB.prepare("UPDATE media_asset_analyses SET status=?,analysis_json=?,summary_text=?,provider=?,model_id=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
    .bind(verification.status==="failed"?"failed":"needs_review",JSON.stringify(payload),String(plan.deliverable||"").slice(0,16000),inspection?.provider||provider,inspection?.model||model,link.analysis_id).run();
+  const asset=await env.DB.prepare("SELECT metadata_json FROM media_library_assets WHERE id=?").bind(link.asset_id).first().catch(()=>null);
+  let assetMetadata={};try{assetMetadata=JSON.parse(asset?.metadata_json||"{}")}catch{}
+  assetMetadata.analysis={
+   state:verification.status==="failed"?"failed":"needs_review",
+   reason:verification.status==="failed"?"MEDIA_ANALYSIS_NOT_ACCEPTED":verification.status==="passed"?null:"FOUNDER_REVIEW_PENDING",
+   reason_label:verification.status==="failed"?"A análise não passou na verificação; o ficheiro original foi preservado.":verification.status==="passed"?"A análise foi verificada.":"Análise concluída; a revisão final continua pendente.",
+   provider:inspection?.provider||provider,model:inspection?.model||model,
+   updated_at:new Date().toISOString()
+  };
+  await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(assetMetadata),link.asset_id).run();
  }
  if(link.draft_id){
   let parsed={};try{parsed=JSON.parse(plan.deliverable)}catch{parsed={post_text:plan.deliverable,script_text:plan.deliverable}}
@@ -867,10 +878,11 @@ async function executeTask(env,taskId,triggerType="manual"){
   if(!task.agent_id||!task.code)return json({error:"Atribua um agente activo antes de executar"},422);
   if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
   if(Number(task.attempt_count||0)>=Number(task.max_attempts||3))return json({error:"TASK_RETRY_LIMIT_REACHED"},409);
-  const deps=await env.DB.prepare("SELECT COUNT(*) AS pending,SUM(CASE WHEN (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')) THEN 1 ELSE 0 END) AS failed FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND (p.status<>'completed' OR p.verification_status<>'passed')").bind(taskId).first();
+  const dependencyReady=dependencyReadySql("p"),dependencyBlocked=dependencyBlockedSql("p");
+  const deps=await env.DB.prepare("SELECT COUNT(*) AS pending,SUM(CASE WHEN "+dependencyBlocked+" THEN 1 ELSE 0 END) AS failed FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND NOT "+dependencyReady).bind(taskId).first();
   if(Number(deps?.pending||0)>0)return json({error:Number(deps.failed||0)>0?"TASK_DEPENDENCY_FAILED":"TASK_DEPENDENCIES_PENDING"},409);
-  const predecessors=await env.DB.prepare("SELECT p.id,p.title,p.result FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND p.status='completed' AND p.verification_status='passed' ORDER BY p.created_at LIMIT 5").bind(taskId).all();
-  const dependencyContext=(predecessors.results||[]).map((item,index)=>"\n\nENTREGA DA ETAPA ANTERIOR "+(index+1)+" — "+item.title+"\n"+String(item.result||"").slice(0,10000)).join("").slice(0,40000);
+  const predecessors=await env.DB.prepare("SELECT p.id,p.title,p.result,p.verification_status FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND "+dependencyReady+" ORDER BY p.created_at LIMIT 5").bind(taskId).all();
+  const dependencyContext=formatDependencyContext(predecessors.results||[]);
   const agent={...task},runtime=getAgentRuntimeConfig(env,agent);
   const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND archived_at IS NULL AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
   if(Number(claim.meta.changes)!==1)return json({error:"Task already claimed, delayed or retry limit reached"},409);
@@ -881,8 +893,10 @@ async function executeTask(env,taskId,triggerType="manual"){
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{channel:runtime.channel,provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
   if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY e confirme a política gratuita do fornecedor para SCOUT, RESEARCH ou OPERATIONS. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
+  const mediaTaskLink=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
   const availableTools=await loadAgentTools(env,agent.agent_id,runtime.channel,agent.code);
   if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
+  if(mediaTaskLink?.analysis_id&&!availableTools.some(tool=>tool.tool_key==="media.inspect"))throw new Error("MEDIA_INSPECT_TOOL_NOT_GRANTED");
   const toolPrompt=availableTools.map(tool=>({tool:tool.tool_key,description:tool.description,input_schema:(()=>{try{return JSON.parse(tool.input_schema_json||"{}")}catch{return {}}})()}));
   let rawCriteria=[];try{rawCriteria=JSON.parse(task.acceptance_criteria_json||"[]")}catch{rawCriteria=[]}
   const criteria=normalizeAcceptanceCriteria(rawCriteria);
@@ -890,11 +904,22 @@ async function executeTask(env,taskId,triggerType="manual"){
    +"\n\nCRITÉRIOS SEMÂNTICOS DE ACEITAÇÃO:\n"+criteria.semantic.map((x,i)=>(i+1)+". "+String(x)).join("\n")
    +"\n\nFERRAMENTAS AUTORIZADAS NESTA EXECUÇÃO:\n"+JSON.stringify(toolPrompt)
    +"\n\nCONTRATO DE EXECUÇÃO: devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls e notes. O entregável deve ser o produto pedido, não um relatório genérico. Nunca inventes dados para preencher CRM. Para crm.lead.create, usa apenas dados exactos fornecidos na tarefa. Para SCOUT/RESEARCH, é obrigatório chamar web.search e fundamentar conclusões nos resultados devolvidos. Não chames ferramentas fora da lista autorizada.";
-  const channelInput=validateChannelInput(runtime.channel,prompt);const channelPolicyForRun=channelPolicy(runtime.channel);const result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
-  const plan=parseAgentActionPlan(result.answer,availableTools);
+  const channelInput=validateChannelInput(runtime.channel,prompt);const channelPolicyForRun=channelPolicy(runtime.channel);let result=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
+  let plan=parseAgentActionPlan(result.answer,availableTools);
   if(getAgentOperatingProfile(agent.code).web_research&&!plan.tool_calls.some(call=>call.tool==="web.search"))throw new Error("WEB_RESEARCH_ACTION_REQUIRED: o agente não executou a pesquisa web obrigatória.");
   const toolResults=[];
   for(let index=0;index<plan.tool_calls.length;index++)toolResults.push(await executeAgentTool(env,agent,task,runId,plan.tool_calls[index],index));
+  if(mediaTaskLink?.analysis_id){
+   const inspection=toolResults.find(item=>item.tool==="media.inspect")?.result||null;
+   if(!inspection||inspection.asset_id!==mediaTaskLink.asset_id)throw new Error("MEDIA_INSPECTION_REQUIRED: o ficheiro ligado à tarefa não foi analisado pela ferramenta autorizada.");
+  }
+  if(toolResults.length){
+   const synthesisPrompt=buildToolResultSynthesisPrompt({basePrompt:prompt,draft:plan.deliverable,toolResults});
+   validateChannelInput(runtime.channel,synthesisPrompt);
+   result=await runModel(env,result.provider,result.model,synthesisPrompt,{allowFallback:runtime.allowFallback,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA,channel:runtime.channel,maxOutputTokens:channelPolicyForRun.maxOutputTokens});
+   plan=parseAgentActionPlan(result.answer,[]);
+   if(plan.tool_calls.length)throw new Error("AGENT_SYNTHESIS_TOOL_CALLS_REJECTED");
+  }
   const outputText="NAVE-MÃE — CANAL "+runtime.channel.toUpperCase()+"\n\nENTREGÁVEL — "+plan.deliverable_type.toUpperCase()+"\n\n"+plan.deliverable+"\n\nACÇÕES E FERRAMENTAS EXECUTADAS:\n"+(toolResults.length?toolResults.map(item=>item.tool+" — "+item.status+"\n"+JSON.stringify(item.result)).join("\n\n"):"Nenhuma acção de ferramenta necessária ou autorizada para esta tarefa.")+(plan.notes.length?"\n\nNOTAS DE EXECUÇÃO:\n- "+plan.notes.join("\n- "):"");
   const resultJson=JSON.stringify({execution_channel:runtime.channel,channel_input:channelInput,deliverable_type:plan.deliverable_type,deliverable:plan.deliverable,tool_results:toolResults,notes:plan.notes,provider:result.provider,model:result.model,correlation_id:task.correlation_id||null});
   const deterministicVerification=verifyTaskResult({criteria:criteria.deterministic,outputText,deliverable:plan.deliverable,toolResults});
@@ -915,15 +940,28 @@ async function executeTask(env,taskId,triggerType="manual"){
   return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,execution_channel:runtime.channel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null,tool_executions:toolResults,result:outputText,verification,attempt,correlation_id:task.correlation_id||null});
  }catch(error){
   const message=String(error.message||error).slice(0,1000);
+  console.error(JSON.stringify({
+   event:"task_execution_failed",
+   task_id:String(taskId),
+   trigger_type:String(triggerType||"manual"),
+   error_category:String(classifyProviderError(error)||"unknown").slice(0,80),
+   error_code:message.split(/[\\s:]/,1)[0].slice(0,80)
+  }));
   if(claimed){
    const permanent=/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
    const providerBackoff=/\b429\b|\b503\b|rate.?limit|quota|overload|timed?\s*out|timeout|aborted/i.test(message);
    await env.DB.prepare("UPDATE tasks SET status='failed',last_error=CASE WHEN ?=1 THEN 'PERMANENT: '||? ELSE ? END,available_at=CASE WHEN ?=1 THEN NULL WHEN ?=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,10*attempt_count)||' minutes') ELSE strftime('%Y-%m-%dT%H:%M:%fZ','now','+'||MIN(30,(1 << attempt_count))||' minutes') END,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='in_progress'").bind(permanent?1:0,message,message,permanent?1:0,providerBackoff?1:0,taskId).run().catch(()=>{});
   }
   if(runId)await env.DB.prepare("UPDATE task_runs SET status='failed',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(message,runId).run().catch(()=>{});
-   const mediaLink=await env.DB.prepare("SELECT analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
-   if(mediaLink?.analysis_id)await env.DB.prepare("UPDATE media_asset_analyses SET status='failed',review_note=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,1000),mediaLink.analysis_id).run().catch(()=>{});
-   if(mediaLink?.draft_id)await env.DB.prepare("UPDATE media_asset_drafts SET status='failed',metadata_json=json_set(metadata_json,'$.execution_error',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,500),mediaLink.draft_id).run().catch(()=>{});
+   const mediaLink=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
+  if(mediaLink?.analysis_id){
+   await env.DB.prepare("UPDATE media_asset_analyses SET status='failed',review_note=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,1000),mediaLink.analysis_id).run().catch(()=>{});
+   const asset=await env.DB.prepare("SELECT metadata_json FROM media_library_assets WHERE id=?").bind(mediaLink.asset_id).first().catch(()=>null);
+   let metadata={};try{metadata=JSON.parse(asset?.metadata_json||"{}")}catch{}
+   metadata.analysis={state:"failed",reason:"MEDIA_ANALYSIS_EXECUTION_FAILED",reason_label:"A análise do ficheiro falhou. O original permanece guardado e a tarefa pode ser revista.",detail:message.slice(0,180),updated_at:new Date().toISOString()};
+   await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(metadata),mediaLink.asset_id).run().catch(()=>{});
+  }
+  if(mediaLink?.draft_id)await env.DB.prepare("UPDATE media_asset_drafts SET status='failed',metadata_json=json_set(metadata_json,'$.execution_error',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,500),mediaLink.draft_id).run().catch(()=>{});
   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message.slice(0,300),trigger:triggerType}}).catch(()=>{});
   const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,t.max_attempts,t.status,t.last_error,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
   const terminalFailure=failedTask&&failedTask.status==="failed"&&(Number(failedTask.attempt_count||0)>=Number(failedTask.max_attempts||3)||String(failedTask.last_error||"").startsWith("PERMANENT:"));
@@ -978,7 +1016,7 @@ async function processScheduledTasks(env,cron){
  const automation=await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent});
  const processed=[];
  for(let slot=0;slot<2;slot++){
-  const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
+  const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
   const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
   if(!candidate)break;
   await executeTask(env,candidate.id,"scheduler");
@@ -1650,11 +1688,11 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
 
    }catch{return json({error:"Autonomy metrics unavailable"},503)}
   }
-  const taskSummaryQuery="SELECT SUM(CASE WHEN t.status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN t.status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN t.status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN t.status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN t.status='cancelled' THEN 1 ELSE 0 END) AS cancelled,SUM(CASE WHEN t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) THEN 1 ELSE 0 END) AS blocked,SUM(CASE WHEN t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) THEN 1 ELSE 0 END) AS waiting FROM tasks t WHERE t.archived_at IS NULL";
+  const taskSummaryQuery="SELECT SUM(CASE WHEN t.status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN t.status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN t.status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN t.status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN t.status='cancelled' THEN 1 ELSE 0 END) AS cancelled,SUM(CASE WHEN t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS blocked,SUM(CASE WHEN t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS waiting FROM tasks t WHERE t.archived_at IS NULL";
   if(url.pathname==="/api/admin/command-center"&&request.method==="GET"){
    try{
     const [taskStats,approvalStats,agentStats,trainingStats,trainingRunStats,schema,migrationRows]=await Promise.all([
-     env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN status='completed' AND verification_status='needs_human_review' THEN 1 ELSE 0 END) AS review_queue,SUM(CASE WHEN status='pending' AND agent_id IS NULL THEN 1 ELSE 0 END) AS unassigned,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) THEN 1 ELSE 0 END) AS blocked,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) THEN 1 ELSE 0 END) AS waiting FROM tasks WHERE archived_at IS NULL").first(),
+     env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN status='completed' AND verification_status='needs_human_review' THEN 1 ELSE 0 END) AS review_queue,SUM(CASE WHEN status='pending' AND agent_id IS NULL THEN 1 ELSE 0 END) AS unassigned,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS blocked,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND NOT "+dependencyReadySql("p")+") AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS waiting FROM tasks WHERE archived_at IS NULL").first(),
      env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending FROM human_approvals").first(),
      env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) AS active,SUM(CASE WHEN status='paused' THEN 1 ELSE 0 END) AS paused FROM agents").first(),
      env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='draft' THEN 1 ELSE 0 END) AS draft,SUM(CASE WHEN status='approved' OR status='active' THEN 1 ELSE 0 END) AS approved FROM agent_training_modules").first(),
@@ -1734,8 +1772,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
   try{
    const includeArchived=session.role==="founder"&&url.searchParams.get("include_archived")==="true";
-   const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,t.archived_at,t.archived_by,t.archive_reason,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AS pending_dependencies,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) AS failed_dependencies,CASE WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed'))) THEN 'blocked' WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) THEN 'waiting' ELSE 'ready' END AS dependency_state,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE (?=1 OR t.archived_at IS NULL) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").bind(includeArchived?1:0).all();
-   const summary=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM tasks WHERE verification_status='needs_human_review' AND archived_at IS NULL AND status<>'in_progress') AS review_queue_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))) AS blocked_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status<>'completed' OR p.verification_status<>'passed')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))) AS waiting_count,(SELECT COUNT(*) FROM tasks WHERE archived_at IS NOT NULL) AS archived_count").first();
+   const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,t.archived_at,t.archived_by,t.archive_reason,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") AS pending_dependencies,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") AS failed_dependencies,CASE WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") THEN 'blocked' WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") THEN 'waiting' ELSE 'ready' END AS dependency_state,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE (?=1 OR t.archived_at IS NULL) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").bind(includeArchived?1:0).all();
+   const summary=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM tasks WHERE verification_status='needs_human_review' AND archived_at IS NULL AND status<>'in_progress') AS review_queue_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+")) AS blocked_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+")) AS waiting_count,(SELECT COUNT(*) FROM tasks WHERE archived_at IS NOT NULL) AS archived_count").first();
    return json({tasks:r.results||[],summary:summary||{},can_verify:session.role==="founder",can_archive:session.role==="founder",can_retry:session.role==="founder"});
   }catch{return json({error:"Workspace migration 0019 not applied"},503)}
  }
@@ -1777,12 +1815,12 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const task=await env.DB.prepare("SELECT id,title,status,last_error,archived_at FROM tasks WHERE id=?").bind(taskRetryMatch[1]).first();
    if(!task)return json({error:"Task not found."},404);
    if(task.archived_at)return json({error:"TASK_ARCHIVED"},409);
-   if(task.status!=="failed"||!String(task.last_error||"").startsWith("PERMANENT: "))return json({error:"Only permanently blocked failed tasks can be reopened."},409);
-   const deps=await env.DB.prepare("SELECT COUNT(*) AS pending,SUM(CASE WHEN p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed') THEN 1 ELSE 0 END) AS failed FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND (p.status<>'completed' OR p.verification_status<>'passed')").bind(task.id).first();
+   if(task.status!=="failed")return json({error:"Só é possível reabrir uma tarefa que tenha falhado."},409);
+   const deps=await env.DB.prepare("SELECT COUNT(*) AS pending,SUM(CASE WHEN "+dependencyBlockedSql("p")+" THEN 1 ELSE 0 END) AS failed FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND NOT "+dependencyReadySql("p")).bind(task.id).first();
    if(Number(deps?.pending||0)>0)return json({error:Number(deps.failed||0)>0?"TASK_DEPENDENCY_FAILED":"TASK_DEPENDENCIES_PENDING"},409);
-   const changed=await env.DB.prepare("UPDATE tasks SET status='pending',attempt_count=0,last_error=NULL,available_at=NULL,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='failed' AND last_error LIKE 'PERMANENT:%' AND archived_at IS NULL").bind(task.id).run();
+   const changed=await env.DB.prepare("UPDATE tasks SET status='pending',attempt_count=0,last_error=NULL,available_at=NULL,claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='failed' AND archived_at IS NULL").bind(task.id).run();
    if(Number(changed.meta.changes)!==1)return json({error:"Task changed before retry; reload and retry."},409);
-   await logEvent(env,{type:"task.permanent_failure_reopened",actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:task.id,message:"Fundador reabriu tarefa após corrigir o bloqueio permanente: "+task.title,payload:{reason,previous_error:String(task.last_error).slice(0,500),attempt_history_preserved:true}});
+   await logEvent(env,{type:"task.permanent_failure_reopened",actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:task.id,message:"Fundador reabriu tarefa após registar a correcção: "+task.title,payload:{reason,previous_error:String(task.last_error).slice(0,500),attempt_history_preserved:true,attempt_counter_reset:true}});
    await logSecurity(env,{type:"task.permanent_failure_reopened",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"task",resource_id:task.id,reason,metadata:{attempt_history_preserved:true}});
    return json({ok:true,task_id:task.id,status:"pending",attempt_count:0,attempt_history_preserved:true});
   }catch(error){return json({error:"Unable to reopen task.",detail:String(error.message||error).slice(0,250)},503)}

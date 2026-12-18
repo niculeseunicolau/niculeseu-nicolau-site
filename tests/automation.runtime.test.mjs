@@ -102,3 +102,36 @@ test("automation status endpoint ignores unrelated methods and paths", async () 
   args.url = new URL("https://unit.test/api/admin/automation/other");
   assert.equal(await handleAgentAutomationRequest(args), null);
 });
+
+test("automation sync can reclassify a previously blocked daily run after its prerequisite is repaired", async () => {
+  let statement = "";
+  const env = {
+    DB: {
+      prepare(sql) {
+        statement = sql;
+        return { run: async () => ({ meta: { changes: 1 } }) };
+      }
+    }
+  };
+  assert.equal(await syncAgentAutomationRuns(env), true);
+  assert.match(statement, /WHERE status NOT IN \('completed','cancelled','failed'\)/);
+  assert.doesNotMatch(statement, /WHERE status NOT IN \('completed','cancelled','failed','blocked'\)/);
+  assert.match(statement, /THEN 'blocked'/);
+  assert.match(statement, /THEN 'needs_human_review'/);
+  assert.match(statement, /verification_status IN \('passed','needs_human_review'\)/);
+});
+
+test("automation sync clears stale failure text once the last stage has a reviewable delivery", async () => {
+  let statement = "";
+  const env = {
+    DB: {
+      prepare(sql) {
+        statement = sql;
+        return { run: async () => ({ meta: { changes: 1 } }) };
+      }
+    }
+  };
+  await syncAgentAutomationRuns(env);
+  assert.match(statement, /last_error=CASE WHEN EXISTS/);
+  assert.match(statement, /THEN NULL ELSE COALESCE/);
+});

@@ -1,8 +1,28 @@
+const SQL_ALIAS = /^[A-Za-z_][A-Za-z0-9_]*$/;
+function dependencyReadySql(parentAlias = "p") {
+ const alias=String(parentAlias||"");
+ if(!SQL_ALIAS.test(alias))throw new Error("DEPENDENCY_SQL_ALIAS_INVALID");
+ const latestRun="(SELECT latest_run.id FROM task_runs latest_run WHERE latest_run.task_id="+alias+".id ORDER BY latest_run.started_at DESC,latest_run.id DESC LIMIT 1)";
+ return "("+alias+".status='completed' AND ("+alias+".verification_status='passed' OR ("+
+  alias+".verification_status='needs_human_review' AND "+
+  "EXISTS (SELECT 1 FROM task_verifications deterministic_check WHERE deterministic_check.task_id="+alias+".id AND deterministic_check.run_id="+latestRun+" AND deterministic_check.verifier_type='deterministic' AND deterministic_check.status='passed') AND "+
+  "NOT EXISTS (SELECT 1 FROM task_verifications independent_check WHERE independent_check.task_id="+alias+".id AND independent_check.run_id="+latestRun+" AND independent_check.verifier_type='independent_agent' AND independent_check.status='failed')"+
+  ")))";
+}
+function dependencyBlockedSql(parentAlias = "p") {
+ const alias=String(parentAlias||"");
+ if(!SQL_ALIAS.test(alias))throw new Error("DEPENDENCY_SQL_ALIAS_INVALID");
+ return "("+alias+".status IN ('failed','cancelled') OR ("+
+  alias+".status='completed' AND ("+alias+".verification_status='failed' OR ("+
+  alias+".verification_status='needs_human_review' AND NOT "+dependencyReadySql(alias)+"))))";
+}
 function safeParse(value,fallback){try{return JSON.parse(value||"")}catch{return fallback}}
 function runDisplayStatus(run){
  if(run.status!=="active")return run.status;
  if(Number(run.blocked_steps||0)>0)return "blocked";
- if(Number(run.step_count||0)>0&&Number(run.verified_steps||0)===Number(run.step_count||0))return "awaiting_approval";
+ if(Number(run.step_count||0)>0&&Number(run.ready_steps||0)===Number(run.step_count||0)){
+  return Number(run.verified_steps||0)===Number(run.step_count||0)?"awaiting_approval":"awaiting_founder_review";
+ }
  return "active";
 }
 export async function handlePipelineRequest({env,request,url,session,json,logEvent}){
@@ -11,7 +31,7 @@ export async function handlePipelineRequest({env,request,url,session,json,logEve
   try{
    const [templates,runs]=await Promise.all([
     env.DB.prepare("SELECT template_key,version,name,description,definition_json,active FROM pipeline_templates WHERE active=1 ORDER BY name,version DESC").all(),
-    env.DB.prepare("SELECT r.id,r.template_key,r.template_version,r.title,r.objective,r.status,r.created_by,r.approved_by,r.reviewed_at,r.decision_note,r.created_at,r.updated_at,t.name AS template_name,COUNT(s.id) AS step_count,SUM(CASE WHEN task.status='completed' AND task.verification_status='passed' THEN 1 ELSE 0 END) AS verified_steps,SUM(CASE WHEN task.status IN ('failed','cancelled') OR (task.status='completed' AND task.verification_status='failed') THEN 1 ELSE 0 END) AS blocked_steps FROM pipeline_runs r JOIN pipeline_templates t ON t.template_key=r.template_key AND t.version=r.template_version LEFT JOIN pipeline_run_steps s ON s.pipeline_run_id=r.id LEFT JOIN tasks task ON task.id=s.task_id GROUP BY r.id ORDER BY r.created_at DESC LIMIT 50").all()
+    env.DB.prepare("SELECT r.id,r.template_key,r.template_version,r.title,r.objective,r.status,r.created_by,r.approved_by,r.reviewed_at,r.decision_note,r.created_at,r.updated_at,t.name AS template_name,COUNT(s.id) AS step_count,SUM(CASE WHEN task.status='completed' AND task.verification_status='passed' THEN 1 ELSE 0 END) AS verified_steps,SUM(CASE WHEN task.status IN ('failed','cancelled') OR (task.status='completed' AND task.verification_status='failed') OR EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks parent ON parent.id=d.depends_on_task_id WHERE d.task_id=task.id AND "+dependencyBlockedSql("parent")+") THEN 1 ELSE 0 END) AS blocked_steps,SUM(CASE WHEN task.status='completed' AND (task.verification_status='passed' OR (task.verification_status='needs_human_review' AND "+dependencyReadySql("task")+")) THEN 1 ELSE 0 END) AS ready_steps FROM pipeline_runs r JOIN pipeline_templates t ON t.template_key=r.template_key AND t.version=r.template_version LEFT JOIN pipeline_run_steps s ON s.pipeline_run_id=r.id LEFT JOIN tasks task ON task.id=s.task_id GROUP BY r.id ORDER BY r.created_at DESC LIMIT 50").all()
    ]);
    const rows=runs.results||[],ids=rows.map(x=>x.id),grouped={};
    if(ids.length){
