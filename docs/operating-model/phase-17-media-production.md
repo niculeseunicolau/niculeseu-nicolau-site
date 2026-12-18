@@ -38,3 +38,10 @@ Unificar a entrada privada de ficheiros, a análise por agentes e a preparação
 - Áudio é recebido e guardado, mas não é apresentado como analisado até haver transcrição real. O endpoint Groq Whisper publica preço de $0,04 por hora no modelo turbo; não foi ligado.
 - O adaptador de imagem GLM exige JPEG/PNG até 5 MB e 6000 × 6000; o browser cria derivados para os formatos de imagem suportados pelo navegador.
 - Não existe publicação automática para qualquer rede social. O fluxo termina em rascunho e aprovação humana.
+
+
+## Diagnóstico Backblaze B2 independente do R2
+
+O teste de integração do B2 instancia directamente o adaptador S3 do Backblaze, mesmo quando a binding R2 `MEDIA_BUCKET` continua como armazenamento primário. O diagnóstico cria dois objectos temporários com nomes aleatórios no prefixo derivado de um registo de media existente, valida PutObject/HeadObject/GetObject/DeleteObject e o fluxo multipart, e tenta remover ambos os objectos e abortar sessões incompletas em caso de falha. O armazenamento primário não é alterado e nenhum ficheiro de utilizador é substituído.
+
+A Application Key do B2 precisa de permissões de leitura, escrita e remoção no bucket/prefixo. O diagnóstico só pode ser executado por uma sessão administrativa autorizada; se não existir um registo de media para determinar o prefixo, a API devolve `B2_TEST_ASSET_REQUIRED` sem criar objectos.
