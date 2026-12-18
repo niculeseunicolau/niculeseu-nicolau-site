@@ -1,4 +1,21 @@
-import { dependencyReadySql, dependencyBlockedSql } from "./dependency-gates.js";
+const SQL_ALIAS = /^[A-Za-z_][A-Za-z0-9_]*$/;
+function dependencyReadySql(parentAlias = "p") {
+ const alias=String(parentAlias||"");
+ if(!SQL_ALIAS.test(alias))throw new Error("DEPENDENCY_SQL_ALIAS_INVALID");
+ const latestRun="(SELECT latest_run.id FROM task_runs latest_run WHERE latest_run.task_id="+alias+".id ORDER BY latest_run.started_at DESC,latest_run.id DESC LIMIT 1)";
+ return "("+alias+".status='completed' AND ("+alias+".verification_status='passed' OR ("+
+  alias+".verification_status='needs_human_review' AND "+
+  "EXISTS (SELECT 1 FROM task_verifications deterministic_check WHERE deterministic_check.task_id="+alias+".id AND deterministic_check.run_id="+latestRun+" AND deterministic_check.verifier_type='deterministic' AND deterministic_check.status='passed') AND "+
+  "NOT EXISTS (SELECT 1 FROM task_verifications independent_check WHERE independent_check.task_id="+alias+".id AND independent_check.run_id="+latestRun+" AND independent_check.verifier_type='independent_agent' AND independent_check.status='failed')"+
+  ")))";
+}
+function dependencyBlockedSql(parentAlias = "p") {
+ const alias=String(parentAlias||"");
+ if(!SQL_ALIAS.test(alias))throw new Error("DEPENDENCY_SQL_ALIAS_INVALID");
+ return "("+alias+".status IN ('failed','cancelled') OR ("+
+  alias+".status='completed' AND ("+alias+".verification_status='failed' OR ("+
+  alias+".verification_status='needs_human_review' AND NOT "+dependencyReadySql(alias)+"))))";
+}
 function safeParse(value,fallback){try{return JSON.parse(value||"")}catch{return fallback}}
 function runDisplayStatus(run){
  if(run.status!=="active")return run.status;
