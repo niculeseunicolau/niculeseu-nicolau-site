@@ -175,7 +175,7 @@ export function buildToolResultSynthesisPrompt({ basePrompt, draft, toolResults,
     "Não declares que criaste, renderizaste, carregaste, publicaste, enviaste, contactaste ou alteraste algo, excepto quando o resultado correspondente confirmar explicitamente essa acção.",
     "Não solicites nem executes novas ferramentas nesta etapa. Devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls como array vazio e notes."
   ];
-  const fixed = basePrompt.length + instructions.join("\\n\\n").length + 160;
+  const fixed = basePrompt.length + instructions.join("\n\n").length + 160;
   const available = limit - fixed;
   if (available < 1200) throw new Error("AGENT_SYNTHESIS_INPUT_BUDGET_EXCEEDED:" + fixed + ":" + limit);
   const draftBudget = Math.min(6000, Math.max(800, Math.floor(available * 0.35)));
@@ -186,9 +186,9 @@ export function buildToolResultSynthesisPrompt({ basePrompt, draft, toolResults,
   const result = [
     basePrompt,
     ...instructions,
-    "RASCUNHO NÃO VERIFICADO DA PRIMEIRA ETAPA:\\n" + draftText,
-    "RESULTADOS REAIS DAS FERRAMENTAS EXECUTADAS:\\n" + evidence
-  ].join("\\n\\n");
+    "RASCUNHO NÃO VERIFICADO DA PRIMEIRA ETAPA:\n" + draftText,
+    "RESULTADOS REAIS DAS FERRAMENTAS EXECUTADAS:\n" + evidence
+  ].join("\n\n");
   if (result.length > limit) throw new Error("AGENT_SYNTHESIS_INPUT_LIMIT_EXCEEDED:" + result.length + ":" + limit);
   return result;
 }
