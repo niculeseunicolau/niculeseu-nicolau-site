@@ -288,7 +288,7 @@ td select{background:#0a111b;color:#e2e8f0;border-color:rgba(148,163,184,.2)}
 .traffic-hero{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:20px;align-items:center;padding:24px;border:1px solid #223b53;border-radius:16px;background:linear-gradient(120deg,#0e1c2d,#103148);color:#f8fafc;margin-bottom:18px}
 .traffic-hero h2{margin:10px 0;font-size:clamp(22px,3vw,30px);letter-spacing:-.8px}.traffic-hero p{max-width:660px;color:#b5c8d9;font-size:12px;line-height:1.75}
 .traffic-hero-status{display:flex;flex-direction:column;padding:17px;border:1px solid rgba(125,211,252,.23);border-radius:12px;background:rgba(255,255,255,.04)}.traffic-hero-status strong{font-size:26px;color:#86efac}.traffic-hero-status span{margin-top:5px;font-size:11px;font-weight:750}.traffic-hero-status small{margin-top:8px;color:#a7bbcf;font-size:10px;line-height:1.6}
-.traffic-panels{align-items:start}.traffic-tool-links{display:grid;gap:8px;margin:14px 0}.traffic-tool-links a{display:flex;flex-direction:column;gap:4px;padding:13px;border:1px solid var(--line);border-radius:10px;text-decoration:none;background:var(--surface-soft)}.traffic-tool-links a:hover{border-color:#60a5fa;background:var(--surface)}.traffic-tool-links strong{font-size:12px;color:var(--ink)}.traffic-tool-links span{font-size:10px;color:var(--muted)}
+.traffic-panels{align-items:start}.traffic-tool-links{display:grid;gap:8px;margin:14px 0}.traffic-campaign-manager{margin-top:16px}.campaign-row{border:1px solid #e8edf4;border-radius:11px;padding:15px;margin:9px 0}.campaign-row-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.campaign-row-head strong{font-size:13px}.campaign-row-head .muted{font-size:11px;margin-top:4px}.campaign-link{font-size:11px;margin:10px 0}.campaign-link a{color:#1d4ed8;text-decoration:none;font-weight:700}.campaign-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:12px 0 15px}.campaign-stats>div{padding:9px;background:#f8fafc;border-radius:8px;min-width:0}.campaign-stats span{display:block;color:#64748b;font-size:9px;line-height:1.4}.campaign-stats strong{display:block;font-size:12px;margin-top:5px;overflow-wrap:anywhere}.campaign-metrics-form{border-top:1px solid #edf0f4;padding-top:14px}.agent-provider-control{margin-top:12px;padding:11px;border:1px solid rgba(148,163,184,.16);border-radius:9px}.agent-provider-control label{display:block;font-size:10px;margin-bottom:5px}.agent-provider-control>div{display:flex;gap:8px;align-items:center}.agent-provider-control .field{margin:0;max-width:260px}.agent-provider-control .btn{white-space:nowrap}@media(max-width:720px){.campaign-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.campaign-row-head{flex-direction:column}.agent-provider-control>div{align-items:stretch;flex-direction:column}.agent-provider-control .field{max-width:none}}.traffic-tool-links a{display:flex;flex-direction:column;gap:4px;padding:13px;border:1px solid var(--line);border-radius:10px;text-decoration:none;background:var(--surface-soft)}.traffic-tool-links a:hover{border-color:#60a5fa;background:var(--surface)}.traffic-tool-links strong{font-size:12px;color:var(--ink)}.traffic-tool-links span{font-size:10px;color:var(--muted)}
 .traffic-funnel{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-top:14px}.traffic-funnel>div{display:flex;flex-direction:column;gap:7px;min-height:85px;padding:13px;border:1px solid var(--line);border-radius:10px;background:var(--surface-soft)}.traffic-funnel strong{font-size:11px}.traffic-funnel span{font-size:10px;line-height:1.5;color:var(--muted)}
 #page-traffic .form-grid .full{grid-column:1/-1}#page-traffic .field{width:100%;box-sizing:border-box}
 .nav .ico{pointer-events:none;flex:0 0 22px;text-align:center}
@@ -751,6 +751,66 @@ async function submitTrafficBrief(event){
 }
 $("trafficBriefForm").addEventListener("submit",submitTrafficBrief);
 
+function trafficMoney(value){return value===null||value===undefined||value===""?"—":Number(value).toLocaleString("pt-PT")+" AOA"}
+function refreshTrafficTrackingPreview(){
+ const landing=$("trafficCampaignLanding")?.value.trim(),slug=$("trafficUtmCampaign")?.value.trim().toLowerCase(),source=$("trafficUtmSource")?.value.trim().toLowerCase(),medium=$("trafficUtmMedium")?.value.trim().toLowerCase(),content=$("trafficUtmContent")?.value.trim(),term=$("trafficUtmTerm")?.value.trim(),box=$("trafficTrackingPreview");
+ if(!box)return;
+ try{
+  if(!landing||!slug||!source||!medium)throw new Error("Preencha a página de destino, source, medium e o slug.");
+  const url=new URL(landing);
+  if(!["http:","https:"].includes(url.protocol))throw new Error("A página deve usar HTTP ou HTTPS.");
+  url.searchParams.set("utm_source",source);url.searchParams.set("utm_medium",medium);url.searchParams.set("utm_campaign",slug);
+  if(content)url.searchParams.set("utm_content",content);if(term)url.searchParams.set("utm_term",term);
+  box.textContent="Pré-visualização do link UTM: "+url.toString();
+ }catch(error){box.textContent=error.message}
+}
+["trafficCampaignLanding","trafficUtmCampaign","trafficUtmSource","trafficUtmMedium","trafficUtmContent","trafficUtmTerm"].forEach(id=>$(id)?.addEventListener("input",refreshTrafficTrackingPreview));
+async function loadTrafficCampaigns(){
+ const container=$("trafficCampaignRows");
+ if(!container)return;
+ try{
+  const d=await req("/api/admin/traffic/campaigns"),rows=d.campaigns||[];
+  if(!rows.length){container.innerHTML='<div class="empty">Ainda não há campanhas registadas. Crie a primeira campanha para gerar um link UTM e acompanhar os leads.</div>';return}
+  container.innerHTML=rows.map(c=>{
+   const leadCount=Number(c.attributed_leads||0),spend=c.spend_actual_aoa===null?null:Number(c.spend_actual_aoa),revenue=c.revenue_aoa===null?null:Number(c.revenue_aoa),clicks=c.clicks===null?null:Number(c.clicks),impressions=c.impressions===null?null:Number(c.impressions),conversions=c.conversions===null?null:Number(c.conversions);
+   const cpl=spend!==null&&leadCount>0?trafficMoney(spend/leadCount):"—",cpa=spend!==null&&conversions>0?trafficMoney(spend/conversions):"—",roas=spend>0&&revenue!==null?(revenue/spend).toFixed(2)+"x":"—",ctr=impressions>0&&clicks!==null?(clicks/impressions*100).toFixed(2)+"%":"—";
+   const statusLabels={planned:"Planeada",running:"Em curso · registo manual",paused:"Pausada",completed:"Concluída"};
+   const editor=currentSessionRole==="founder"?'<form class="campaign-metrics-form" data-campaign-metrics="'+esc(c.id)+'"><div class="form-grid"><div><label class="muted">Gasto real (AOA)</label><input class="field" type="number" min="0" name="spend_actual_aoa" value="'+(spend===null?"":esc(spend))+'" placeholder="Ainda não reportado"></div><div><label class="muted">Impressões</label><input class="field" type="number" min="0" name="impressions" value="'+(impressions===null?"":esc(impressions))+'" placeholder="Ainda não reportado"></div><div><label class="muted">Cliques</label><input class="field" type="number" min="0" name="clicks" value="'+(clicks===null?"":esc(clicks))+'" placeholder="Ainda não reportado"></div><div><label class="muted">Conversões reportadas pela plataforma</label><input class="field" type="number" min="0" name="conversions" value="'+(conversions===null?"":esc(conversions))+'" placeholder="Ainda não reportado"></div><div><label class="muted">Receita atribuída (AOA)</label><input class="field" type="number" min="0" name="revenue_aoa" value="'+(revenue===null?"":esc(revenue))+'" placeholder="Ainda não reportado"></div><div><label class="muted">Orçamento planeado (AOA)</label><input class="field" type="number" min="0" name="budget_planned_aoa" value="'+esc(c.budget_planned_aoa||0)+'"></div><div class="full"><label class="muted">Estado de acompanhamento</label><select class="field" name="status"><option value="planned" '+(c.status==="planned"?"selected":"")+'>Planeada</option><option value="running" '+(c.status==="running"?"selected":"")+'>Em curso (actualização manual)</option><option value="paused" '+(c.status==="paused"?"selected":"")+'>Pausada</option><option value="completed" '+(c.status==="completed"?"selected":"")+'>Concluída</option></select></div></div><button class="btn secondary" type="submit">Guardar métricas manuais</button><span class="muted campaign-update-notice" role="status" style="font-size:11px;margin-left:8px"></span></form>':"";
+   return '<article class="campaign-row"><div class="campaign-row-head"><div><strong>'+esc(c.name)+'</strong><div class="muted">'+esc(c.channel)+' · '+esc(c.objective)+'</div><small class="muted">UTM campaign: '+esc(c.utm_campaign)+' · '+esc(statusLabels[c.status]||c.status)+'</small></div><span class="pill blue">'+leadCount+' lead(s) atribuídos</span></div><p class="campaign-link"><a href="'+esc(c.tracking_url||"#")+'" target="_blank" rel="noopener noreferrer">Abrir link UTM ↗</a></p><div class="campaign-stats"><div><span>Orçamento</span><strong>'+trafficMoney(c.budget_planned_aoa)+'</strong></div><div><span>Gasto reportado</span><strong>'+trafficMoney(spend)+'</strong></div><div><span>Impressões</span><strong>'+(impressions===null?"—":impressions.toLocaleString("pt-PT"))+'</strong></div><div><span>Cliques</span><strong>'+(clicks===null?"—":clicks.toLocaleString("pt-PT"))+'</strong></div><div><span>CTR calculado</span><strong>'+ctr+'</strong></div><div><span>Conversões reportadas</span><strong>'+(conversions===null?"—":conversions.toLocaleString("pt-PT"))+'</strong></div><div><span>Custo por lead CRM</span><strong>'+cpl+'</strong></div><div><span>Custo por conversão reportada</span><strong>'+cpa+'</strong></div><div><span>Receita reportada</span><strong>'+trafficMoney(revenue)+'</strong></div><div><span>ROAS calculado</span><strong>'+roas+'</strong></div></div>'+editor+'</article>';
+  }).join("");
+ }catch(error){container.innerHTML='<div class="empty">'+esc(error.message)+'</div>'}
+}
+async function loadTrafficPage(){refreshTrafficTrackingPreview();await loadTrafficCampaigns()}
+$("refreshTrafficCampaigns")?.addEventListener("click",loadTrafficCampaigns);
+$("trafficCampaignForm")?.addEventListener("submit",async event=>{
+ event.preventDefault();
+ const form=event.currentTarget,button=$("trafficCampaignSave"),notice=$("trafficCampaignNotice");
+ button.disabled=true;notice.textContent="A guardar o registo...";
+ const payload={
+  name:$("trafficCampaignName").value.trim(),channel:$("trafficCampaignChannel").value,objective:$("trafficCampaignObjective").value.trim(),
+  landing_url:$("trafficCampaignLanding").value.trim(),utm_source:$("trafficUtmSource").value.trim(),utm_medium:$("trafficUtmMedium").value.trim(),
+  utm_campaign:$("trafficUtmCampaign").value.trim(),utm_content:$("trafficUtmContent").value.trim(),utm_term:$("trafficUtmTerm").value.trim(),
+  budget_planned_aoa:$("trafficCampaignBudget").value,notes:$("trafficCampaignNotes").value.trim()
+ };
+ try{
+  const result=await req("/api/admin/traffic/campaigns",{method:"POST",body:JSON.stringify(payload)});
+  notice.textContent="Registo criado. A publicidade não foi activada. Link UTM: "+result.tracking_url;
+  form.reset();refreshTrafficTrackingPreview();await loadTrafficCampaigns();
+ }catch(error){notice.textContent=error.message}
+ finally{button.disabled=false}
+});
+$("trafficCampaignRows")?.addEventListener("submit",async event=>{
+ const form=event.target.closest("[data-campaign-metrics]");if(!form)return;
+ event.preventDefault();
+ const id=form.dataset.campaignMetrics,button=form.querySelector('button[type="submit"]'),notice=form.querySelector(".campaign-update-notice"),data=new FormData(form),payload={};
+ for(const key of ["spend_actual_aoa","impressions","clicks","conversions","revenue_aoa","budget_planned_aoa"])if(data.has(key))payload[key]=data.get(key)===""&&key!=="budget_planned_aoa"?null:Number(data.get(key));
+ payload.status=data.get("status");
+ button.disabled=true;notice.textContent="A guardar...";
+ try{await req("/api/admin/traffic/campaigns/"+id,{method:"PATCH",body:JSON.stringify(payload)});await loadTrafficCampaigns()}
+ catch(error){notice.textContent=error.message;button.disabled=false}
+});
+
+
 async function loadAgents(){
  try{
   const d=await req("/api/admin/agents");
@@ -759,6 +819,9 @@ async function loadAgents(){
   renderDepartmentOffices(agents,taskData.tasks||[]);
   $("agentGrid").innerHTML=agents.map(a=>{
    const code=String(a.code||"").toUpperCase(),mother=code==="MOTHER",personal=code==="FOUNDER_ADVISOR";
+   const selectedProvider=String(a.model_provider||"gemini");
+   const providerOptions=[["gemini","Gemini"],["zai","Z.AI"],["openrouter","OpenRouter · Free"]].map(([value,label])=>'<option value="'+value+'" '+(selectedProvider===value?"selected":"")+'>'+label+'</option>').join("");
+   const providerControls=currentSessionRole==="founder"?'<div class="agent-provider-control"><label class="muted">Fornecedor preferido</label><div><select class="field" data-agent-provider="'+esc(a.id)+'">'+providerOptions+'</select><button type="button" class="btn ghost" data-agent-provider-save="'+esc(a.id)+'">Guardar fornecedor</button></div></div>':"";
    return '<article class="agent-station '+(mother?'mother-station':personal?'personal-station':'')+'" data-agent-code="'+esc(code)+'">'+
     '<div class="agent-station-top">'+agentAvatar(a)+'<div class="agent-station-status">'+agentStatusBadge(a.status)+'</div></div>'+
     '<div class="agent-station-code">'+esc(code)+(personal?' · ESPECIALISTA PESSOAL':'')+'</div>'+
@@ -767,13 +830,20 @@ async function loadAgents(){
     '<span class="pill">Preferido: '+esc(a.model_provider||"gemini")+'</span>'+
     '<span class="pill">Activo: '+esc(a.effective_provider||"nenhum")+'</span>'+
     '<span class="pill">'+esc(a.effective_model_channel||"standard").toUpperCase()+' · '+esc(a.effective_model||a.model_id||"modelo não definido")+'</span>'+
-    '<span class="pill '+(a.effective_model_ready?"green":"amber")+'">'+(a.effective_model_ready?"Modelo elegível":"Quota/fornecedor não confirmado")+'</span></div>'+
+    '<span class="pill '+(a.effective_model_ready?"green":"amber")+'">'+(a.effective_model_ready?"Modelo elegível":"Quota/fornecedor não confirmado")+'</span></div>'+providerControls+
     '<div class="agent-station-foot"><span>ESTAÇÃO '+esc(code)+'</span><span>'+esc(a.effective_model_ready?"ROUTING READY":"ROUTING RESTRICTED")+'</span></div>'+
    '</article>';
   }).join("");
   $("taskAgent").innerHTML='<option value="">Atribuir depois</option>'+agents.filter(a=>a.status==="active").map(a=>'<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>').join("");
  }catch(e){$("agentGrid").innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
 }
+$("agentGrid").addEventListener("click",async event=>{
+ const button=event.target.closest("[data-agent-provider-save]");if(!button)return;
+ const id=button.dataset.agentProviderSave,select=$("agentGrid").querySelector('[data-agent-provider="'+id+'"]');if(!select)return;
+ button.disabled=true;button.textContent="A guardar...";
+ try{await req("/api/admin/agents/"+id,{method:"PATCH",body:JSON.stringify({model_provider:select.value})});await loadAgents();await loadEvents()}
+ catch(error){alert(error.message);button.disabled=false;button.textContent="Guardar fornecedor"}
+});
 let pipelineSubmissionKey=null;
 async function loadPipelines(){
  try{
