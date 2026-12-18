@@ -23,6 +23,13 @@ class Phase35StructuredTrainingEvaluationTests(unittest.TestCase):
         self.assertIn("feedback deve resumir pontos fortes e fracos em até 600 caracteres", WORKER)
         self.assertIn("corrections deve conter no máximo cinco correcções concretas", WORKER)
 
+    def test_invalid_assessment_json_gets_one_evidence_bounded_repair(self):
+        self.assertIn("runTrainingAssessmentWithRepair(env,{evaluatorProvider,evaluatorModel,evalPrompt,rubric})", WORKER)
+        self.assertIn("ERRO DE FORMATO OU VALIDAÇÃO DETECTADO: "+'"+reason', WORKER)
+        self.assertIn("RESPOSTA ANTERIOR NÃO CONFIÁVEL", WORKER)
+        self.assertIn("format_repaired:true", WORKER)
+        self.assertIn("evaluation_format_repaired:evaluationRepaired", WORKER)
+
     def test_strict_score_rubric_and_evidence_validation_remains_intact(self):
         self.assertIn("criteria must match the full rubric", WORKER)
         self.assertIn("passed and critical_failure must be boolean", WORKER)
