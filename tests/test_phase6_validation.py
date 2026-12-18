@@ -65,7 +65,8 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("request.temperature=0.1", workers_ai)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
         self.assertIn('{allowFallback:false,channel}', worker)
-        self.assertNotIn("groq", worker.lower())
+        self.assertIn("GROQ_API_KEY", worker)
+        self.assertNotIn("GROQ_API_KEY:", worker)
         self.assertIn("integration.test_%", worker)
         self.assertIn("architecture.initialized", worker)
 
