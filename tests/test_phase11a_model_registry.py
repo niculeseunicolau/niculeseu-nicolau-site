@@ -38,7 +38,6 @@ class Phase11AModelRegistryTests(unittest.TestCase):
     def test_legacy_agent_provider_assignments_are_normalized_before_ui_and_execution(self):
         self.assertIn('const storedProvider=String(agent.model_provider||"").trim().toLowerCase()', self.worker)
         self.assertIn('model_provider:provider,model_id:preferredModel||agent.model_id', self.worker)
-        self.assertIn('const storedProvider=String(agent.model_provider||"").trim().toLowerCase()', self.mothership if hasattr(self, "mothership") else self.worker)
 
     def test_fallback_is_limited_to_eligible_configured_providers(self):
         self.assertIn('const available=configuredModelProviders(env,channel);', self.worker)
