@@ -4,16 +4,32 @@ const DELIVERY_TYPE_ALIASES = Object.freeze({
   report: "document",
   proposal_document: "document",
   memo: "document",
+  creation_brief: "document",
+  creative_brief: "document",
+  production_pack: "document",
+  production_plan: "document",
+  storyboard: "document",
+  video_storyboard: "document",
+  shot_list: "document",
+  scene_plan: "document",
+  multimedia_brief: "document",
+  script_outline: "document",
   article: "copy",
   post: "copy",
   caption: "copy",
   social_post: "copy",
   social_media_post: "copy",
+  social_caption: "copy",
+  community_response: "copy",
+  customer_response: "copy",
+  sales_reply: "copy",
   copywriting: "copy",
   script: "copy",
+  voiceover: "copy",
   marketing_campaign: "campaign",
   advertising_campaign: "campaign",
   campaign_plan: "campaign",
+  editorial_calendar: "campaign",
   funnel: "campaign",
   process: "workflow",
   process_flow: "workflow",
@@ -23,6 +39,16 @@ const DELIVERY_TYPE_ALIASES = Object.freeze({
   lead_operation: "crm_operation",
   customer_operation: "crm_operation",
   research: "analysis",
+  research_brief: "analysis",
+  ideation: "analysis",
+  idea_bank: "analysis",
+  media_analysis: "analysis",
+  asset_analysis: "analysis",
+  image_analysis: "analysis",
+  video_analysis: "analysis",
+  audio_analysis: "analysis",
+  content_analysis: "analysis",
+  media_review: "analysis",
   diagnosis: "analysis",
   diagnostic: "analysis",
   summary: "analysis",
@@ -32,7 +58,7 @@ const DELIVERY_TYPE_ALIASES = Object.freeze({
   insight: "analysis",
   insights: "analysis",
   misc: "other"
-});
+});;
 
 function extractObject(source) {
   const text = String(source || "").trim();
@@ -80,8 +106,13 @@ export function parseAgentActionPlan(value, allowedTools = []) {
 
   const rawType = parsed.deliverable_type ?? parsed.type ?? parsed.category;
   const normalized = normalizeType(rawType);
-  const deliverable = parsed.deliverable ?? parsed.output ?? parsed.content ?? parsed.result ?? parsed.answer;
-  if (typeof deliverable !== "string" || deliverable.trim().length < 80) {
+  const rawDeliverable = parsed.deliverable ?? parsed.output ?? parsed.content ?? parsed.result ?? parsed.answer;
+  const deliverable = typeof rawDeliverable === "string"
+    ? rawDeliverable.trim()
+    : rawDeliverable && typeof rawDeliverable === "object" && !Array.isArray(rawDeliverable)
+      ? JSON.stringify(rawDeliverable)
+      : "";
+  if (deliverable.length < 80 || deliverable.length > 40000) {
     throw new Error("AGENT_DELIVERABLE_INCOMPLETE");
   }
 
@@ -116,7 +147,7 @@ export function parseAgentActionPlan(value, allowedTools = []) {
 
   return {
     deliverable_type: normalized.type,
-    deliverable: deliverable.trim(),
+    deliverable,
     tool_calls: calls,
     notes: resultNotes.slice(0, 10)
   };
