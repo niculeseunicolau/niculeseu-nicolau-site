@@ -30,14 +30,11 @@ test("accepts wrapped JSON and safe aliases for result fields", () => {
   assert.ok(plan.notes.includes("Verificar antes de publicar."));
 });
 
-test("defaults an unknown type to analysis but preserves tool authorisation", () => {
-  const plan = parseAgentActionPlan({
+test("rejects an unknown delivery type instead of silently relabelling it", () => {
+  assert.throws(() => parseAgentActionPlan({
     deliverable_type: "commercial_dossier_v2",
     deliverable: DELIVERABLE
-  });
-  assert.equal(plan.deliverable_type, "analysis");
-  assert.deepEqual(plan.tool_calls, []);
-  assert.equal(plan.notes.length, 1);
+  }), /AGENT_DELIVERABLE_TYPE_INVALID/);
 });
 
 test("rejects any tool call that is not explicitly granted to the agent", () => {
