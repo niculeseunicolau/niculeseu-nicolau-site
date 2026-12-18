@@ -38,6 +38,7 @@ export const CHANNEL_POLICIES = Object.freeze({
 
 export const AGENT_CAPABILITY_MATRIX = Object.freeze({
   MOTHER: ["standard", "advanced"],
+  FOUNDER_ADVISOR: ["standard", "advanced"],
   SCOUT: ["standard", "advanced"],
   RESEARCH: ["standard", "advanced"],
   ANALYST: ["standard", "advanced"],
@@ -52,16 +53,16 @@ export const AGENT_CAPABILITY_MATRIX = Object.freeze({
 });
 
 const TOOL_AGENT_ALLOWLIST = Object.freeze({
-  "knowledge.search": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "SUPPORT", "COMMUNITY", "OPERATIONS", "ADMIN"],
-  "web.search": ["SCOUT", "RESEARCH", "OPERATIONS"],
+  "knowledge.search": ["MOTHER", "FOUNDER_ADVISOR", "SCOUT", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "SUPPORT", "COMMUNITY", "OPERATIONS", "ADMIN"],
+  "web.search": ["FOUNDER_ADVISOR", "SCOUT", "RESEARCH", "OPERATIONS"],
   "crm.lead.create": ["SALES", "SUPPORT"],
   "crm.lead.read": ["SALES", "ANALYST", "MOTHER"],
   "customer.conversation.read": ["SUPPORT", "MOTHER", "SALES", "COMMUNITY"],
-  "document.create": ["MOTHER", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN", "COMMUNITY", "SUPPORT"],
+  "document.create": ["MOTHER", "FOUNDER_ADVISOR", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN", "COMMUNITY", "SUPPORT"],
   "image.generate": ["CREATOR", "MARKETING", "PRODUCER"],
   "audio.transcribe": ["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"],
-  "media.prepare_video": ["CREATOR", "PRODUCER"],
-  "media.inspect": ["PRODUCER"],
+  "media.prepare_video": ["FOUNDER_ADVISOR", "CREATOR", "PRODUCER"],
+  "media.inspect": ["FOUNDER_ADVISOR", "PRODUCER"],
   "repo.read_file": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "OPERATIONS", "ADMIN"]
 });
 
