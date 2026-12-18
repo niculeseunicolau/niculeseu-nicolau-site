@@ -1,6 +1,6 @@
 const translations = {
   pt: {
-    navServices:"Soluções",navMethod:"Método",navAbout:"Sobre",navContact:"Contactar",serviceLabel:"Solução pretendida",serviceChoose:"Seleccione uma opção",serviceWebsite:"IA para Marketing",serviceSystems:"IA para Vendas",serviceAutomation:"IA para Gestão",serviceContent:"IA para Pessoas e Carreiras",serviceOther:"Outro / Ainda não sei",
+    navServices:"Soluções",navMethod:"Método",navAbout:"Sobre",navContact:"Contactar",serviceLabel:"Solução pretendida",serviceChoose:"Seleccione uma opção",serviceWebsite:"IA para Marketing",serviceSystems:"IA para Vendas",serviceAutomation:"IA para Gestão",serviceContent:"IA para Pessoas e Carreiras",serviceOther:"Outro / Ainda não sei",privacyConsentLabel:"Li e aceito a Política de Privacidade para permitir o tratamento dos dados necessários à resposta a este pedido.",
     eyebrow:"PECHOTY ENTERTAINMENT · INTELIGÊNCIA ARTIFICIAL",heroTitle:'Transformamos operações com <span>Inteligência Artificial.</span>',heroLead:"Soluções de IA para marketing, vendas e gestão de empresas, profissionais autónomos e pessoas.",heroCta:'Vamos conversar <span>↗</span>',heroMore:'Conhecer serviços <span>↓</span>',heroMeta:"A partir de Angola · Disponível para projectos locais e internacionais",
     intro:"A Inteligência Artificial deve produzir trabalho útil: atrair oportunidades, apoiar clientes e simplificar a gestão.",
     servicesEyebrow:"O QUE FAZEMOS",servicesTitle:"Inteligência Artificial<br>aplicada ao negócio.",servicesDesc:"Concebemos sistemas de IA para automatizar tarefas, apoiar decisões e melhorar operações.",
@@ -14,7 +14,7 @@ const translations = {
     contactEyebrow:"CONTACTO",contactTitle:"Tem um desafio<br>em mente?",contactText:"Descreva brevemente o que pretende construir, organizar ou melhorar.",nameLabel:"Nome",emailLabel:"Email",messageLabel:"Como posso ajudar?",sendButton:'Enviar pedido <span>↗</span>',formNote:"Os dados serão enviados de forma segura para registo e acompanhamento do pedido.",rights:"Todos os direitos reservados.",backTop:"Voltar ao topo ↑",mailSubject:"Pedido de contacto — Niculeseu Nicolau",mailIntro:"Olá, Niculeseu.",mailName:"Nome",mailEmail:"Email",mailMessage:"Projecto"
   },
   en: {
-    navServices:"Solutions",navMethod:"Approach",navAbout:"About",navContact:"Contact",serviceLabel:"Solution needed",serviceChoose:"Choose an option",serviceWebsite:"AI for Marketing",serviceSystems:"AI for Sales",serviceAutomation:"AI for Management",serviceContent:"AI for People and Careers",serviceOther:"Other / Not sure yet",
+    navServices:"Solutions",navMethod:"Approach",navAbout:"About",navContact:"Contact",serviceLabel:"Solution needed",serviceChoose:"Choose an option",serviceWebsite:"AI for Marketing",serviceSystems:"AI for Sales",serviceAutomation:"AI for Management",serviceContent:"AI for People and Careers",serviceOther:"Other / Not sure yet",privacyConsentLabel:"I have read and accept the Privacy Policy for processing the information needed to respond to this request.",
     eyebrow:"PECHOTY ENTERTAINMENT · ARTIFICIAL INTELLIGENCE",heroTitle:'We transform operations with <span>Artificial Intelligence.</span>',heroLead:"AI solutions for marketing, sales and management for companies, independent professionals and individuals.",heroCta:'Let’s talk <span>↗</span>',heroMore:'Explore services <span>↓</span>',heroMeta:"Based in Angola · Available for local and international projects",
     intro:"Artificial Intelligence should deliver useful work: attract opportunities, support customers and simplify management.",
     servicesEyebrow:"WHAT WE DO",servicesTitle:"Artificial Intelligence<br>applied to business.",servicesDesc:"We design AI systems to automate tasks, support decisions and improve operations.",
@@ -74,6 +74,7 @@ contactForm.addEventListener("submit", async event => {
         email: data.get("email"),
         service: data.get("service"),
         message: data.get("message"),
+        privacy_notice_accepted: data.get("privacyConsent") === "on",
         website: data.get("website"),
         locale: language
       })
