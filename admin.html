@@ -658,7 +658,7 @@ async function loadAgents(){
   const d=await req("/api/admin/agents");
   agents=d.agents||[];
   $("agentGrid").innerHTML=agents.map(a=>{
-   const code=String(a.code||"").toUpperCase(),mother=code==="MOTHER";
+   const code=String(a.code||"").toUpperCase(),mother=code==="MOTHER",personal=code==="FOUNDER_ADVISOR";
    return '<article class="agent-station '+(mother?'mother-station':personal?'personal-station':'')+'" data-agent-code="'+esc(code)+'">'+
     '<div class="agent-station-top">'+agentAvatar(a)+'<div class="agent-station-status">'+agentStatusBadge(a.status)+'</div></div>'+
     '<div class="agent-station-code">'+esc(code)+(personal?' · ESPECIALISTA PESSOAL':'')+'</div>'+
