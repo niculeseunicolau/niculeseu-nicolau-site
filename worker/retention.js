@@ -33,6 +33,9 @@ export async function cleanupOperationalRetention(env) {
         "DELETE FROM operational_events WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND lower(event_type) NOT LIKE 'security.%' AND lower(event_type) NOT LIKE '%consent%' AND lower(event_type) NOT LIKE '%approval%' AND lower(event_type) NOT LIKE '%contract%' AND lower(event_type) NOT LIKE '%payment%' AND lower(event_type) NOT LIKE '%legal%' AND lower(event_type) NOT LIKE '%privacy%' AND COALESCE(lower(entity_type),'') NOT IN ('approval','contract','payment','legal_evidence','consent')"
       ),
       env.DB.prepare(
+        "UPDATE ai_conversations SET status='closed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE channel='internal' AND status='open' AND updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"
+      ),
+      env.DB.prepare(
         "DELETE FROM ai_conversations WHERE channel='internal' AND status='closed' AND updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')"
       ),
       env.DB.prepare(
@@ -55,13 +58,13 @@ export async function cleanupOperationalRetention(env) {
       tool_runs_redacted: Number(results[2]?.meta?.changes || 0),
       department_messages_deleted: Number(results[3]?.meta?.changes || 0),
       operational_events_deleted: Number(results[4]?.meta?.changes || 0),
-      ai_conversations_deleted: Number(results[5]?.meta?.changes || 0),
-      customer_conversations_deleted: Number(results[7]?.meta?.changes || 0),
-      leads_deleted: Number(results[8]?.meta?.changes || 0)
+      ai_conversations_deleted: Number(results[6]?.meta?.changes || 0),
+      customer_conversations_deleted: Number(results[8]?.meta?.changes || 0),
+      leads_deleted: Number(results[9]?.meta?.changes || 0)
     };
     await env.DB.prepare(
-      "UPDATE retention_runs SET tasks_archived=?,task_runs_redacted=?,tool_runs_redacted=?,department_messages_deleted=?,operational_events_deleted=?,ai_conversations_deleted=?,customer_conversations_deleted=? WHERE run_date=?"
-    ).bind(counts.tasks_archived,counts.task_runs_redacted,counts.tool_runs_redacted,counts.department_messages_deleted,counts.operational_events_deleted,counts.ai_conversations_deleted,counts.customer_conversations_deleted,runDate).run();
+      "UPDATE retention_runs SET tasks_archived=?,task_runs_redacted=?,tool_runs_redacted=?,department_messages_deleted=?,operational_events_deleted=?,ai_conversations_deleted=?,customer_conversations_deleted=?,leads_deleted=? WHERE run_date=?"
+    ).bind(counts.tasks_archived,counts.task_runs_redacted,counts.tool_runs_redacted,counts.department_messages_deleted,counts.operational_events_deleted,counts.ai_conversations_deleted,counts.customer_conversations_deleted,counts.leads_deleted,runDate).run();
     return { run_date: runDate, retention_days: RETENTION_DAYS, ...counts };
   } catch (error) {
     await env.DB.prepare("DELETE FROM retention_runs WHERE run_date=?").bind(runDate).run().catch(() => {});
