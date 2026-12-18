@@ -80,7 +80,7 @@ class Phase11AModelRegistryTests(unittest.TestCase):
     def test_agent_cards_display_effective_fallback_provider_and_model(self):
         self.assertIn("effective_provider:effectiveProvider", self.worker)
         self.assertIn("effective_model_channel:executionChannel", self.worker)
-        self.assertIn("effective_model:effectiveModel||agent.model_id", self.worker)
+        self.assertIn("effective_model:effectiveModel||preferredModel||agent.model_id", self.worker)
         self.assertIn("effective_model_ready:Boolean(effectiveProvider)", self.worker)
         self.assertIn("providerFallbackOrder(provider).find", self.worker)
         admin = (ROOT / "admin.html").read_text(encoding="utf-8")
