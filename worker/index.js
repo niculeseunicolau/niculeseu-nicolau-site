@@ -611,7 +611,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
    const startedAt=Date.now();
    try{
-    const response=await requestTavily(env,"/extract",{urls,query:query||undefined,extract_depth:"basic",format:"markdown",include_published_date:true,include_usage:true});
+    const response=await requestTavily(env,"/extract",{urls,query:query||undefined,extract_depth:"basic",format:"markdown",include_usage:true});
     result=buildTavilyExtractResult(response.data,urls,query,response.access_mode);
     await recordProviderHealth(env,"tavily","standard",true,Date.now()-startedAt);
     return await finish(result);
