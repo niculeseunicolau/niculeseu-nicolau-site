@@ -281,6 +281,8 @@ export function describeMothershipStatus(env, registry, modelResolver) {
 }
 
 export function tavilyFreeOnlyAllowed(env = {}) {
-  return String(env.TAVILY_FREE_QUOTA_CONFIRMED || "").toLowerCase() === "true"
-    && String(env.TAVILY_PAID_OVERAGE_DISABLED || "").toLowerCase() === "true";
+  // Tavily is a separate research service, not an LLM provider. Its free
+  // Researcher plan has a hard monthly credit limit and requires no card.
+  // Do not couple its availability to Gemini/Z.AI/OpenRouter overage flags.
+  return String(env.TAVILY_FREE_QUOTA_CONFIRMED || "").toLowerCase() === "true";
 }
