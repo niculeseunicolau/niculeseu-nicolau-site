@@ -16,6 +16,8 @@ class HealthReadinessTests(unittest.TestCase):
             "0025_owned_media_assets",
             "0026_unified_media_library",
             "0027_provider_resilience",
+            "0035_tavily_keyless_extract",
+            "0036_async_media_generation_jobs",
         ):
             with self.subTest(migration=migration):
                 self.assertIn(migration, SOURCE)
@@ -33,10 +35,14 @@ class HealthReadinessTests(unittest.TestCase):
             "media_asset_drafts",
             "media_task_links",
             "provider_health",
+            "media_generation_jobs",
         ):
             with self.subTest(table=table):
                 self.assertIn(table, SOURCE)
         self.assertIn("Number(activeTemplates?.total||0)<5", SOURCE)
+        self.assertIn("Number(tavilyTools?.total||0)!==2", SOURCE)
+        self.assertIn("mediaJobsRetentionReady", SOURCE)
+        self.assertIn("column.name===\"media_jobs_redacted\"", SOURCE)
 
     def test_backblaze_is_not_marked_fully_tested_by_head_object_only(self):
         self.assertIn('const b2Checks=["simple_put_status","multipart_status","write_status","head_status","read_status","delete_status","abort_status"]', SOURCE)
