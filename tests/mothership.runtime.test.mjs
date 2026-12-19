@@ -40,10 +40,10 @@ test("Gemini 3.8 Flash can be explicitly selected only on STANDARD",()=>{
 });
 
  
-test("legal operations can search only while Tavily free policy is confirmed",()=>{
+test("Tavily free research is independent from LLM provider overage flags",()=>{
  const tools=[{tool_key:"web.search"}];
  assert.deepEqual(filterChannelTools(tools,"OPERATIONS","standard",{TAVILY_API_KEY:"set"}),[]);
- assert.deepEqual(filterChannelTools(tools,"OPERATIONS","standard",{TAVILY_API_KEY:"set",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}),tools);
+ assert.deepEqual(filterChannelTools(tools,"OPERATIONS","standard",{TAVILY_API_KEY:"set",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"false"}),tools);
 });
 
 test("negotiation and community agents may read consented customer conversations",()=>{
