@@ -1,4 +1,4 @@
--- Phase 34: durable per-operation media generation jobs.
+-- Phase 36: durable per-operation media generation jobs.
 -- Provider execution remains disabled until reviewed adapters and free-only billing
 -- controls are verified. Existing tasks and pipelines remain the orchestration layer.
 CREATE TABLE IF NOT EXISTS media_generation_jobs (
