@@ -47,6 +47,18 @@ test("Tavily never falls back to an account key when overage protection is absen
   assert.equal(calls, 1);
 });
 
+test("Tavily keyless requests do not fall back on ordinary provider errors", async () => {
+  let calls = 0;
+  await assert.rejects(
+    requestTavily({ TAVILY_API_KEY: "secret", TAVILY_FREE_QUOTA_CONFIRMED: "true", TAVILY_PAID_OVERAGE_DISABLED: "true" }, "/search", { query: "Angola" }, async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: "forbidden" }), { status: 403 });
+    }),
+    /TAVILY_HTTP_403/
+  );
+  assert.equal(calls, 1);
+});
+
 test("Tavily URL validation rejects local and private destinations", () => {
   assert.equal(normalizeTavilyUrl("https://example.org/article#section"), "https://example.org/article");
   assert.throws(() => normalizeTavilyUrl("http://localhost/admin"), /TAVILY_URL_NOT_ALLOWED/);
