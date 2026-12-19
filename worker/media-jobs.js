@@ -140,12 +140,8 @@ export async function createMediaGenerationJob(env, body, requestedBy) {
   }
   const gate = mediaProviderGate(env, input.operation, input.provider, input.model);
   const nanoReadiness = input.provider === "nano_banana" ? nanoBananaReadiness(env) : null;
-  const outputHostsConfigured = String(env.NANOBANANA_OUTPUT_HOSTS || "").split(",").some(value => value.trim().length > 0);
-  const nanoReadyForApproval = Boolean(nanoReadiness?.ready && outputHostsConfigured);
-  const initialStatus = nanoReadyForApproval ? "awaiting_approval" : "blocked";
-  const initialBlockedReason = nanoReadiness?.ready && !outputHostsConfigured
-    ? "NANOBANANA_OUTPUT_HOST_ALLOWLIST_REQUIRED"
-    : nanoReadyForApproval ? null : gate.reason;
+  const initialStatus = nanoReadiness?.ready ? "awaiting_approval" : "blocked";
+  const initialBlockedReason = nanoReadiness?.ready ? null : gate.reason;
   const id = crypto.randomUUID();
   try {
     await env.DB.prepare(
