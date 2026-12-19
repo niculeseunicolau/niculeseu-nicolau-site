@@ -162,7 +162,7 @@ export async function handleNanoBananaJobRequest({ env, request, url, session, j
   if (request.method !== "POST") return reply(json, { error: "METHOD_NOT_ALLOWED" }, 405);
   const [, id, action] = match;
   const job = await env.DB.prepare(
-    "SELECT id,requested_by,agent_code,operation,provider,model_id,provider_operation_id,status,input_json,metadata_json,approval_required,approved_by,approved_at,retention_expires_at FROM media_generation_jobs WHERE id=?"
+    "SELECT id,requested_by,agent_code,operation,provider,model_id,provider_operation_id,status,input_json,result_json,metadata_json,approval_required,approved_by,approved_at,retention_expires_at FROM media_generation_jobs WHERE id=?"
   ).bind(id).first();
   if (!job) return reply(json, { error: "MEDIA_JOB_NOT_FOUND" }, 404);
   if (job.provider !== "nano_banana" || job.operation !== "image_generation" || job.model_id !== "nano-banana-2") {
