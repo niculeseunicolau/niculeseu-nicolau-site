@@ -49,13 +49,15 @@ test("Tavily never falls back to an account key when overage protection is absen
 
 test("Tavily keyless requests do not fall back on ordinary provider errors", async () => {
   let calls = 0;
-  await assert.rejects(
-    requestTavily({ TAVILY_API_KEY: "secret", TAVILY_FREE_QUOTA_CONFIRMED: "true", TAVILY_PAID_OVERAGE_DISABLED: "true" }, "/search", { query: "Angola" }, async () => {
+  let caught;
+  try {
+    await requestTavily({ TAVILY_API_KEY: "secret", TAVILY_FREE_QUOTA_CONFIRMED: "true", TAVILY_PAID_OVERAGE_DISABLED: "true" }, "/search", { query: "Angola" }, async () => {
       calls += 1;
       return new Response(JSON.stringify({ error: "forbidden" }), { status: 403 });
-    }),
-    /TAVILY_HTTP_403/
-  );
+    });
+  } catch (error) { caught = error; }
+  assert.match(caught.message, /TAVILY_HTTP_403/);
+  assert.equal(caught.access_mode, "keyless");
   assert.equal(calls, 1);
 });
 
