@@ -1171,6 +1171,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const specialistTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1 AND template_key IN ('idea_to_copy','legal_review','financial_review','customer_negotiation')").first();
    const specialistMappings=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_role_mappings WHERE mapping_status='legacy_mapped' AND domain_key IN ('finance_control','social_community','creative_copywriting','legal_compliance','intelligence_ideation','sales_negotiation') AND agent_code IN ('ANALYST','COMMUNITY','CREATOR','OPERATIONS','RESEARCH','SALES')").first();
    const automationSchedules=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_automation_schedules WHERE enabled=1").first().catch(()=>({total:0}));
+   const automationEnabled=String(env.AGENT_AUTOMATIONS_ENABLED||"").toLowerCase()==="true"&&String(env.AGENT_SCHEDULER_EXECUTION_ENABLED||"").toLowerCase()==="true";
    const providerCount=configuredModelProviders(env).length;
    const evaluatorReady=providerCount>=2;
    const checks={
@@ -1192,7 +1193,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase32_operational_retention:phase32Missing.length||missingTablesFor("phase32").length?"pending":"ready",
     phase35_tavily_research:phase35Missing.length||Number(tavilyTools?.total||0)!==2?"pending":"ready",
     phase36_async_media_jobs:phase36Missing.length||missingTablesFor("phase36").length||!mediaJobsRetentionReady?"pending":"ready",
-    phase30_automation:Number(automationSchedules?.total||0)>0?"ready":"pending",
+    phase30_automation:!automationEnabled?"disabled_by_policy":Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
     configured_ai_providers:providerCount
@@ -1215,7 +1216,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase32Missing.length||checks.phase32_operational_retention!=="ready"?["phase32_operational_retention"]:[]),
     ...(phase35Missing.length||checks.phase35_tavily_research!=="ready"?["phase35_tavily_research"]:[]),
     ...(phase36Missing.length||checks.phase36_async_media_jobs!=="ready"?["phase36_async_media_jobs"]:[]),
-    ...(checks.phase30_automation!=="ready"?["phase30_automation"]:[])
+    ...(checks.phase30_automation==="pending"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
    if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,missing_tables:missingTables,blockers,feature_blockers:featureBlockers},503);
