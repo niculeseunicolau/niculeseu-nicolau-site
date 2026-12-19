@@ -76,9 +76,17 @@ export async function requestTavily(env, endpoint, body, fetchImpl = fetch) {
     const canUseAccountKey = Boolean(env?.TAVILY_API_KEY)
       && env?.TAVILY_FREE_QUOTA_CONFIRMED === "true"
       && env?.TAVILY_PAID_OVERAGE_DISABLED === "true";
-    if (!error?.quotaExceeded || !canUseAccountKey) throw error;
-    const data = await callApi(endpoint, body, { Authorization: "Bearer " + env.TAVILY_API_KEY }, fetchImpl);
-    return { data, access_mode: "free_api_key" };
+    if (!error?.quotaExceeded || !canUseAccountKey) {
+      if (error && typeof error === "object") error.access_mode = "keyless";
+      throw error;
+    }
+    try {
+      const data = await callApi(endpoint, body, { Authorization: "Bearer " + env.TAVILY_API_KEY }, fetchImpl);
+      return { data, access_mode: "free_api_key" };
+    } catch (fallbackError) {
+      if (fallbackError && typeof fallbackError === "object") fallbackError.access_mode = "free_api_key";
+      throw fallbackError;
+    }
   }
 }
 
