@@ -273,11 +273,15 @@ export async function handleNanoBananaJobRequest({ env, request, url, session, j
         resultUrl: resultUrls[0], credits, logSecurity, fetchImpl
       });
       const resultJson = { asset_id: asset.id, content_type: asset.content_type, size_bytes: asset.size_bytes, sha256: asset.sha256, credits_charged: credits };
-      await env.DB.prepare(
+      const completed = await env.DB.prepare(
         "UPDATE media_generation_jobs SET status='completed',output_asset_id=?,object_key=(SELECT object_key FROM media_library_assets WHERE id=?),result_json=?,error_code=NULL,error_text=NULL,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE id=? AND status='validating'"
       ).bind(asset.id, asset.id, JSON.stringify(resultJson), id).run();
-      await logSecurity(env, { type: "media.nano_banana_completed", actor_type: "founder", actor_id: session.actor_id, role: session.role, outcome: "success", resource_type: "media_generation_job", resource_id: id, metadata: { asset_id: asset.id, sha256: asset.sha256, size_bytes: asset.size_bytes } });
-      return reply(json, { id, status: "completed", output_asset: asset, credits_charged: credits }, 200);
+      if (Number(completed.meta?.changes || 0) !== 1) throw new Error("NANOBANANA_JOB_COMPLETION_STATE_CONFLICT");
+      let completionAuditRecorded = true;
+      try {
+        await logSecurity(env, { type: "media.nano_banana_completed", actor_type: "founder", actor_id: session.actor_id, role: session.role, outcome: "success", resource_type: "media_generation_job", resource_id: id, metadata: { asset_id: asset.id, sha256: asset.sha256, size_bytes: asset.size_bytes } });
+      } catch { completionAuditRecorded = false; }
+      return reply(json, { id, status: "completed", output_asset: asset, credits_charged: credits, completion_audit_recorded: completionAuditRecorded }, 200);
     } catch (error) {
       const code = String(error?.message || error);
       await markJobError(env, id, code, code);
