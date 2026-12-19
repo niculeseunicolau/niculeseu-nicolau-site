@@ -14,6 +14,7 @@ import { handlePipelineRequest } from "./pipelines.js";
 import { testNotionConnection, searchNotion } from "./notion.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
+import { requestTavily, buildTavilySearchResult, buildTavilyExtractResult, normalizeTavilyUrls, validateTavilySearchQuery, validateTavilyExtractQuery } from "./tavily.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -589,23 +590,33 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    return await finish(result);
   }
   if(toolKey==="web.search"){
-   const query=String(args.query||"").trim().slice(0,400);
-   if(query.length<4)throw new Error("WEB_SEARCH_QUERY_REQUIRED");
-   if(!tavilyFreeOnlyAllowed(env))throw new Error("TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED");
-   if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
+   const query=validateTavilySearchQuery(args.query);
    if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
-   const startedAt=Date.now();let response;
-   try{response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:1});}
-   catch(error){await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);throw error;}
-   const data=await response.json().catch(()=>({}));
-   const results=(Array.isArray(data.results)?data.results:[]).map(item=>{
-    let url="";try{const parsed=new URL(String(item.url||""));if(["http:","https:"].includes(parsed.protocol))url=parsed.href}catch{}
-    return {title:String(item.title||"").slice(0,300),url,content:String(item.content||"").slice(0,1800),published_date:item.published_date||null,score:Number(item.score)||0};
-   }).filter(item=>item.url&&item.title&&item.content);
-   if(!results.length){const error=new Error("TAVILY_NO_VERIFIABLE_RESULTS");await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);throw error;}
-   await recordProviderHealth(env,"tavily","standard",true,Date.now()-startedAt);
-   result={query,provider:"tavily",results};
-   return await finish(result);
+   const startedAt=Date.now();
+   try{
+    const response=await requestTavily(env,"/search",{query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false,country:"angola"});
+    result=buildTavilySearchResult(response.data,query,response.access_mode);
+    await recordProviderHealth(env,"tavily","standard",true,Date.now()-startedAt);
+    return await finish(result);
+   }catch(error){
+    await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);
+    throw error;
+   }
+  }
+  if(toolKey==="web.extract"){
+   const urls=normalizeTavilyUrls(args.urls);
+   const query=validateTavilyExtractQuery(args.query);
+   if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
+   const startedAt=Date.now();
+   try{
+    const response=await requestTavily(env,"/extract",{urls,query:query||undefined,extract_depth:"basic",format:"markdown",include_published_date:true});
+    result=buildTavilyExtractResult(response.data,urls,query,response.access_mode);
+    await recordProviderHealth(env,"tavily","standard",true,Date.now()-startedAt);
+    return await finish(result);
+   }catch(error){
+    await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);
+    throw error;
+   }
   }
    if(toolKey==="media.inspect"){
     if(String(agent.code||"").toUpperCase()!=="PRODUCER")throw new Error("MEDIA_INSPECT_PRODUCER_ONLY");
