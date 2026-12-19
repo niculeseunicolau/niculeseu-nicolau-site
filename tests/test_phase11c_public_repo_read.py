@@ -106,31 +106,17 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
-    def test_agent_search_and_manual_integration_test_share_the_tavily_guard(self):
+    def test_agent_search_and_manual_integration_test_use_keyless_with_guarded_account_fallback(self):
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
-        self.assertIn('if(!tavilyFreeOnlyAllowed(env))throw new Error("TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED")', worker)
-        self.assertIn('if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503)', worker)
-        self.assertIn('CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA', worker)
+        tavily = (ROOT / "worker" / "tavily.js").read_text(encoding="utf-8")
+        self.assertIn('requestTavily(env,"/search"', worker)
+        self.assertIn('requestTavily(env,"/extract"', worker)
+        self.assertIn('state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS"', worker)
+        self.assertIn('"X-Tavily-Access-Mode": "keyless"', tavily)
+        self.assertIn('env?.TAVILY_FREE_QUOTA_CONFIRMED === "true"', tavily)
+        self.assertIn('env?.TAVILY_PAID_OVERAGE_DISABLED === "true"', tavily)
+        self.assertIn('if (!error?.quotaExceeded || !canUseAccountKey) throw error;', tavily)
 
-    def test_tavily_search_fails_closed_without_both_free_only_confirmations(self):
-        script = r"""
-import { tavilyFreeOnlyAllowed } from "./worker/mothership.js";
-const assert = (condition, message) => { if (!condition) throw new Error(message); };
-assert(tavilyFreeOnlyAllowed({}) === false, "missing flags must block Tavily");
-assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"true"}) === true, "confirmed capped free tier is sufficient");
-assert(tavilyFreeOnlyAllowed({TAVILY_PAID_OVERAGE_DISABLED:"true"}) === false, "overage control alone is insufficient");
-assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"false"}) === true, "LLM overage policy must not block Tavily");
-assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"TRUE",TAVILY_PAID_OVERAGE_DISABLED:"false"}) === true, "confirmation values are case-insensitive");
-"""
-        result = subprocess.run(
-            ["node", "--input-type=module", "-"],
-            input=script,
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
 
 if __name__ == "__main__":
     unittest.main()
