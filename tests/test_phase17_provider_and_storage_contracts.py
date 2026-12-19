@@ -39,7 +39,7 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
 
     def test_media_storage_is_private_and_not_enabled_without_binding(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
-        docs = (ROOT / "docs/operating-model/phase-17-media-production.md').read_text(encoding="utf-8")
+        docs = (ROOT / "docs/operating-model/phase-17-media-production.md").read_text(encoding="utf-8")
         self.assertIn('FOUNDER_SESSION_REQUIRED', library)
         self.assertIn('MEDIA_STORAGE_NOT_CONFIGURED', library)
         self.assertIn('"Cache-Control":"private, no-store"', library)
