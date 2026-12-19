@@ -1279,7 +1279,7 @@ async function loadMediaJobs(){
   const labels={queued:"Na fila",processing:"Em execução",validating:"Em validação",completed:"Concluído",failed:"Falhou",blocked:"Bloqueado",cancelled:"Cancelado",awaiting_approval:"Aguarda aprovação"};
   rows.innerHTML=jobs.map(job=>{
    const cost=job.estimated_cost_micros==null?"não estimado":(Number(job.estimated_cost_micros)/1000000).toFixed(6)+" "+esc(job.currency||"USD");
-   const reason=job.blocked_reason==="MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED"?"Adaptador do fornecedor ainda não implementado; nenhuma chamada foi efectuada.":String(job.blocked_reason||job.error_text||"");
+   const reason=job.blocked_reason==="MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED"?"Adaptador do fornecedor ainda não implementado; nenhuma chamada foi efectuada.":job.blocked_reason==="NANOBANANA_OUTPUT_HOST_ALLOWLIST_REQUIRED"?"Configurar os domínios HTTPS de saída do fornecedor antes de pedir aprovação.":String(job.blocked_reason||job.error_text||"");
    const created=job.created_at?new Date(job.created_at).toLocaleString("pt-PT"):"";
    const canCancel=["blocked","queued","failed","awaiting_approval"].includes(job.status);
    const canApprove=job.provider==="nano_banana"&&job.status==="awaiting_approval";
