@@ -113,7 +113,7 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertIn('KEYLESS · DISPONÍVEL · TESTE PENDENTE', worker)
         self.assertIn('CHAVE DE CONTA TESTADA · KEYLESS PENDENTE', worker)
         self.assertIn('access_mode:provider==="tavily"?(e?.access_mode||providerTestAccessMode):null', worker)
-        self.assertIn('keyless_tested:tavilyStatus.tested', worker)
+        self.assertIn('keyless_tested:tavilyStatus.keyless_tested', worker)
         self.assertNotIn('state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS"', worker)
 
     def test_keyless_tavily_removes_legacy_api_key_research_block(self):
