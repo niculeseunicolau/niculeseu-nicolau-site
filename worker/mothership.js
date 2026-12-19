@@ -53,6 +53,7 @@ export const AGENT_CAPABILITY_MATRIX = Object.freeze({
 const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "knowledge.search": ["MOTHER", "FOUNDER_ADVISOR", "SCOUT", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "SUPPORT", "COMMUNITY", "OPERATIONS", "ADMIN"],
   "web.search": ["FOUNDER_ADVISOR", "SCOUT", "RESEARCH", "OPERATIONS"],
+  "web.extract": ["FOUNDER_ADVISOR", "SCOUT", "RESEARCH", "OPERATIONS"],
   "crm.lead.create": ["SALES", "SUPPORT"],
   "crm.lead.read": ["SALES", "ANALYST", "MOTHER"],
   "customer.conversation.read": ["SUPPORT", "MOTHER", "SALES", "COMMUNITY"],
@@ -81,6 +82,7 @@ export const AGENT_TOOL_CAPABILITY_MATRIX = Object.freeze(
 const TOOL_CHANNEL_ALLOWLIST = Object.freeze({
   "knowledge.search": ["standard", "advanced"],
   "web.search": ["standard", "advanced"],
+  "web.extract": ["standard", "advanced"],
   "crm.lead.create": ["standard", "advanced"],
   "crm.lead.read": ["standard", "advanced"],
   "customer.conversation.read": ["standard", "advanced"],
@@ -219,7 +221,7 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (UNIMPLEMENTED_TOOLS.has(key)) return false; // Not exposed until a real handler and storage path exist.
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
-    if (key === "web.search" && (!env.TAVILY_API_KEY || !tavilyFreeOnlyAllowed(env))) return false;
+    if (["web.search", "web.extract"].includes(key) && !tavilyFreeOnlyAllowed(env)) return false;
     if (["image.generate", "audio.transcribe"].includes(key) && !env.MEDIA_BUCKET) return false;
     return true;
   });
@@ -281,6 +283,7 @@ export function describeMothershipStatus(env, registry, modelResolver) {
 }
 
 export function tavilyFreeOnlyAllowed(env = {}) {
-  // Tavily Researcher free tier is a capped plan, independent of LLM billing.
-  return String(env.TAVILY_FREE_QUOTA_CONFIRMED || "").toLowerCase() === "true";
+  // Search and Extract are available through Tavily keyless access by default.
+  // The API-key fallback is separately gated by both free-plan and no-overage flags.
+  return true;
 }
