@@ -1134,14 +1134,14 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase27Required=["0027_provider_resilience"];
    const phase30Required=["0030_specialist_agents_and_workflows"];
    const phase32Required=["0032_operational_retention_traffic_and_governance"];
-   const phase33Required=["0035_tavily_keyless_extract"];
-   const phase34Required=["0036_async_media_generation_jobs"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required,...phase33Required,...phase34Required];
+   const phase35Required=["0035_tavily_keyless_extract"];
+   const phase36Required=["0036_async_media_generation_jobs"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required,...phase35Required,...phase36Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const missingFor=group=>missing.filter(id=>group.includes(id));
-   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required),phase33Missing=missingFor(phase33Required),phase34Missing=missingFor(phase34Required);
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required),phase35Missing=missingFor(phase35Required),phase36Missing=missingFor(phase36Required);
    const tableGroups={
     phase23:["provider_usage_daily"],
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
@@ -1150,7 +1150,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase27:["provider_health"],
     phase30:["agent_automation_schedules","agent_automation_runs"],
     phase32:["retention_runs"],
-    phase34:["media_generation_jobs"]
+    phase36:["media_generation_jobs"]
    };
    const requiredTables=Object.values(tableGroups).flat();
    const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
@@ -1182,8 +1182,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
     phase30_specialist_agents:phase30Missing.length||missingTablesFor("phase30").length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
     phase32_operational_retention:phase32Missing.length||missingTablesFor("phase32").length?"pending":"ready",
-    phase33_tavily_research:phase33Missing.length?"pending":"ready",
-    phase34_async_media_jobs:phase34Missing.length||missingTablesFor("phase34").length?"pending":"ready",
+    phase35_tavily_research:phase35Missing.length?"pending":"ready",
+    phase36_async_media_jobs:phase36Missing.length||missingTablesFor("phase36").length?"pending":"ready",
     phase30_automation:Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
@@ -1205,8 +1205,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[]),
     ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[]),
     ...(phase32Missing.length||checks.phase32_operational_retention!=="ready"?["phase32_operational_retention"]:[]),
-    ...(phase33Missing.length?["phase33_tavily_research"]:[]),
-    ...(phase34Missing.length||checks.phase34_async_media_jobs!=="ready"?["phase34_async_media_jobs"]:[]),
+    ...(phase35Missing.length?["phase35_tavily_research"]:[]),
+    ...(phase36Missing.length||checks.phase36_async_media_jobs!=="ready"?["phase36_async_media_jobs"]:[]),
     ...(checks.phase30_automation!=="ready"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
