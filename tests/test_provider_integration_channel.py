@@ -36,10 +36,12 @@ class ProviderIntegrationChannelTests(unittest.TestCase):
             '{provider:"Z.AI",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
             '{provider:"Z.AI Vision",timeoutMs:120000,maxAttempts:1}',
             '{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1}',
-            '{provider:"Tavily",timeoutMs:30000,maxAttempts:1}',
         ):
             target = MEDIA_INSPECT if 'Z.AI Vision' in provider_config else WORKER
             self.assertIn(provider_config, target)
+        self.assertIn('requestTavily(env,"/search"', WORKER)
+        self.assertIn('requestTavily(env,"/extract"', WORKER)
+        self.assertNotIn('fetchWithRetry("https://api.tavily.com', WORKER)
 
     def test_admin_reports_the_channel_that_was_actually_tested(self):
         self.assertIn('d.channel?" / "+d.channel:""', ADMIN)
