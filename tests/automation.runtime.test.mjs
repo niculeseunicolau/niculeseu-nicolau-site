@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enqueueDueAgentAutomationSchedules, handleAgentAutomationRequest, isAutomationDue, syncAgentAutomationRuns } from "../worker/automation.js";
+import { agentExecutionPolicy, enqueueDueAgentAutomationSchedules, handleAgentAutomationRequest, isAutomationDue, syncAgentAutomationRuns } from "../worker/automation.js";
 
 test("daily schedules become due at the configured local time", () => {
   const schedule = { frequency: "daily", local_time: "08:00", timezone: "Africa/Luanda", enabled: 1 };
@@ -134,4 +134,11 @@ test("automation sync clears stale failure text once the last stage has a review
   await syncAgentAutomationRuns(env);
   assert.match(statement, /last_error=CASE WHEN EXISTS/);
   assert.match(statement, /THEN NULL ELSE COALESCE/);
+});
+
+
+test("agent automations, scheduled execution and automatic recovery are disabled unless explicitly enabled", () => {
+  assert.deepEqual(agentExecutionPolicy({}), { automations: false, schedulerExecution: false, automaticRecovery: false });
+  assert.deepEqual(agentExecutionPolicy({ AGENT_AUTOMATIONS_ENABLED: "true", AGENT_SCHEDULER_EXECUTION_ENABLED: "true", AGENT_AUTO_RECOVERY_ENABLED: "true" }), { automations: true, schedulerExecution: true, automaticRecovery: true });
+  assert.deepEqual(agentExecutionPolicy({ AGENT_AUTOMATIONS_ENABLED: "1", AGENT_SCHEDULER_EXECUTION_ENABLED: "yes", AGENT_AUTO_RECOVERY_ENABLED: "TRUE " }), { automations: false, schedulerExecution: false, automaticRecovery: false });
 });
