@@ -19,8 +19,8 @@ class Phase16ZaiProviderTests(unittest.TestCase):
         self.assertIn('zai: "glm-4.7-flash"', mother)
         self.assertIn('zai: "glm-4.5-flash"', mother)
         self.assertIn('ZAI_VISION_MODEL = "glm-4.6v-flash"', wrangler)
-        self.assertIn('ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "true"', wrangler)
-        self.assertIn('ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "true"', wrangler)
+        self.assertIn('ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "false"', wrangler)
+        self.assertIn('ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "false"', wrangler)
 
     def test_zai_requests_use_bearer_secret_and_official_api_endpoint(self):
         worker = WORKER.read_text(encoding="utf-8")
@@ -44,7 +44,7 @@ import {
   CHANNEL_POLICIES
 } from "./worker/mothership.js";
 const assert=(condition,message)=>{if(!condition)throw new Error(message)};
-const env={ZAI_API_KEY:"present",ZAI_FREE_QUOTA_CONFIRMED:"true",ZAI_BILLING_MODE:"free"};
+const env={ZAI_API_KEY:"present",ZAI_FREE_QUOTA_CONFIRMED:"true",ZAI_BILLING_MODE:"free",ZAI_PAID_OVERAGE_DISABLED:"true"};
 assert(providerCredentialIsPresent(env,"zai"),"Z.AI secret must be recognized");
 assert(providerBillingIsFree(env,"zai"),"Z.AI free pricing policy must be recognized");
 assert(CHANNEL_POLICIES.standard.models.zai==="glm-4.7-flash","standard model mismatch");
