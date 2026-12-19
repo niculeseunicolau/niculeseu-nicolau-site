@@ -46,7 +46,8 @@ export function mediaProviderGate(env = {}, operation, provider, model) {
 }
 
 function containsCredentialField(value, depth = 0) {
-  if (depth > 8 || !value || typeof value !== "object") return false;
+  if (depth > 8) return true;
+  if (!value || typeof value !== "object") return false;
   return Object.entries(value).some(([key, item]) =>
     /(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|authorization|credential)/i.test(key)
     || containsCredentialField(item, depth + 1)
