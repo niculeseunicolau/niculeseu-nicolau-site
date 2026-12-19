@@ -415,7 +415,7 @@ function getAgentRuntimeConfig(env,agent){
  const taskClass=channel==="advanced"?"complex":"fast";
  const model=getProviderModel(env,provider,taskClass,channel);
  if(!modelAllowedForChannel(channel,provider,model))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+provider+":"+channel+":"+String(model));
- if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY||env.TAVILY_FREE_QUOTA_CONFIRMED!=='true'||env.TAVILY_PAID_OVERAGE_DISABLED!=='true'};
+ if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY||String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()!=="true"};
  return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false};
 }
 function getTrainingScenario(code,task){
