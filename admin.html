@@ -481,6 +481,11 @@ td select{background:#0a111b;color:#e2e8f0;border-color:rgba(148,163,184,.2)}
  <p class="muted" style="font-size:11px;margin-top:8px">Limites actuais: imagem 50 MB · áudio 250 MB · vídeo 200 MB · PDF/documentos 100 MB. A transcrição automática de áudio aguarda um fornecedor sem custos confirmados; os ficheiros de áudio podem ser guardados, mas não serão apresentados como analisados sem transcrição real.</p>
 </div>
 <div class="card"><h2 class="section-title">Biblioteca de origem</h2><div id="mediaAssetRows" class="list"><div class="empty">A carregar biblioteca…</div></div></div>
+<div class="card" style="margin-top:16px">
+ <div class="page-head"><div><h2 class="section-title">Fila de trabalhos multimédia</h2><p class="muted">Acompanhe operações, fornecedor, tentativas, custo estimado e motivo de bloqueio. A geração permanece fechada até os adaptadores e as condições de custo serem validados.</p></div><button id="refreshMediaJobs" class="btn secondary" type="button">Actualizar fila</button></div>
+ <div id="mediaJobNotice" class="muted" role="status" aria-live="polite" style="font-size:12px;margin-bottom:10px">A consultar trabalhos…</div>
+ <div id="mediaJobRows" class="list"><div class="empty">A carregar trabalhos multimédia…</div></div>
+</div>
 <div id="mediaAssetDetails" class="card hidden" style="margin-top:16px"><div class="empty">Seleccione um ficheiro para consultar análise e conteúdos.</div></div>
 </section>
 <section id="page-customers" class="page hidden"><div class="page-head"><div><h1>Atendimento e marcações</h1><p>Configuração de negócios, serviços e pedidos de marcação. As marcações são criadas como pedidos, não como confirmações automáticas.</p></div><button id="refreshCustomers" class="btn secondary">Actualizar</button></div>
@@ -581,7 +586,7 @@ function showPage(page){
  if(page==="knowledge")loadKnowledge();
  if(page==="tasks"){loadAgents();loadTasks();loadPipelines();loadAutomation()}
  if(page==="documents")loadDocuments();
- if(page==="media")loadMediaAssets();
+ if(page==="media"){loadMediaAssets();loadMediaJobs();}
  if(page==="leads")loadLeads();
  if(page==="editorial")loadEditorialPackages();
  if(page==="socialhub")loadSocialHub();
@@ -1264,6 +1269,26 @@ function mediaMime(file){
  return ({jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",webp:"image/webp",gif:"image/gif",avif:"image/avif",mp3:"audio/mpeg",wav:"audio/wav",m4a:"audio/mp4",aac:"audio/aac",ogg:"audio/ogg",flac:"audio/flac",mp4:"video/mp4",mov:"video/quicktime",mkv:"video/x-matroska",pdf:"application/pdf",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",jsonl:"application/jsonl",ndjson:"application/x-ndjson",txt:"text/plain",md:"text/markdown",csv:"text/csv"})[ext]||file.type||"";
 }
 function mediaContentUrl(id){return API+"/api/admin/media-library/assets/"+encodeURIComponent(id)+"/content"}
+async function loadMediaJobs(){
+ const rows=$("mediaJobRows"),notice=$("mediaJobNotice");
+ if(!rows||!notice)return;
+ rows.innerHTML='<div class="empty">A carregar trabalhos…</div>';
+ try{
+  const data=await req("/api/admin/media-jobs?limit=50"),jobs=data.jobs||[];
+  notice.textContent="Retenção: "+Number(data.retention_days||30)+" dias · Chamadas a fornecedores: "+(data.provider_calls_enabled===true?"activadas":"bloqueadas até validação")+".";
+  const labels={queued:"Na fila",processing:"Em execução",validating:"Em validação",completed:"Concluído",failed:"Falhou",blocked:"Bloqueado",cancelled:"Cancelado",awaiting_approval:"Aguarda aprovação"};
+  rows.innerHTML=jobs.map(job=>{
+   const cost=job.estimated_cost_micros==null?"não estimado":(Number(job.estimated_cost_micros)/1000000).toFixed(6)+" "+esc(job.currency||"USD");
+   const reason=job.blocked_reason==="MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED"?"Adaptador do fornecedor ainda não implementado; nenhuma chamada foi efectuada.":String(job.blocked_reason||job.error_text||"");
+   const created=job.created_at?new Date(job.created_at).toLocaleString("pt-PT"):"";
+   const canCancel=["blocked","queued","failed"].includes(job.status);
+   return '<div class="list-row"><div style="min-width:0"><strong>'+esc(labels[job.status]||job.status)+' · '+esc(job.operation)+'</strong><div class="muted">'+esc(job.agent_code)+' · '+esc(job.provider)+' / '+esc(job.model_id)+' · '+esc(job.step_key)+'</div><div class="muted">Tentativas '+esc(job.attempt_count)+'/'+esc(job.max_attempts)+' · Custo estimado '+cost+' · '+esc(created)+'</div>'+(reason?'<div class="media-analysis-state">'+esc(reason)+'</div>':'')+'</div><div style="display:flex;gap:6px;align-items:flex-start">'+(canCancel?'<button class="btn danger" type="button" data-media-job-cancel="'+esc(job.id)+'">Cancelar</button>':'')+'</div></div>';
+  }).join("")||'<div class="empty">Ainda não existem trabalhos multimédia registados. Nenhuma geração foi iniciada.</div>';
+ }catch(error){
+  notice.textContent="Não foi possível consultar a fila de trabalhos: "+String(error?.message||error).slice(0,180);
+  rows.innerHTML='<div class="empty">A fila não está disponível.</div>';
+ }
+}
 async function loadMediaAssets(){
  const rows=$("mediaAssetRows"),button=$("mediaUploadButton"),notice=$("mediaUploadNotice");
  mediaStorageReady=false;button.disabled=true;rows.innerHTML='<div class="empty">A carregar…</div>';
@@ -1318,7 +1343,15 @@ async function uploadMediaFile(file,options={}){
  const completed=await retryMediaOperation("Conclusão do upload",()=>req("/api/admin/media-library/uploads/"+encodeURIComponent(start.asset_id)+"/complete",{method:"POST",headers:{"X-Request-Id":requestId},body:JSON.stringify({defer_analysis:options.defer_analysis===true,analysis_reason:options.analysis_reason||null,analysis_reason_label:options.analysis_reason_label||null})}));
  return {reused:false,...completed};
 }
-$("refreshMediaAssets").addEventListener("click",loadMediaAssets);
+$("refreshMediaAssets").addEventListener("click",()=>{loadMediaAssets();loadMediaJobs()});
+$("refreshMediaJobs").addEventListener("click",loadMediaJobs);
+$("mediaJobRows").addEventListener("click",async event=>{
+ const button=event.target.closest("[data-media-job-cancel]");
+ if(!button)return;
+ button.disabled=true;
+ try{await req("/api/admin/media-jobs/"+encodeURIComponent(button.dataset.mediaJobCancel)+"/cancel",{method:"POST",body:"{}"});await loadMediaJobs()}
+ catch(error){$("mediaJobNotice").textContent="Não foi possível cancelar o trabalho: "+String(error?.message||error).slice(0,180);button.disabled=false}
+});
 $("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=$("mediaFile").files?.[0]?crypto.randomUUID():""});
 $("mediaUploadForm").addEventListener("submit",async event=>{
  event.preventDefault();
