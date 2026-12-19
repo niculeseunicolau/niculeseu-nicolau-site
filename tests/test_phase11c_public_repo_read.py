@@ -119,6 +119,8 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         tavily = (ROOT / "worker" / "tavily.js").read_text(encoding="utf-8")
         self.assertIn('requestTavily(env,"/search"', worker)
         self.assertIn('requestTavily(env,"/extract"', worker)
+        self.assertIn('format:"markdown",include_usage:true', worker)
+        self.assertNotIn('format:"markdown",include_published_date:true', worker)
         self.assertIn('searchTavilyDocs(query)', worker)
         self.assertIn('https://docs.tavily.com/.well-known/search', (ROOT / "worker" / "tavily.js").read_text(encoding="utf-8"))
         self.assertIn('state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS"', worker)
