@@ -2,6 +2,7 @@ import { verifyTaskResult } from "./verification.js";
 import { dependencyReadySql, dependencyBlockedSql, formatDependencyContext } from "./dependency-gates.js";
 import { cleanupOperationalRetention } from "./retention.js";
 import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
+import { handleMediaJobsRequest } from "./media-jobs.js";
 import { mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
@@ -131,6 +132,7 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/traffic/campaigns")return "leads.update";
  if(m==="PATCH"&&/^\/api\/admin\/traffic\/campaigns\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
  if(path.startsWith("/api/admin/media-library/"))return "media.manage";
+ if(path.startsWith("/api/admin/media-jobs"))return "media.manage";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
  if(m==="DELETE"&&path.startsWith("/api/admin/documents/"))return "tasks.read";
  if(path==="/api/admin/media-assets"||/^\/api\/admin\/media-assets\/[0-9a-f-]{36}(?:\/content)?$/i.test(path))return "media.manage";
@@ -1476,6 +1478,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  }
  const mediaLibraryResponse=await handleMediaLibraryRequest({env,request,url,session,json,logSecurity,enqueueTask:(agentCode,details)=>enqueueEventTask(env,agentCode,details)});
  if(mediaLibraryResponse)return mediaLibraryResponse;
+ const mediaJobsResponse=await handleMediaJobsRequest({env,request,url,session,json,logSecurity});
+ if(mediaJobsResponse)return mediaJobsResponse;
  const mediaResponse=await handleMediaAssetRequest({env,request,url,session,json,logSecurity});
  if(mediaResponse)return mediaResponse;
  const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
