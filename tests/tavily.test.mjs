@@ -69,19 +69,25 @@ test("Tavily search query has bounded length", () => {
   assert.throws(() => validateTavilySearchQuery("x"), /WEB_SEARCH_QUERY_INVALID/);
 });
 
-test("Tavily documentation lookup uses its .well-known Markdown search endpoint without credentials", async () => {
-  let captured;
+test("Tavily documentation lookup reads llms.txt then uses .well-known Markdown search without credentials", async () => {
+  const captured = [];
   const result = await searchTavilyDocs("Tavily Extract API", async (url, options) => {
-    captured = { url, options };
+    captured.push({ url, options });
+    if (url === "https://docs.tavily.com/llms.txt") {
+      return new Response("# Documentation index\\n/extract.md", { status: 200, headers: { "Content-Type": "text/plain" } });
+    }
     return new Response("# Extract docs\\nOfficial reference", { status: 200, headers: { "Content-Type": "text/markdown" } });
   });
-  const parsed = new URL(captured.url);
+  assert.equal(captured.length, 2);
+  assert.equal(captured[0].url, "https://docs.tavily.com/llms.txt");
+  const parsed = new URL(captured[1].url);
   assert.equal(parsed.origin, "https://docs.tavily.com");
   assert.equal(parsed.pathname, "/.well-known/search");
   assert.equal(parsed.searchParams.get("q"), "Tavily Extract API");
-  assert.equal(captured.options.method, "GET");
-  assert.equal(captured.options.headers.Accept, "text/markdown");
-  assert.equal(captured.options.headers.Authorization, undefined);
+  assert.equal(captured[1].options.method, "GET");
+  assert.equal(captured[1].options.headers.Accept, "text/markdown");
+  assert.equal(captured[1].options.headers.Authorization, undefined);
   assert.equal(result.format, "markdown");
+  assert.match(result.documentation_index, /extract.md/);
   assert.match(result.content, /Official reference/);
 });
