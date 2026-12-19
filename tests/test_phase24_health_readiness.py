@@ -7,6 +7,10 @@ SOURCE = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
 
 
 class HealthReadinessTests(unittest.TestCase):
+    def test_health_distinguishes_storage_configuration_from_full_verification(self):
+        self.assertIn('media_storage:mediaStorageConfigured(env)?"configured":"not_configured"', SOURCE)
+        self.assertNotIn('media_storage:mediaStorageConfigured(env)?"ready"', SOURCE)
+
     def test_disabled_scheduler_and_automations_do_not_degrade_health(self):
         self.assertIn('const automationEnabled=String(env.AGENT_AUTOMATIONS_ENABLED||"").toLowerCase()==="true"&&String(env.AGENT_SCHEDULER_EXECUTION_ENABLED||"").toLowerCase()==="true";', SOURCE)
         self.assertIn('phase30_automation:!automationEnabled?"disabled_by_policy":Number(automationSchedules?.total||0)>0?"ready":"pending"', SOURCE)
