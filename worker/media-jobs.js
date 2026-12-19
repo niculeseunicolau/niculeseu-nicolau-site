@@ -161,6 +161,8 @@ export async function handleMediaJobsRequest({ env, request, url, session, json,
   const base = "/api/admin/media-jobs";
   const path = url.pathname;
   const cancelMatch = path.match(/^\/api\/admin\/media-jobs\/([0-9a-f-]{36})\/cancel$/i);
+  const nanoResponse = await handleNanoBananaJobRequest({ env, request, url, session, json, logSecurity });
+  if (nanoResponse) return nanoResponse;
   if (path !== base && !cancelMatch) return null;
   if (!session || session.role !== "founder" || !session.actor_id) return response(json, { error: "FOUNDER_SESSION_REQUIRED" }, 403);
 
