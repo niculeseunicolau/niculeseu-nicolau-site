@@ -55,6 +55,17 @@ test("library listing reflects failed analysis task instead of stale queued meta
  assert.equal(metadata.analysis.reason,"AGENT_DELIVERABLE_TYPE_INVALID");
 });
 
+test("failed media asset can be removed without an available storage provider",async()=>{
+ const calls=[],asset={id:"asset-failed",owner_id:"founder-1",kind:"image",object_key:"library/image/asset-failed/source.png",content_type:"image/png",original_filename:"failed.png",size_bytes:1024,status:"failed",upload_id:null};
+ const DB={prepare(sql){let params=[];return {bind(...values){params=values;return this},async first(){return sql.includes("FROM media_library_assets WHERE id=? AND owner_id=?")?{...asset}:null},async run(){calls.push({sql,params});return {meta:{changes:1}}}}}};
+ const events=[];
+ const response=await handleMediaLibraryRequest({...base,env:{DB},url:url("/api/admin/media-library/assets/asset-failed"),request:new Request("https://unit.test/api/admin/media-library/assets/asset-failed",{method:"DELETE"}),session:{role:"founder",actor_id:"founder-1"},logSecurity:async(_env,event)=>events.push(event)});
+ assert.equal(response.status,200);
+ assert.equal((await response.json()).asset.status,"deleted");
+ assert.ok(calls.some(x=>x.sql.startsWith("DELETE FROM media_library_upload_parts")));
+ assert.equal(events.at(-1).type,"media.asset_deleted");
+});
+
 function startFixture() {
  const state={insertArgs:null,createdUploads:0};
  const DB={
