@@ -418,7 +418,7 @@ function getAgentRuntimeConfig(env,agent){
  const taskClass=channel==="advanced"?"complex":"fast";
  const model=getProviderModel(env,provider,taskClass,channel);
  if(!modelAllowedForChannel(channel,provider,model))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+provider+":"+channel+":"+String(model));
- if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY||String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()!=="true"};
+ if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false,researchAccessMode:"tavily_keyless"};
  return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false};
 }
 function getTrainingScenario(code,task){
@@ -972,7 +972,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   runId=uuid();
   await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,execution_channel,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",runtime.channel,task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{channel:runtime.channel,provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
-  if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY e confirme a política gratuita do fornecedor para SCOUT, RESEARCH ou OPERATIONS. Nenhuma pesquisa foi simulada.");
+  if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: a pesquisa web não está disponível. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
   const mediaTaskLink=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
   const availableTools=await loadAgentTools(env,agent.agent_id,runtime.channel,agent.code);
@@ -2532,8 +2532,9 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const channels=[modelState?.channels?.standard,modelState?.channels?.advanced].filter(Boolean);
    const quotaPending=channels.some(item=>item.blocked_reason==="MODEL_FREE_QUOTA_NOT_CONFIRMED");
    const planPending=modelState?.provider_free_policy_confirmed===false;
-   let state=!configured?"NÃO CONFIGURADO":planPending?"CONFIGURADO · PLANO GRATUITO POR CONFIRMAR":quotaPending?"CONFIGURADO · QUOTA GRATUITA DO MODELO POR CONFIRMAR":!eligible.has(provider)?"CONFIGURADO · BLOQUEADO POR POLÍTICA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO";
-   return {configured,execution_enabled:eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state,model_free_quota_confirmed:channels.length>0&&channels.every(item=>item.model_free_quota_confirmed),channels:modelState?.channels||null};
+   const keylessProvider=provider==="tavily";
+   let state=keylessProvider?(circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"KEYLESS · DISPONÍVEL · NÃO TESTADO"):!configured?"NÃO CONFIGURADO":planPending?"CONFIGURADO · PLANO GRATUITO POR CONFIRMAR":quotaPending?"CONFIGURADO · QUOTA GRATUITA DO MODELO POR CONFIRMAR":!eligible.has(provider)?"CONFIGURADO · BLOQUEADO POR POLÍTICA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO";
+   return {configured:keylessProvider?true:configured,execution_enabled:keylessProvider||eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state,model_free_quota_confirmed:channels.length>0&&channels.every(item=>item.model_free_quota_confirmed),channels:modelState?.channels||null};
   };
   const geminiModelTestOptions=[
       {model:"gemini-3.8-flash",channel:"standard"},
