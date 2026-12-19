@@ -78,7 +78,9 @@ class MediaJobsAndTavilyMigrationTests(unittest.TestCase):
         source = (ROOT / "worker" / "media-jobs.js").read_text()
         self.assertIn("MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED", source)
         self.assertIn("provider_calls_enabled: false", source)
+        self.assertIn("if (depth > 8) return true;", source)
         self.assertIn("retention_expires_at", source)
+        self.assertIn("mediaJobsTable ? Number(results[11]?.meta?.changes || 0) : 0", (ROOT / "worker" / "retention.js").read_text())
 
 
 if __name__ == "__main__":
