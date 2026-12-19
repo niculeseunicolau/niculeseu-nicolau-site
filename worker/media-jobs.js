@@ -26,16 +26,31 @@ async function hashRequest(value) {
 export function mediaProviderGate(env = {}, operation, provider, model) {
   if (!OPERATIONS.has(operation)) return { enabled: false, reason: "MEDIA_OPERATION_UNSUPPORTED", provider_calls_enabled: false };
   if (!PROVIDERS.has(provider) || !String(model || "").trim()) return { enabled: false, reason: "MEDIA_PROVIDER_OR_MODEL_INVALID", provider_calls_enabled: false };
+  const billingFlag = provider.toUpperCase() + "_PAID_OVERAGE_DISABLED";
+  const quotaFlag = operation === "image_generation" ? "GEMINI_IMAGE_FREE_QUOTA_CONFIRMED"
+    : operation === "video_generation" ? "GEMINI_VIDEO_PAID_ACCESS_CONFIRMED"
+    : operation === "voice_generation" ? "GEMINI_TTS_FREE_QUOTA_CONFIRMED"
+    : operation === "transcription" ? "GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED" : "";
   return {
     enabled: false,
     state: "blocked",
     reason: "MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED",
     provider,
     model,
+    adapter_implemented: false,
     account_key_configured: provider === "gemini" ? Boolean(env.GEMINI_API_KEY) : provider === "zai" ? Boolean(env.ZAI_API_KEY) : Boolean(env.OPENROUTER_API_KEY),
-    paid_overage_disabled: false,
+    free_quota_or_paid_access_confirmed: quotaFlag ? String(env[quotaFlag] || "").toLowerCase() === "true" : false,
+    paid_overage_disabled: String(env[billingFlag] || "").toLowerCase() === "true",
     provider_calls_enabled: false
   };
+}
+
+function containsCredentialField(value, depth = 0) {
+  if (depth > 8 || !value || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, item]) =>
+    /(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret|authorization|credential)/i.test(key)
+    || containsCredentialField(item, depth + 1)
+  );
 }
 
 export function normalizeMediaJobRequest(body = {}) {
@@ -47,6 +62,7 @@ export function normalizeMediaJobRequest(body = {}) {
   const idempotencyKey = String(body.idempotency_key || "").trim();
   const input = body.input && typeof body.input === "object" && !Array.isArray(body.input) ? body.input : {};
   const inputJson = JSON.stringify(input);
+  if (containsCredentialField(input)) throw new Error("MEDIA_JOB_INPUT_MUST_NOT_CONTAIN_CREDENTIALS");
   const estimate = body.estimated_cost_micros == null ? null : Number(body.estimated_cost_micros);
   const maxAttempts = body.max_attempts == null ? 3 : Number(body.max_attempts);
   const currency = String(body.currency || "USD").trim().toUpperCase();
