@@ -47,3 +47,51 @@ test("media job request rejects unbounded retries and malformed idempotency keys
   assert.throws(() => normalizeMediaJobRequest({ ...base, idempotency_key: "x" }), /MEDIA_JOB_IDEMPOTENCY_KEY_REQUIRED/);
   assert.throws(() => normalizeMediaJobRequest({ ...base, input: { nested: { api_key: "never-store" } } }), /MEDIA_JOB_INPUT_MUST_NOT_CONTAIN_CREDENTIALS/);
 });
+
+test("media job idempotency handles a concurrent insert without duplicating work", async () => {
+  let idempotencyLookups = 0;
+  let requestHash = null;
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            if (sql.startsWith("SELECT id FROM agents")) {
+              return { first: async () => ({ id: "agent-producer" }) };
+            }
+            if (sql.includes("WHERE idempotency_key=?")) {
+              return {
+                first: async () => {
+                  idempotencyLookups += 1;
+                  return idempotencyLookups === 1 ? null : {
+                    id: "existing-job",
+                    request_hash: requestHash,
+                    status: "blocked",
+                    blocked_reason: "MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED"
+                  };
+                }
+              };
+            }
+            if (sql.startsWith("INSERT INTO media_generation_jobs")) {
+              requestHash = args[13];
+              return { run: async () => { throw new Error("UNIQUE constraint failed: media_generation_jobs.idempotency_key"); } };
+            }
+            throw new Error("UNEXPECTED_SQL");
+          }
+        };
+      }
+    }
+  };
+  const result = await createMediaGenerationJob(env, {
+    operation: "image_generation",
+    agent_code: "PRODUCER",
+    step_key: "reference_image",
+    provider: "gemini",
+    model_id: "candidate",
+    idempotency_key: "same-request-0001",
+    input: { prompt: "Reference" }
+  }, "founder");
+  assert.equal(result.id, "existing-job");
+  assert.equal(result.reused, true);
+  assert.equal(result.provider_calls_enabled, false);
+});
