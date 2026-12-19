@@ -122,7 +122,7 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertNotIn('researchBlocked:!env.TAVILY_API_KEY', worker)
         self.assertNotIn('RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY', worker)
         self.assertIn('keylessProvider||eligible.has(provider)', worker)
-        self.assertIn('KEYLESS · DISPONÍVEL · NÃO TESTADO', worker)
+        self.assertIn('KEYLESS · DISPONÍVEL · TESTE PENDENTE', worker)
 
     def test_agent_search_and_manual_integration_test_use_keyless_with_guarded_account_fallback(self):
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
@@ -138,7 +138,10 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertIn('"X-Tavily-Access-Mode": "keyless"', tavily)
         self.assertIn('env?.TAVILY_FREE_QUOTA_CONFIRMED === "true"', tavily)
         self.assertIn('env?.TAVILY_PAID_OVERAGE_DISABLED === "true"', tavily)
-        self.assertIn('if (!error?.quotaExceeded || !canUseAccountKey) throw error;', tavily)
+        self.assertIn('if (!error?.quotaExceeded || !canUseAccountKey)', tavily)
+        self.assertIn('error.access_mode = "keyless"', tavily)
+        self.assertIn('fallbackError.access_mode = "free_api_key"', tavily)
+        self.assertIn('access_mode:provider==="tavily"?(e?.access_mode||providerTestAccessMode):null', worker)
 
 
 if __name__ == "__main__":
