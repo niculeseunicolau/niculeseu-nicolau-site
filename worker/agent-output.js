@@ -40,6 +40,8 @@ const DELIVERY_TYPE_ALIASES = Object.freeze({
   customer_operation: "crm_operation",
   research: "analysis",
   research_brief: "analysis",
+  research_ideation: "analysis",
+  briefing_diario: "analysis",
   ideation: "analysis",
   idea_bank: "analysis",
   media_analysis: "analysis",
@@ -92,7 +94,7 @@ function extractObject(source) {
 }
 
 function normalizeType(value) {
-  const key = typeof value === "string" ? value.trim().toLowerCase().replace(/[\s-]+/g, "_") : "";
+  const key = typeof value === "string" ? value.trim().toLowerCase().replace(/[\\s-]+/g, "_") : "";
   if (DELIVERY_TYPES.has(key)) return { type: key, changed: false };
   if (DELIVERY_TYPE_ALIASES[key]) return { type: DELIVERY_TYPE_ALIASES[key], changed: true };
   throw new Error("AGENT_DELIVERABLE_TYPE_INVALID: " + (key || "missing"));
