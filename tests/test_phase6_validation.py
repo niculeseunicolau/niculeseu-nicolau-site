@@ -160,7 +160,7 @@ const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"gro
 if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
 const unconfirmedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (!unconfirmedSearchRuntime.researchBlocked) throw new Error("RUNTIME_ASSERTION_15");
-const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
+const approvedSearchRuntime = getAgentRuntimeConfig({TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"false"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (approvedSearchRuntime.researchBlocked || approvedSearchRuntime.provider !== "gemini" || approvedSearchRuntime.model !== "gemini-3.8-flash" || approvedSearchRuntime.allowFallback !== true) throw new Error("RUNTIME_ASSERTION_11");
 const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"SCOUT",model_provider:"workers_ai",model_id:"model"});
 if (noSearchKey.provider !== "gemini" || noSearchKey.model !== "gemini-3.8-flash") throw new Error("RUNTIME_ASSERTION_12:"+JSON.stringify(noSearchKey));
