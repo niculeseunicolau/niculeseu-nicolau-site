@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mediaProviderGate, normalizeMediaJobRequest } from "../worker/media-jobs.js";
+import { mediaProviderGate, normalizeMediaJobRequest, createMediaGenerationJob } from "../worker/media-jobs.js";
 
 test("media provider gate remains closed even when credentials and flags exist", () => {
   const env = {
