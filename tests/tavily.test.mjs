@@ -5,7 +5,8 @@ import {
   normalizeTavilyUrl,
   normalizeTavilyUrls,
   buildTavilyExtractResult,
-  validateTavilySearchQuery
+  validateTavilySearchQuery,
+  searchTavilyDocs
 } from "../worker/tavily.js";
 
 test("Tavily Search uses keyless access before any account key", async () => {
@@ -66,4 +67,21 @@ test("Tavily Extract preserves per-URL failures alongside successful results", (
 test("Tavily search query has bounded length", () => {
   assert.equal(validateTavilySearchQuery("  market Angola  "), "market Angola");
   assert.throws(() => validateTavilySearchQuery("x"), /WEB_SEARCH_QUERY_INVALID/);
+});
+
+test("Tavily documentation lookup uses its .well-known Markdown search endpoint without credentials", async () => {
+  let captured;
+  const result = await searchTavilyDocs("Tavily Extract API", async (url, options) => {
+    captured = { url, options };
+    return new Response("# Extract docs\\nOfficial reference", { status: 200, headers: { "Content-Type": "text/markdown" } });
+  });
+  const parsed = new URL(captured.url);
+  assert.equal(parsed.origin, "https://docs.tavily.com");
+  assert.equal(parsed.pathname, "/.well-known/search");
+  assert.equal(parsed.searchParams.get("q"), "Tavily Extract API");
+  assert.equal(captured.options.method, "GET");
+  assert.equal(captured.options.headers.Accept, "text/markdown");
+  assert.equal(captured.options.headers.Authorization, undefined);
+  assert.equal(result.format, "markdown");
+  assert.match(result.content, /Official reference/);
 });
