@@ -46,6 +46,13 @@ test("Tavily Search and Extract are available keyless without enabling account-k
  assert.deepEqual(filterChannelTools(tools,"OPERATIONS","standard",{TAVILY_API_KEY:"set",TAVILY_FREE_QUOTA_CONFIRMED:"false",TAVILY_PAID_OVERAGE_DISABLED:"false"}),tools);
 });
 
+test("Tavily documentation search is available only to research agents",()=>{
+ const tools=[{tool_key:"tavily.docs.search"}];
+ assert.deepEqual(filterChannelTools(tools,"SCOUT","standard",{}),tools);
+ assert.deepEqual(filterChannelTools(tools,"RESEARCH","advanced",{}),tools);
+ assert.deepEqual(filterChannelTools(tools,"PRODUCER","advanced",{}),[]);
+});
+
 test("negotiation and community agents may read consented customer conversations",()=>{
  const tools=[{tool_key:"customer.conversation.read"}];
  assert.deepEqual(filterChannelTools(tools,"SALES","standard",{}),tools);
