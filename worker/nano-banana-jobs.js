@@ -24,7 +24,11 @@ export function validateNanoBananaOutputUrl(value, env = {}) {
     host === "localhost" || host.endsWith(".local") ||
     /^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) ||
     host.includes(":")
-  ) throw new Error("NANOBANANA_RESULT_HOST_NOT_ALLOWED");
+  ) {
+    const error = new Error("NANOBANANA_RESULT_HOST_NOT_ALLOWED");
+    error.output_host = host;
+    throw error;
+  }
   return url;
 }
 
@@ -178,6 +182,7 @@ export async function handleNanoBananaJobRequest({ env, request, url, session, j
     }
     const readiness = nanoBananaReadiness(env);
     if (!readiness.ready) return reply(json, { error: readiness.reason, readiness }, 503);
+    if (safeHostList(env).length === 0) return reply(json, { error: "NANOBANANA_OUTPUT_HOST_ALLOWLIST_REQUIRED", detail: "Configure os domínios HTTPS exactos de saída antes de autorizar uma geração cobrada." }, 503);
     const bucket = resolveMediaBucket(env);
     if (!bucket || typeof bucket.put !== "function" || typeof bucket.get !== "function") {
       return reply(json, { error: "MEDIA_STORAGE_NOT_CONFIGURED" }, 503);
@@ -276,7 +281,7 @@ export async function handleNanoBananaJobRequest({ env, request, url, session, j
     } catch (error) {
       const code = String(error?.message || error);
       await markJobError(env, id, code, code);
-      return reply(json, { id, status: "validating", error: code, retry_allowed: true, note: "O resultado remoto foi preservado no registo do trabalho; repetir esta verificação não cria uma nova geração." }, 503);
+      return reply(json, { id, status: "validating", error: code, output_host: error?.output_host || null, retry_allowed: true, note: "O resultado remoto foi preservado no registo do trabalho; repetir esta verificação não cria uma nova geração." }, 503);
     }
   }
   return reply(json, { error: "METHOD_NOT_ALLOWED" }, 405);
