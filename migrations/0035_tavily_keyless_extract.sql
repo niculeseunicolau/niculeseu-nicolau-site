@@ -18,6 +18,18 @@ INSERT OR IGNORE INTO agent_tool_permissions
 SELECT id,'web.extract','allow',1,'{"max_urls":5,"public_http_https_only":true}','founder'
 FROM agents WHERE status='active' AND code IN ('SCOUT','RESEARCH');
 
+INSERT OR IGNORE INTO agent_tool_catalog
+ (tool_key,category,description,input_schema_json,risk_level,requires_human_approval,enabled)
+VALUES
+ ('tavily.docs.search','research','Pesquisar a documentação oficial do Tavily pelo índice .well-known/search, devolvendo Markdown. Não é a API de pesquisa web.',
+  '{"type":"object","properties":{"query":{"type":"string","minLength":4,"maxLength":400}},"required":["query"],"additionalProperties":false}',
+  'low',0,1);
+
+INSERT OR IGNORE INTO agent_tool_permissions
+ (agent_id,tool_key,permission,enabled,scope_json,granted_by)
+SELECT id,'tavily.docs.search','allow',1,'{"documentation_domain":"docs.tavily.com"}','founder'
+FROM agents WHERE status='active' AND code IN ('SCOUT','RESEARCH');
+
 INSERT OR IGNORE INTO d1_migrations(migration_id,checksum,description)
 VALUES('0035_tavily_keyless_extract',NULL,
  'Enables Tavily keyless Search and Extract for research agents; account-key fallback is gated by explicit free-quota and paid-overage protections.');
