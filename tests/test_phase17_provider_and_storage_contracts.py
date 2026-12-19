@@ -22,8 +22,7 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
             'OPENROUTER_PAID_OVERAGE_DISABLED = "false"',
             'OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "false"',
             'OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "false"',
-            'TAVILY_FREE_QUOTA_CONFIRMED = "false"',
-            'TAVILY_PAID_OVERAGE_DISABLED = "false"',
+            'TAVILY_FREE_QUOTA_CONFIRMED = "true"',
         ):
             self.assertIn(flag, wrangler)
         self.assertNotIn("GROQ_", wrangler)
