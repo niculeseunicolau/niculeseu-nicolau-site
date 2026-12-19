@@ -184,3 +184,22 @@ test("preserves source provenance and prohibits tools during synthesis", async (
   assert.ok(prompt.includes("https://example.test/a"));
   assert.match(prompt, /tool_calls como array vazio/);
 });
+
+
+test("normalizes whitespace and hyphens without deleting ordinary letters", () => {
+  for (const [input, expected] of [
+    ["research ideation", "analysis"],
+    ["research-ideation", "analysis"],
+    ["briefing diario", "analysis"],
+    ["social media post", "copy"]
+  ]) {
+    const plan = parseAgentActionPlan({
+      deliverable_type: input,
+      deliverable: DELIVERABLE,
+      tool_calls: [],
+      notes: []
+    });
+    assert.equal(plan.deliverable_type, expected, input);
+    assert.match(plan.deliverable, /apresenta/);
+  }
+});
