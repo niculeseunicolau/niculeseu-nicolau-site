@@ -51,6 +51,9 @@ export async function cleanupOperationalRetention(env) {
       ),
       env.DB.prepare(
         "DELETE FROM contact_rate_limits WHERE created_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')"
+      ),
+      env.DB.prepare(
+        "UPDATE media_generation_jobs SET input_json='{}',result_json=NULL,metadata_json='{}',error_text=NULL,object_key=NULL,provider_operation_id=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE retention_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') AND status IN ('completed','failed','blocked','cancelled','awaiting_approval') AND (input_json<>'{}' OR result_json IS NOT NULL OR metadata_json<>'{}' OR error_text IS NOT NULL OR object_key IS NOT NULL OR provider_operation_id IS NOT NULL)"
       )
     ]);
 
@@ -62,11 +65,12 @@ export async function cleanupOperationalRetention(env) {
       operational_events_deleted: Number(results[4]?.meta?.changes || 0),
       ai_conversations_deleted: Number(results[6]?.meta?.changes || 0),
       customer_conversations_deleted: Number(results[8]?.meta?.changes || 0),
-      leads_deleted: Number(results[9]?.meta?.changes || 0)
+      leads_deleted: Number(results[9]?.meta?.changes || 0),
+      media_jobs_redacted: Number(results[10]?.meta?.changes || 0)
     };
     await env.DB.prepare(
-      "UPDATE retention_runs SET tasks_archived=?,task_runs_redacted=?,tool_runs_redacted=?,department_messages_deleted=?,operational_events_deleted=?,ai_conversations_deleted=?,customer_conversations_deleted=?,leads_deleted=? WHERE run_date=?"
-    ).bind(counts.tasks_archived,counts.task_runs_redacted,counts.tool_runs_redacted,counts.department_messages_deleted,counts.operational_events_deleted,counts.ai_conversations_deleted,counts.customer_conversations_deleted,counts.leads_deleted,runDate).run();
+      "UPDATE retention_runs SET tasks_archived=?,task_runs_redacted=?,tool_runs_redacted=?,department_messages_deleted=?,operational_events_deleted=?,ai_conversations_deleted=?,customer_conversations_deleted=?,leads_deleted=?,media_jobs_redacted=? WHERE run_date=?"
+    ).bind(counts.tasks_archived,counts.task_runs_redacted,counts.tool_runs_redacted,counts.department_messages_deleted,counts.operational_events_deleted,counts.ai_conversations_deleted,counts.customer_conversations_deleted,counts.leads_deleted,counts.media_jobs_redacted,runDate).run();
     return { run_date: runDate, retention_days: RETENTION_DAYS, ...counts };
   } catch (error) {
     await env.DB.prepare("DELETE FROM retention_runs WHERE run_date=?").bind(runDate).run().catch(() => {});
