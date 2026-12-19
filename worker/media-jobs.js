@@ -38,7 +38,7 @@ export function mediaProviderGate(env = {}, operation, provider, model) {
   };
 }
 
-function validateRequest(body = {}) {
+export function normalizeMediaJobRequest(body = {}) {
   const operation = String(body.operation || "").trim();
   const agentCode = String(body.agent_code || "").trim().toUpperCase();
   const stepKey = String(body.step_key || "").trim();
@@ -66,7 +66,7 @@ function validateRequest(body = {}) {
 }
 
 export async function createMediaGenerationJob(env, body, requestedBy) {
-  const input = validateRequest(body);
+  const input = normalizeMediaJobRequest(body);
   const agent = await env.DB.prepare("SELECT id FROM agents WHERE code=? AND status='active'").bind(input.agentCode).first();
   if (!agent) throw new Error("MEDIA_JOB_AGENT_NOT_ACTIVE");
   const request = {
