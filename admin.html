@@ -1282,7 +1282,9 @@ async function loadMediaJobs(){
    const reason=job.blocked_reason==="MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED"?"Adaptador do fornecedor ainda não implementado; nenhuma chamada foi efectuada.":String(job.blocked_reason||job.error_text||"");
    const created=job.created_at?new Date(job.created_at).toLocaleString("pt-PT"):"";
    const canCancel=["blocked","queued","failed"].includes(job.status);
-   return '<div class="list-row"><div style="min-width:0"><strong>'+esc(labels[job.status]||job.status)+' · '+esc(job.operation)+'</strong><div class="muted">'+esc(job.agent_code)+' · '+esc(job.provider)+' / '+esc(job.model_id)+' · '+esc(job.step_key)+'</div><div class="muted">Tentativas '+esc(job.attempt_count)+'/'+esc(job.max_attempts)+' · Custo estimado '+cost+' · '+esc(created)+'</div>'+(reason?'<div class="media-analysis-state">'+esc(reason)+'</div>':'')+'</div><div style="display:flex;gap:6px;align-items:flex-start">'+(canCancel?'<button class="btn danger" type="button" data-media-job-cancel="'+esc(job.id)+'">Cancelar</button>':'')+'</div></div>';
+   const canApprove=job.provider==="nano_banana"&&job.status==="awaiting_approval";
+   const canCheck=job.provider==="nano_banana"&&["processing","validating"].includes(job.status);
+   return '<div class="list-row"><div style="min-width:0"><strong>'+esc(labels[job.status]||job.status)+' · '+esc(job.operation)+'</strong><div class="muted">'+esc(job.agent_code)+' · '+esc(job.provider)+' / '+esc(job.model_id)+' · '+esc(job.step_key)+'</div><div class="muted">Tentativas '+esc(job.attempt_count)+'/'+esc(job.max_attempts)+' · Custo estimado '+cost+' · '+esc(created)+'</div>'+(reason?'<div class="media-analysis-state">'+esc(reason)+'</div>':'')+'</div><div style="display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap">'+(canApprove?'<button class="btn primary" type="button" data-media-job-approve="'+esc(job.id)+'">Aprovar geração</button>':'')+(canCheck?'<button class="btn secondary" type="button" data-media-job-check="'+esc(job.id)+'">Consultar estado</button>':'')+(canCancel?'<button class="btn danger" type="button" data-media-job-cancel="'+esc(job.id)+'">Cancelar</button>':'')+'</div></div>';
   }).join("")||'<div class="empty">Ainda não existem trabalhos multimédia registados. Nenhuma geração foi iniciada.</div>';
  }catch(error){
   notice.textContent="Não foi possível consultar a fila de trabalhos: "+String(error?.message||error).slice(0,180);
@@ -1346,11 +1348,18 @@ async function uploadMediaFile(file,options={}){
 $("refreshMediaAssets").addEventListener("click",()=>{loadMediaAssets();loadMediaJobs()});
 $("refreshMediaJobs").addEventListener("click",loadMediaJobs);
 $("mediaJobRows").addEventListener("click",async event=>{
- const button=event.target.closest("[data-media-job-cancel]");
+ const button=event.target.closest("[data-media-job-approve],[data-media-job-check],[data-media-job-cancel]");
  if(!button)return;
+ const approveId=button.dataset.mediaJobApprove,checkId=button.dataset.mediaJobCheck,cancelId=button.dataset.mediaJobCancel;
+ if(approveId&&!confirm("Aprovar uma geração Nano Banana? Esta operação pode consumir créditos do fornecedor e não pode ser repetida automaticamente. Confirme apenas se a conta estiver protegida contra cobranças adicionais."))return;
  button.disabled=true;
- try{await req("/api/admin/media-jobs/"+encodeURIComponent(button.dataset.mediaJobCancel)+"/cancel",{method:"POST",body:"{}"});await loadMediaJobs()}
- catch(error){$("mediaJobNotice").textContent="Não foi possível cancelar o trabalho: "+String(error?.message||error).slice(0,180);button.disabled=false}
+ try{
+  if(approveId)await req("/api/admin/media-jobs/"+encodeURIComponent(approveId)+"/approve",{method:"POST",body:JSON.stringify({approve:true})});
+  else if(checkId)await req("/api/admin/media-jobs/"+encodeURIComponent(checkId)+"/check",{method:"POST",body:"{}"});
+  else await req("/api/admin/media-jobs/"+encodeURIComponent(cancelId)+"/cancel",{method:"POST",body:"{}"});
+  await loadMediaJobs();
+  if(approveId)$("mediaJobNotice").textContent="Aprovação registada. A geração foi iniciada uma única vez; consulte o estado manualmente.";
+ }catch(error){$("mediaJobNotice").textContent="Não foi possível executar a acção: "+String(error?.message||error).slice(0,180);button.disabled=false}
 });
 $("mediaFile").addEventListener("change",()=>{mediaUploadRequestId=$("mediaFile").files?.[0]?crypto.randomUUID():""});
 $("mediaUploadForm").addEventListener("submit",async event=>{
