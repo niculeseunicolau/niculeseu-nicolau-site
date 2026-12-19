@@ -150,6 +150,16 @@ export function validateTavilyExtractQuery(value) {
  */
 export async function searchTavilyDocs(value, fetchImpl = fetch) {
   const query = validateTavilySearchQuery(value);
+  const indexUrl = "https://docs.tavily.com/llms.txt";
+  const indexResponse = await fetchImpl(indexUrl, {
+    method: "GET",
+    headers: { Accept: "text/plain" },
+    signal: AbortSignal.timeout(15000)
+  });
+  const documentationIndex = String(await indexResponse.text()).trim();
+  if (!indexResponse.ok) throw new Error("TAVILY_DOCS_INDEX_HTTP_" + indexResponse.status);
+  if (!documentationIndex) throw new Error("TAVILY_DOCS_INDEX_EMPTY");
+
   const url = new URL("https://docs.tavily.com/.well-known/search");
   url.searchParams.set("q", query);
   const response = await fetchImpl(url.toString(), {
@@ -163,6 +173,8 @@ export async function searchTavilyDocs(value, fetchImpl = fetch) {
   return {
     provider: "tavily_documentation",
     query,
+    documentation_index_url: indexUrl,
+    documentation_index: documentationIndex.slice(0, 6000),
     endpoint: url.toString(),
     format: "markdown",
     content: content.slice(0, 16000)
