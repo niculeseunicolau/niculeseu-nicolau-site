@@ -2183,11 +2183,11 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     const validatedSearch=buildTavilySearchResult(searchResponse.data,"Pechoty connectivity verification",searchResponse.access_mode);
     const extractUrls=["https://docs.tavily.com/llms.txt"];
     const extractResponse=await requestTavily(env,"/extract",{urls:extractUrls,extract_depth:"basic",format:"markdown",include_usage:true});
-    const validatedExtract=buildTavilyExtractResult(extractResponse.data,extractUrls,"",extractResponse.access_mode);
-    if(!validatedExtract.results.length)throw new Error("TAVILY_EXTRACT_TEST_NO_CONTENT");
     const accessModes=[searchResponse.access_mode,extractResponse.access_mode];
     const accessMode=accessModes.every(mode=>mode==="keyless")?"keyless":accessModes.every(mode=>mode==="free_api_key")?"free_api_key":"mixed";
     providerTestAccessMode=accessMode;
+    const validatedExtract=buildTavilyExtractResult(extractResponse.data,extractUrls,"",extractResponse.access_mode);
+    if(!validatedExtract.results.length)throw new Error("TAVILY_EXTRACT_TEST_NO_CONTENT");
     await recordProviderHealth(env,"tavily","standard",true,Date.now()-testStartedAt);
     await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste Tavily Search e Extract concluído com conteúdo real",payload:{provider:"tavily",search_result_count:validatedSearch.results.length,extract_result_count:validatedExtract.results.length,access_mode:accessMode,search_access_mode:searchResponse.access_mode,extract_access_mode:extractResponse.access_mode}});
     return json({ok:true,provider:"tavily",model:"search-basic+extract-basic",access_mode:accessMode,search_access_mode:searchResponse.access_mode,extract_access_mode:extractResponse.access_mode,response:"Search e Extract concluídos; "+validatedSearch.results.length+" resultado(s) de pesquisa e "+validatedExtract.results.length+" extracção(ões)."});
