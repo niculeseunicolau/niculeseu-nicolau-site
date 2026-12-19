@@ -27,7 +27,7 @@ class MediaJobsAndTavilyMigrationTests(unittest.TestCase):
             INSERT INTO agent_tool_catalog(tool_key,category,description,input_schema_json,risk_level,requires_human_approval,enabled)
             VALUES('web.search','research','old','{}','low',0,1);
             INSERT INTO agents(id,code,status) VALUES
-                ('scout','SCOUT','active'),('research','RESEARCH','active'),('sales','SALES','active');
+                ('advisor','FOUNDER_ADVISOR','active'),('scout','SCOUT','active'),('research','RESEARCH','active'),('operations','OPERATIONS','active'),('sales','SALES','active');
         """)
         migration = (ROOT / "migrations" / "0035_tavily_keyless_extract.sql").read_text()
         db.executescript(migration)
@@ -35,7 +35,7 @@ class MediaJobsAndTavilyMigrationTests(unittest.TestCase):
         grants = db.execute("SELECT agent_id FROM agent_tool_permissions WHERE tool_key='web.extract' ORDER BY agent_id").fetchall()
         self.assertEqual(extract[0], 1)
         self.assertIn('"maxItems":5', extract[1])
-        self.assertEqual([row[0] for row in grants], ["research", "scout"])
+        self.assertEqual([row[0] for row in grants], ["advisor", "operations", "research", "scout"])
         docs_tool = db.execute("SELECT enabled,description FROM agent_tool_catalog WHERE tool_key='tavily.docs.search'").fetchone()
         docs_grants = db.execute("SELECT COUNT(*) FROM agent_tool_permissions WHERE tool_key='tavily.docs.search'").fetchone()[0]
         self.assertEqual(docs_tool[0], 1)
