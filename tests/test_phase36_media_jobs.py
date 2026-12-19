@@ -74,6 +74,15 @@ class MediaJobsAndTavilyMigrationTests(unittest.TestCase):
                 VALUES ('job-2','PRODUCER','image_generation','reference','gemini','candidate','imaginary','idem-000002','hash','founder')
             """)
 
+    def test_media_job_console_is_embedded_in_existing_media_studio(self):
+        admin = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn('id="mediaJobRows"', admin)
+        self.assertIn('id="refreshMediaJobs"', admin)
+        self.assertIn('async function loadMediaJobs()', admin)
+        self.assertIn('req("/api/admin/media-jobs?limit=50")', admin)
+        self.assertIn('data-media-job-cancel', admin)
+        self.assertIn('if(page==="media"){loadMediaAssets();loadMediaJobs();}', admin)
+
     def test_media_provider_gate_is_explicitly_fail_closed(self):
         source = (ROOT / "worker" / "media-jobs.js").read_text()
         self.assertIn("MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED", source)
