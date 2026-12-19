@@ -111,6 +111,8 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertIn('access_mode:String(payload.access_mode||"").toLowerCase()||null', worker)
         self.assertIn('last?.access_mode==="keyless"&&last?.status==="success"', worker)
         self.assertIn('KEYLESS · DISPONÍVEL · TESTE PENDENTE', worker)
+        self.assertIn('CHAVE DE CONTA TESTADA · KEYLESS PENDENTE', worker)
+        self.assertIn('access_mode:provider==="tavily"?(e?.access_mode||providerTestAccessMode):null', worker)
         self.assertIn('keyless_tested:tavilyStatus.tested', worker)
         self.assertNotIn('state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS"', worker)
 
