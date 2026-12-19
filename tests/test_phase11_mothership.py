@@ -52,14 +52,15 @@ assert(providerBillingIsFree({...geminiFreeWithoutDataPolicy, GEMINI_FREE_TIER_D
 const tools = [
   {tool_key:"knowledge.search"},
   {tool_key:"web.search"},
+  {tool_key:"web.extract"},
   {tool_key:"crm.lead.create"},
   {tool_key:"image.generate"},
   {tool_key:"audio.transcribe"}
 ];
-const scoutWithoutFreeControls = filterChannelTools(tools, "SCOUT", "standard", {TAVILY_API_KEY:"configured"});
-assert(scoutWithoutFreeControls.map(x=>x.tool_key).join(",") === "knowledge.search", "Tavily must stay blocked until its free quota and paid-overage controls are confirmed");
-const scoutStandard = filterChannelTools(tools, "SCOUT", "standard", {TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"});
-assert(scoutStandard.map(x=>x.tool_key).join(",") === "knowledge.search,web.search", "SCOUT may use web search only under confirmed free-only policy");
+const scoutKeyless = filterChannelTools(tools, "SCOUT", "standard", {});
+assert(scoutKeyless.map(x=>x.tool_key).join(",") === "knowledge.search,web.search,web.extract", "SCOUT must have keyless Tavily Search and Extract without account credentials");
+const scoutStandard = filterChannelTools(tools, "SCOUT", "standard", {TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"false",TAVILY_PAID_OVERAGE_DISABLED:"false"});
+assert(scoutStandard.map(x=>x.tool_key).join(",") === "knowledge.search,web.search,web.extract", "keyless Tavily must not depend on account-key billing flags");
 const producerAdvanced = filterChannelTools(tools, "PRODUCER", "advanced", {});
 assert(producerAdvanced.map(x=>x.tool_key).join(",") === "knowledge.search", "unimplemented image/audio tools must not be exposed");
 const producerPreparation = filterChannelTools(tools.concat([{tool_key:"media.prepare_video"},{tool_key:"document.create"}]), "PRODUCER", "advanced", {});
