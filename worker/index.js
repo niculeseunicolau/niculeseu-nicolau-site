@@ -1071,6 +1071,11 @@ async function processScheduledTasks(env,cron){
   return {error:String(error?.message||error).slice(0,180)};
  });
  if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour,minute,retention};
+ const executionPolicy=agentExecutionPolicy(env);
+ const mediaCleanup=await expireStaleMediaUploads(env,{mediaBucket:resolveMediaBucket(env),logEvent});
+ if(!executionPolicy.automations&&!executionPolicy.schedulerExecution){
+  return {processed:0,tasks:[],automation:{status:"paused",queued:0,reused:0,skipped:0,reason:"AGENT_AUTOMATIONS_ENABLED is not true"},media_cleanup:mediaCleanup,retention,maintenance_only:true,reason:"agent_execution_disabled"};
+ }
  
  const executionPolicy=agentExecutionPolicy(env);
  const automationEnabled=executionPolicy.automations;
