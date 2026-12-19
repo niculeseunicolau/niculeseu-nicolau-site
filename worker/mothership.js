@@ -221,7 +221,6 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (UNIMPLEMENTED_TOOLS.has(key)) return false; // Not exposed until a real handler and storage path exist.
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
-    if (["web.search", "web.extract"].includes(key) && !tavilyFreeOnlyAllowed(env)) return false;
     if (["image.generate", "audio.transcribe"].includes(key) && !env.MEDIA_BUCKET) return false;
     return true;
   });
@@ -282,8 +281,3 @@ export function describeMothershipStatus(env, registry, modelResolver) {
   };
 }
 
-export function tavilyFreeOnlyAllowed(env = {}) {
-  // Search and Extract are available through Tavily keyless access by default.
-  // The API-key fallback is separately gated by both free-plan and no-overage flags.
-  return true;
-}
