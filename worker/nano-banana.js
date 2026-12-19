@@ -12,7 +12,8 @@ export function nanoBananaReadiness(env = {}) {
   const freeCreditsConfirmed = flag(env.NANOBANANA_FREE_CREDITS_CONFIRMED);
   const paidOverageDisabled = flag(env.NANOBANANA_PAID_OVERAGE_DISABLED);
   const imageEnabled = flag(env.NANOBANANA_IMAGE_ENABLED);
-  const ready = apiKeyConfigured && freeCreditsConfirmed && paidOverageDisabled && imageEnabled;
+  const executionApproved = flag(env.NANOBANANA_EXECUTION_APPROVED);
+  const ready = apiKeyConfigured && freeCreditsConfirmed && paidOverageDisabled && imageEnabled && executionApproved;
   return {
     provider: "nano_banana",
     model: MODEL,
@@ -21,12 +22,14 @@ export function nanoBananaReadiness(env = {}) {
     free_credits_confirmed: freeCreditsConfirmed,
     paid_overage_disabled: paidOverageDisabled,
     image_enabled: imageEnabled,
+    execution_approved: executionApproved,
     ready,
     provider_calls_enabled: false,
     reason: !apiKeyConfigured ? "NANOBANANA_API_KEY_MISSING"
       : !freeCreditsConfirmed ? "NANOBANANA_FREE_CREDITS_NOT_CONFIRMED"
       : !paidOverageDisabled ? "NANOBANANA_PAID_OVERAGE_NOT_DISABLED"
       : !imageEnabled ? "NANOBANANA_IMAGE_FEATURE_DISABLED"
+      : !executionApproved ? "NANOBANANA_EXECUTION_APPROVAL_REQUIRED"
       : "NANOBANANA_EXECUTION_ROUTE_NOT_ENABLED"
   };
 }
@@ -49,7 +52,7 @@ export function normalizeNanoBananaImageInput(input = {}) {
   const normalizedImages = images.map(value => {
     let url;
     try { url = new URL(String(value)); } catch { throw new Error("NANOBANANA_REFERENCE_IMAGE_URL_INVALID"); }
-    if (url.protocol !== "https:" || url.username || url.password || url.port || !url.hostname || url.hostname === "localhost" || url.hostname.endsWith(".local")) {
+    if (url.protocol !== "https:" || url.username || url.password || url.port || !url.hostname || url.hostname === "localhost" || url.hostname.endsWith(".local") || /^\\[?[0-9a-f:.]+\\]?$/i.test(url.hostname)) {
       throw new Error("NANOBANANA_REFERENCE_IMAGE_URL_INVALID");
     }
     return url.toString();
