@@ -24,6 +24,31 @@ class Phase21CommandCenterTests(unittest.TestCase):
         permissions = self.worker.split("function permissionFor", 1)[1].split("async function logSecurity", 1)[0]
         self.assertIn('if(m==="GET"&&path==="/api/admin/command-center")return "overview.read";', permissions)
 
+    def test_command_center_checks_the_complete_migration_chain_through_0034(self):
+        route = self.worker.split('if(url.pathname==="/api/admin/command-center"', 1)[1].split(
+            'if(url.pathname==="/api/admin/overview"', 1
+        )[0]
+        for migration in (
+            "0019_operational_archive_editorial_and_retry_recovery",
+            "0020_social_hub_dispatch",
+            "0021_event_driven_read_tools",
+            "0022_public_repository_read_tool",
+            "0023_provider_usage_daily_telemetry",
+            "0024_reusable_production_pipelines",
+            "0025_owned_media_assets",
+            "0026_unified_media_library",
+            "0027_provider_resilience",
+            "0028_openrouter_provider_usage",
+            "0029_tigris_storage_usage",
+            "0030_specialist_agents_and_workflows",
+            "0031_founder_personal_advisor",
+            "0032_operational_retention_traffic_and_governance",
+            "0033_traffic_attribution_and_campaigns",
+            "0034_provider_health_openrouter",
+        ):
+            self.assertIn(migration, route)
+        self.assertIn("requiredMigrations.filter(id=>!appliedMigrations.has(id))", route)
+
     def test_endpoint_handles_pending_media_migrations(self):
         route = self.worker.split('if(url.pathname==="/api/admin/command-center"', 1)[1].split(
             'if(url.pathname==="/api/admin/overview"', 1
