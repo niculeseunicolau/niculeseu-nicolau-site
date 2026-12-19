@@ -7,6 +7,12 @@ SOURCE = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
 
 
 class HealthReadinessTests(unittest.TestCase):
+    def test_disabled_scheduler_and_automations_do_not_degrade_health(self):
+        self.assertIn('const automationEnabled=String(env.AGENT_AUTOMATIONS_ENABLED||"").toLowerCase()==="true"&&String(env.AGENT_SCHEDULER_EXECUTION_ENABLED||"").toLowerCase()==="true";', SOURCE)
+        self.assertIn('phase30_automation:!automationEnabled?"disabled_by_policy":Number(automationSchedules?.total||0)>0?"ready":"pending"', SOURCE)
+        self.assertIn('...(checks.phase30_automation==="pending"?["phase30_automation"]:[])', SOURCE)
+        self.assertNotIn('checks.phase30_automation!=="ready"', SOURCE)
+
     def test_health_checks_every_migration_after_social_hub(self):
         for migration in (
             "0021_event_driven_read_tools",
