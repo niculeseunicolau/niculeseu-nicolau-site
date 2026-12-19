@@ -183,7 +183,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
  const retryWorkflow=p.length===8&&p[1]==="api"&&p[2]==="admin"&&p[3]==="media-library"&&p[4]==="assets"&&p[6]==="analyze"&&p[7]==="retry"&&request.method==="POST";
  if(!start&&!part&&!complete&&!list&&!content&&!remove&&!getDrafts&&!editDraft&&!reviewDraft&&!retryWorkflow&&!verifyIntegrity)return null;
  if(!session||session.role!=="founder"||!session.actor_id)return reply(json,{error:"FOUNDER_SESSION_REQUIRED"},403);
- if(!list&&(!mediaBucket||typeof mediaBucket.createMultipartUpload!=="function"))return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED",detail:"O armazenamento privado não está configurado ou não está ligado ao Worker."},503);
+ if((start||part||complete||content)&&(!mediaBucket||typeof mediaBucket.createMultipartUpload!=="function"))return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED",detail:"O armazenamento privado não está configurado ou não está ligado ao Worker."},503);
  const owner=String(session.actor_id);
  if(start){
   let body;try{body=await request.json()}catch{return reply(json,{error:"INVALID_JSON"},400)}
@@ -332,11 +332,11 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='media_library_assets'").first();
   const migrationReady=Boolean(schema?.name);
   const rows=migrationReady
-   ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,sha256,status,parent_asset_id,is_derived,metadata_json,created_at,updated_at FROM media_library_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 200").bind(owner).all()
+   ?await env.DB.prepare("SELECT a.id,a.kind,a.content_type,a.original_filename,a.size_bytes,a.sha256,a.status,a.parent_asset_id,a.is_derived,a.metadata_json,a.created_at,a.updated_at,ma.status AS analysis_status,t.status AS analysis_task_status,t.last_error AS analysis_task_error FROM media_library_assets a LEFT JOIN media_asset_analyses ma ON ma.asset_id=a.id LEFT JOIN tasks t ON t.id=ma.task_id WHERE a.owner_id=? AND a.status<>'deleted' ORDER BY a.created_at DESC LIMIT 200").bind(owner).all()
    :{results:[]};
   const legacy=await env.DB.prepare("SELECT id,kind,content_type,size_bytes,status,created_at FROM media_assets WHERE owner_id=? AND status<>'deleted' ORDER BY created_at DESC LIMIT 100").bind(owner).all().catch(()=>({results:[]}));
   const storageReady=migrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function");
-  return reply(json,{assets:rows.results||[],legacy_assets:legacy.results||[],migration_ready:migrationReady,required_migration:migrationReady?null:"0026_unified_media_library",storage_ready:storageReady,upload_limits:LIMITS},200);
+  const assets=(rows.results||[]).map(row=>{const metadata=parse(row.metadata_json,{}),taskStatus=String(row.analysis_task_status||"");if(taskStatus==="failed"||taskStatus==="cancelled"||row.analysis_status==="failed"){metadata.analysis={...(metadata.analysis||{}),state:"failed",reason:row.analysis_task_error||"MEDIA_ANALYSIS_FAILED",reason_label:"A análise não foi concluída. Consulte os detalhes ou elimine o registo falhado."};}else if(taskStatus==="in_progress"){metadata.analysis={...(metadata.analysis||{}),state:"running",reason:null,reason_label:"Análise em execução."};}else if(taskStatus==="completed"&&row.analysis_status!=="approved"){metadata.analysis={...(metadata.analysis||{}),state:"needs_review",reason:null,reason_label:"Análise concluída e aguarda revisão."};}else if(taskStatus==="pending"||row.analysis_status==="queued"){metadata.analysis={...(metadata.analysis||{}),state:"queued",reason:null,reason_label:"Análise encaminhada para a fila."};}const {analysis_status,analysis_task_status,analysis_task_error,...asset}=row;return {...asset,metadata_json:JSON.stringify(metadata)};});return reply(json,{assets,legacy_assets:legacy.results||[],migration_ready:migrationReady,required_migration:migrationReady?null:"0026_unified_media_library",storage_ready:storageReady,upload_limits:LIMITS},200);
  }
  if(content){
   if(asset.status!=="stored")return reply(json,{error:"MEDIA_ASSET_NOT_AVAILABLE"},404);
@@ -353,14 +353,17 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   try{await audit(logSecurity,env,session,"media.asset_delete_requested",asset,request.headers.get("X-Request-Id"),{previous_status:asset.status})}
   catch{return reply(json,{error:"MEDIA_AUDIT_PERSISTENCE_FAILED"},503)}
   if(asset.status==="pending_upload"&&asset.upload_id){
+   if(!mediaBucket||typeof mediaBucket.resumeMultipartUpload!=="function")return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED"},503);
    try{await mediaBucket.resumeMultipartUpload(asset.object_key,asset.upload_id).abort()}catch{return reply(json,{error:"MEDIA_UPLOAD_ABORT_FAILED"},503)}
   }
   if(asset.status==="stored"||asset.status==="quarantined"){
+   if(!mediaBucket||typeof mediaBucket.delete!=="function")return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED"},503);
    await env.DB.prepare("UPDATE media_library_assets SET status='quarantined',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status IN ('stored','quarantined')").bind(asset.id,owner).run();
    try{await mediaBucket.delete(asset.object_key)}catch(error){return reply(json,{error:"MEDIA_DELETE_RECOVERY_REQUIRED",detail:String(error.message||error).slice(0,160)},503)}
   }
-  const changed=await env.DB.prepare("UPDATE media_library_assets SET status='deleted',upload_id=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status IN ('pending_upload','quarantined','failed')").bind(asset.id,owner).run();
+  const changed=await env.DB.prepare("UPDATE media_library_assets SET status='deleted',upload_id=NULL,upload_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status IN ('pending_upload','quarantined','failed')").bind(asset.id,owner).run();
   if(Number(changed.meta?.changes||0)!==1)return reply(json,{error:"MEDIA_DELETE_STATE_CONFLICT"},409);
+  await env.DB.prepare("DELETE FROM media_library_upload_parts WHERE asset_id=?").bind(asset.id).run();
   try{await audit(logSecurity,env,session,"media.asset_deleted",asset,request.headers.get("X-Request-Id"),{previous_status:asset.status})}
   catch{return reply(json,{error:"MEDIA_DELETE_AUDIT_RECONCILIATION_REQUIRED",asset_status:"deleted"},503)}
   return reply(json,{asset:{id:asset.id,status:"deleted"},reused:false},200);
