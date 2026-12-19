@@ -1,4 +1,13 @@
 import { dependencyReadySql } from "./dependency-gates.js";
+
+export function agentExecutionPolicy(env = {}) {
+  const enabled = key => String(env[key] || "").toLowerCase() === "true";
+  return {
+    automations: enabled("AGENT_AUTOMATIONS_ENABLED"),
+    schedulerExecution: enabled("AGENT_SCHEDULER_EXECUTION_ENABLED"),
+    automaticRecovery: enabled("AGENT_AUTO_RECOVERY_ENABLED")
+  };
+}
 function localClock(now, timezone) {
   const formatter = new Intl.DateTimeFormat("en-US", {
     timeZone: timezone || "Africa/Luanda",

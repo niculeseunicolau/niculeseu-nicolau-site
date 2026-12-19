@@ -23,6 +23,10 @@ persist = true
 enabled = true
 
 [vars]
+# Agent work is founder-triggered until provider routing and deliverable validation are explicitly approved.
+AGENT_AUTOMATIONS_ENABLED = "false"
+AGENT_SCHEDULER_EXECUTION_ENABLED = "false"
+AGENT_AUTO_RECOVERY_ENABLED = "false"
 GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_STANDARD_MODEL = "gemini-3.8-flash"
 GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"
@@ -89,6 +93,9 @@ database_id = "fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77"
 
 # Isolated preview bindings. Never point previews at production D1.
 [previews.vars]
+AGENT_AUTOMATIONS_ENABLED = "false"
+AGENT_SCHEDULER_EXECUTION_ENABLED = "false"
+AGENT_AUTO_RECOVERY_ENABLED = "false"
 GEMINI_MODEL = "gemini-3.8-flash"
 GEMINI_STANDARD_MODEL = "gemini-3.8-flash"
 GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"
