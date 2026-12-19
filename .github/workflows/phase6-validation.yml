@@ -12,7 +12,6 @@ on:
       - "worker/media-jobs.js"
       - "worker/tavily.js"
       - "worker/retention.js"
-      - "worker/mothership.js"
       - "wrangler.toml"
       - "worker/verification.js"
       - "admin.html"
