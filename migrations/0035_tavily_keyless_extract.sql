@@ -16,7 +16,7 @@ VALUES
 INSERT OR IGNORE INTO agent_tool_permissions
  (agent_id,tool_key,permission,enabled,scope_json,granted_by)
 SELECT id,'web.extract','allow',1,'{"max_urls":5,"public_http_https_only":true}','founder'
-FROM agents WHERE status='active' AND code IN ('SCOUT','RESEARCH');
+FROM agents WHERE status='active' AND code IN ('FOUNDER_ADVISOR','SCOUT','RESEARCH','OPERATIONS');
 
 INSERT OR IGNORE INTO agent_tool_catalog
  (tool_key,category,description,input_schema_json,risk_level,requires_human_approval,enabled)
