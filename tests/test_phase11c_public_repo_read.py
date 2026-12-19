@@ -117,10 +117,10 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
 import { tavilyFreeOnlyAllowed } from "./worker/mothership.js";
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 assert(tavilyFreeOnlyAllowed({}) === false, "missing flags must block Tavily");
-assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"true"}) === false, "free quota alone is insufficient");
+assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"true"}) === true, "confirmed capped free tier is sufficient");
 assert(tavilyFreeOnlyAllowed({TAVILY_PAID_OVERAGE_DISABLED:"true"}) === false, "overage control alone is insufficient");
-assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"true"}) === true, "both explicit confirmations are required");
-assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"TRUE",TAVILY_PAID_OVERAGE_DISABLED:"TRUE"}) === true, "confirmation values are case-insensitive");
+assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"false"}) === true, "LLM overage policy must not block Tavily");
+assert(tavilyFreeOnlyAllowed({TAVILY_FREE_QUOTA_CONFIRMED:"TRUE",TAVILY_PAID_OVERAGE_DISABLED:"false"}) === true, "confirmation values are case-insensitive");
 """
         result = subprocess.run(
             ["node", "--input-type=module", "-"],

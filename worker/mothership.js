@@ -281,6 +281,6 @@ export function describeMothershipStatus(env, registry, modelResolver) {
 }
 
 export function tavilyFreeOnlyAllowed(env = {}) {
-  return String(env.TAVILY_FREE_QUOTA_CONFIRMED || "").toLowerCase() === "true"
-    && String(env.TAVILY_PAID_OVERAGE_DISABLED || "").toLowerCase() === "true";
+  // Tavily Researcher free tier is a capped plan, independent of LLM billing.
+  return String(env.TAVILY_FREE_QUOTA_CONFIRMED || "").toLowerCase() === "true";
 }
