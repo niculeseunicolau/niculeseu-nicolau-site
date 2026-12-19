@@ -69,7 +69,8 @@ class Phase17MediaLibraryTests(unittest.TestCase):
     def test_stored_only_reason_survives_refresh_and_is_visible(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
-        self.assertIn('SELECT id,kind,content_type,original_filename,size_bytes,sha256,status,parent_asset_id,is_derived,metadata_json', library)
+        self.assertIn('SELECT a.id,a.kind,a.content_type,a.original_filename,a.size_bytes,a.sha256,a.status,a.parent_asset_id,a.is_derived,a.metadata_json', library)
+        self.assertIn('LEFT JOIN media_asset_analyses ma ON ma.asset_id=a.id LEFT JOIN tasks t ON t.id=ma.task_id', library)
         self.assertIn('analysis.state==="stored_only"', html)
         self.assertIn('analysis.reason_label', html)
         self.assertIn('analysis.state==="queued"', html)
