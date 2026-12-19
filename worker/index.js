@@ -1134,12 +1134,14 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase27Required=["0027_provider_resilience"];
    const phase30Required=["0030_specialist_agents_and_workflows"];
    const phase32Required=["0032_operational_retention_traffic_and_governance"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required];
+   const phase33Required=["0035_tavily_keyless_extract"];
+   const phase34Required=["0036_async_media_generation_jobs"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required,...phase33Required,...phase34Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const missingFor=group=>missing.filter(id=>group.includes(id));
-   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required);
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required),phase33Missing=missingFor(phase33Required),phase34Missing=missingFor(phase34Required);
    const tableGroups={
     phase23:["provider_usage_daily"],
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
@@ -1147,7 +1149,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase26:["media_library_assets","media_library_upload_parts","media_asset_analyses","media_asset_drafts","media_task_links"],
     phase27:["provider_health"],
     phase30:["agent_automation_schedules","agent_automation_runs"],
-    phase32:["retention_runs"]
+    phase32:["retention_runs"],
+    phase34:["media_generation_jobs"]
    };
    const requiredTables=Object.values(tableGroups).flat();
    const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
@@ -1179,6 +1182,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
     phase30_specialist_agents:phase30Missing.length||missingTablesFor("phase30").length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
     phase32_operational_retention:phase32Missing.length||missingTablesFor("phase32").length?"pending":"ready",
+    phase33_tavily_research:phase33Missing.length?"pending":"ready",
+    phase34_async_media_jobs:phase34Missing.length||missingTablesFor("phase34").length?"pending":"ready",
     phase30_automation:Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
@@ -1200,6 +1205,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[]),
     ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[]),
     ...(phase32Missing.length||checks.phase32_operational_retention!=="ready"?["phase32_operational_retention"]:[]),
+    ...(phase33Missing.length?["phase33_tavily_research"]:[]),
+    ...(phase34Missing.length||checks.phase34_async_media_jobs!=="ready"?["phase34_async_media_jobs"]:[]),
     ...(checks.phase30_automation!=="ready"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
@@ -1788,15 +1795,17 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     ]);
     const tables=new Set((schema.results||[]).map(row=>String(row.name)));
     const mediaMigrationReady=tables.has("media_library_assets")&&tables.has("media_asset_analyses")&&tables.has("media_asset_drafts");
+    const mediaGenerationJobsReady=tables.has("media_generation_jobs");
     const mediaBucket=resolveMediaBucket(env);
     const mediaStorageReady=mediaMigrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function");
     const mediaAssets=mediaMigrationReady?await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='stored' THEN 1 ELSE 0 END) AS stored,SUM(CASE WHEN status='quarantined' THEN 1 ELSE 0 END) AS quarantined FROM media_library_assets").first():{total:0,stored:0,quarantined:0};
+    const mediaJobStatuses=mediaGenerationJobsReady?await env.DB.prepare("SELECT status,COUNT(*) AS total FROM media_generation_jobs GROUP BY status").all():{results:[]};
     const zaiEligible=new Set([
      ...eligibleProviders(env,"standard",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"fast",lane)),
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
     const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));
-    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
+    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
@@ -1804,7 +1813,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      tasks:{pending:Number(taskStats?.pending||0),in_progress:Number(taskStats?.in_progress||0),failed:Number(taskStats?.failed||0),review_queue:Number(taskStats?.review_queue||0),unassigned:Number(taskStats?.unassigned||0),blocked:Number(taskStats?.blocked||0),waiting:Number(taskStats?.waiting||0)},
      approvals:{pending:Number(approvalStats?.pending||0)},
      training:{modules:Number(trainingStats?.total||0),draft:Number(trainingStats?.draft||0),approved:Number(trainingStats?.approved||0),failed_runs:Number(trainingRunStats?.failed||0)},
-     media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured",total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),r2_binding_present:Boolean(env.MEDIA_BUCKET)},
+     media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured",total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),generation_jobs_ready:mediaGenerationJobsReady,generation_jobs_by_status:Object.fromEntries((mediaJobStatuses.results||[]).map(row=>[row.status,Number(row.total||0)])),provider_calls_enabled:false,r2_binding_present:Boolean(env.MEDIA_BUCKET)},
      providers:{zai:{configured:Boolean(env.ZAI_API_KEY),execution_enabled:zaiEligible,standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash"}},
      database:{applied_migration_count:appliedMigrations.size,pending_migrations:pendingMigrations,production_migrations_blocked:pendingMigrations.length>0}
     });
