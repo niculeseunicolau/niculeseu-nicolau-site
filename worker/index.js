@@ -1071,6 +1071,11 @@ async function processScheduledTasks(env,cron){
   return {error:String(error?.message||error).slice(0,180)};
  });
  if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour,minute,retention};
+ const executionPolicy=agentExecutionPolicy(env);
+ const mediaCleanup=await expireStaleMediaUploads(env,{mediaBucket:resolveMediaBucket(env),logEvent});
+ if(!executionPolicy.automations&&!executionPolicy.schedulerExecution){
+  return {processed:0,tasks:[],automation:{status:"paused",queued:0,reused:0,skipped:0,reason:"AGENT_AUTOMATIONS_ENABLED is not true"},media_cleanup:mediaCleanup,retention,maintenance_only:true,reason:"agent_execution_disabled"};
+ }
  
  await env.DB.batch([
   env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text='Execution lease expired; safe retry required',lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')"),
@@ -1080,7 +1085,6 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))"),
   env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
- const mediaCleanup=await expireStaleMediaUploads(env,{mediaBucket:resolveMediaBucket(env),logEvent});
  const executionPolicy=agentExecutionPolicy(env);
  const automationEnabled=executionPolicy.automations;
  const schedulerExecutionEnabled=executionPolicy.schedulerExecution;
