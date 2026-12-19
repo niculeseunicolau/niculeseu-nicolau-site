@@ -135,8 +135,15 @@ export function providerBillingIsFree(env, provider) {
   };
   const flags = flagByProvider[key];
   if (!flags || env[flags[0]] !== "true" || env[flags[1]] !== "free") return false;
+  // A free model label is not a billing safeguard. Routing remains blocked
+  // unless the account's no-paid-overage policy is explicitly confirmed.
+  const paidOverageDisabled = {
+    gemini: "GEMINI_PAID_OVERAGE_DISABLED",
+    zai: "ZAI_PAID_OVERAGE_DISABLED",
+    openrouter: "OPENROUTER_PAID_OVERAGE_DISABLED"
+  };
+  if (env[paidOverageDisabled[key]] !== "true") return false;
   if (key === "gemini" && env.GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED !== "true") return false;
-   if (key === "openrouter" && env.OPENROUTER_PAID_OVERAGE_DISABLED !== "true") return false;
   return true;
 }
 

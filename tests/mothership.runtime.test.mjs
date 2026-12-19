@@ -64,3 +64,15 @@ test("Groq is permanently excluded from runtime eligibility",()=>{
  assert.equal(modelAllowedForChannel("standard","groq","openai/gpt-oss-20b"),false);
  assert.equal(modelFreeQuotaIsConfirmed(env,"groq","standard","openai/gpt-oss-20b"),false);
 });
+
+test("provider routing fails closed unless paid overage is explicitly disabled",()=>{
+ const common={GEMINI_FREE_QUOTA_CONFIRMED:"true",GEMINI_BILLING_MODE:"free",GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true",
+  ZAI_FREE_QUOTA_CONFIRMED:"true",ZAI_BILLING_MODE:"free",
+  OPENROUTER_FREE_QUOTA_CONFIRMED:"true",OPENROUTER_BILLING_MODE:"free",OPENROUTER_PAID_OVERAGE_DISABLED:"true"};
+ assert.equal(providerBillingIsFree(common,"gemini"),false);
+ assert.equal(providerBillingIsFree(common,"zai"),false);
+ assert.equal(providerBillingIsFree(common,"openrouter"),true);
+ assert.equal(providerBillingIsFree({...common,GEMINI_PAID_OVERAGE_DISABLED:"true"},"gemini"),true);
+ assert.equal(providerBillingIsFree({...common,ZAI_PAID_OVERAGE_DISABLED:"true"},"zai"),true);
+ assert.equal(providerBillingIsFree({...common,OPENROUTER_PAID_OVERAGE_DISABLED:"false"},"openrouter"),false);
+});
