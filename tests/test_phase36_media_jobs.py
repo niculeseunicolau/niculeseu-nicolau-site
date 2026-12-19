@@ -1,4 +1,6 @@
+import re
 import sqlite3
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -73,6 +75,19 @@ class MediaJobsAndTavilyMigrationTests(unittest.TestCase):
                     (id,agent_code,operation,step_key,provider,model_id,status,idempotency_key,request_hash,requested_by)
                 VALUES ('job-2','PRODUCER','image_generation','reference','gemini','candidate','imaginary','idem-000002','hash','founder')
             """)
+
+    def test_admin_inline_javascript_is_syntactically_valid(self):
+        admin = (ROOT / "admin.html").read_text(encoding="utf-8")
+        scripts = re.findall(r"<script([^>]*)>([\\s\\S]*?)</script>", admin, re.IGNORECASE)
+        self.assertTrue(scripts)
+        for attributes, source in scripts:
+            if "application/ld+json" in attributes or "application/json" in attributes or not source.strip():
+                continue
+            command = ["node", "--check", "-"]
+            if "type=\"module\"" in attributes:
+                command = ["node", "--check", "--input-type=module", "-"]
+            result = subprocess.run(command, input=source, text=True, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_media_job_console_is_embedded_in_existing_media_studio(self):
         admin = (ROOT / "admin.html").read_text(encoding="utf-8")
