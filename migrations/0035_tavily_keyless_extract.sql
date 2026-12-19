@@ -1,4 +1,4 @@
--- Phase 33: Tavily keyless Search/Extract with explicitly gated free-key fallback.
+-- Phase 35: Tavily keyless Search/Extract with explicitly gated free-key fallback.
 -- Search and Extract remain usable without a key; account-key fallback requires
 -- both account-level free-quota confirmation and paid-overage disablement.
 UPDATE agent_tool_catalog
