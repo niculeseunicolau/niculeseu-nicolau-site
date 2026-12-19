@@ -1281,7 +1281,7 @@ async function loadMediaJobs(){
    const cost=job.estimated_cost_micros==null?"não estimado":(Number(job.estimated_cost_micros)/1000000).toFixed(6)+" "+esc(job.currency||"USD");
    const reason=job.blocked_reason==="MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED"?"Adaptador do fornecedor ainda não implementado; nenhuma chamada foi efectuada.":String(job.blocked_reason||job.error_text||"");
    const created=job.created_at?new Date(job.created_at).toLocaleString("pt-PT"):"";
-   const canCancel=["blocked","queued","failed"].includes(job.status);
+   const canCancel=["blocked","queued","failed","awaiting_approval"].includes(job.status);
    const canApprove=job.provider==="nano_banana"&&job.status==="awaiting_approval";
    const canCheck=job.provider==="nano_banana"&&["processing","validating"].includes(job.status);
    return '<div class="list-row"><div style="min-width:0"><strong>'+esc(labels[job.status]||job.status)+' · '+esc(job.operation)+'</strong><div class="muted">'+esc(job.agent_code)+' · '+esc(job.provider)+' / '+esc(job.model_id)+' · '+esc(job.step_key)+'</div><div class="muted">Tentativas '+esc(job.attempt_count)+'/'+esc(job.max_attempts)+' · Custo estimado '+cost+' · '+esc(created)+'</div>'+(reason?'<div class="media-analysis-state">'+esc(reason)+'</div>':'')+'</div><div style="display:flex;gap:6px;align-items:flex-start;flex-wrap:wrap">'+(canApprove?'<button class="btn primary" type="button" data-media-job-approve="'+esc(job.id)+'">Aprovar geração</button>':'')+(canCheck?'<button class="btn secondary" type="button" data-media-job-check="'+esc(job.id)+'">Consultar estado</button>':'')+(canCancel?'<button class="btn danger" type="button" data-media-job-cancel="'+esc(job.id)+'">Cancelar</button>':'')+'</div></div>';
