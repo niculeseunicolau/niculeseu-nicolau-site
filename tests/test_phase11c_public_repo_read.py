@@ -106,6 +106,14 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+    def test_tavily_keyless_status_requires_a_keyless_test_event(self):
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('access_mode:String(payload.access_mode||"").toLowerCase()||null', worker)
+        self.assertIn('last?.access_mode==="keyless"&&last?.status==="success"', worker)
+        self.assertIn('KEYLESS · DISPONÍVEL · TESTE PENDENTE', worker)
+        self.assertIn('keyless_tested:tavilyStatus.tested', worker)
+        self.assertNotIn('state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS"', worker)
+
     def test_keyless_tavily_removes_legacy_api_key_research_block(self):
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
         self.assertIn('researchBlocked:false,researchAccessMode:"tavily_keyless"', worker)
