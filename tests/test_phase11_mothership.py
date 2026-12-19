@@ -44,7 +44,7 @@ assert(!modelAllowedForChannel("standard", "groq", "openai/gpt-oss-20b"), "Groq 
 assert(CHANNEL_POLICIES.standard.maxInputCharacters < CHANNEL_POLICIES.advanced.maxInputCharacters, "channels need distinct input limits");
 assert(validateChannelInput("standard", "texto").input_characters === 5, "input validation must return measured size");
 
-const geminiFreeWithoutDataPolicy = {GEMINI_FREE_QUOTA_CONFIRMED:"true", GEMINI_BILLING_MODE:"free"};
+const geminiFreeWithoutDataPolicy = {GEMINI_FREE_QUOTA_CONFIRMED:"true", GEMINI_BILLING_MODE:"free", GEMINI_PAID_OVERAGE_DISABLED:"true"};
 assert(!providerBillingIsFree(geminiFreeWithoutDataPolicy, "gemini"), "Gemini Free Tier must require explicit data policy acceptance");
 assert(providerBillingIsFree({...geminiFreeWithoutDataPolicy, GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true"}, "gemini"), "Gemini may route only after data policy acceptance");
 
