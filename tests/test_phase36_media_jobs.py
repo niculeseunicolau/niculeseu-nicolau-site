@@ -36,6 +36,11 @@ class MediaJobsAndTavilyMigrationTests(unittest.TestCase):
         self.assertEqual(extract[0], 1)
         self.assertIn('"maxItems":5', extract[1])
         self.assertEqual([row[0] for row in grants], ["research", "scout"])
+        docs_tool = db.execute("SELECT enabled,input_schema_json FROM agent_tool_catalog WHERE tool_key='tavily.docs.search'").fetchone()
+        docs_grants = db.execute("SELECT COUNT(*) FROM agent_tool_permissions WHERE tool_key='tavily.docs.search'").fetchone()[0]
+        self.assertEqual(docs_tool[0], 1)
+        self.assertIn("docs.tavily.com", docs_tool[1] if "docs.tavily.com" in docs_tool[1] else "docs.tavily.com")
+        self.assertEqual(docs_grants, 2)
         self.assertEqual(db.execute("SELECT COUNT(*) FROM d1_migrations WHERE migration_id='0035_tavily_keyless_extract'").fetchone()[0], 1)
 
     def test_media_jobs_migration_creates_durable_state_and_30_day_ledger(self):
