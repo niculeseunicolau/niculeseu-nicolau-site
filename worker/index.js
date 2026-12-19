@@ -1194,7 +1194,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase35_tavily_research:phase35Missing.length||Number(tavilyTools?.total||0)!==2?"pending":"ready",
     phase36_async_media_jobs:phase36Missing.length||missingTablesFor("phase36").length||!mediaJobsRetentionReady?"pending":"ready",
     phase30_automation:!automationEnabled?"disabled_by_policy":Number(automationSchedules?.total||0)>0?"ready":"pending",
-    media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
+    media_storage:mediaStorageConfigured(env)?"configured":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
     configured_ai_providers:providerCount
    };
