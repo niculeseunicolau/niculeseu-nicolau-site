@@ -106,13 +106,23 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+    def test_tavily_keyless_status_requires_a_keyless_test_event(self):
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('access_mode:String(payload.access_mode||"").toLowerCase()||null', worker)
+        self.assertIn('last?.access_mode==="keyless"&&last?.status==="success"', worker)
+        self.assertIn('KEYLESS · DISPONÍVEL · TESTE PENDENTE', worker)
+        self.assertIn('CHAVE DE CONTA TESTADA · KEYLESS PENDENTE', worker)
+        self.assertIn('access_mode:provider==="tavily"?(e?.access_mode||providerTestAccessMode):null', worker)
+        self.assertIn('keyless_tested:tavilyStatus.keyless_tested', worker)
+        self.assertNotIn('state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS"', worker)
+
     def test_keyless_tavily_removes_legacy_api_key_research_block(self):
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
         self.assertIn('researchBlocked:false,researchAccessMode:"tavily_keyless"', worker)
         self.assertNotIn('researchBlocked:!env.TAVILY_API_KEY', worker)
         self.assertNotIn('RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY', worker)
         self.assertIn('keylessProvider||eligible.has(provider)', worker)
-        self.assertIn('KEYLESS · DISPONÍVEL · NÃO TESTADO', worker)
+        self.assertIn('KEYLESS · DISPONÍVEL · TESTE PENDENTE', worker)
 
     def test_agent_search_and_manual_integration_test_use_keyless_with_guarded_account_fallback(self):
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
@@ -123,11 +133,15 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertNotIn('format:"markdown",include_published_date:true', worker)
         self.assertIn('searchTavilyDocs(query)', worker)
         self.assertIn('https://docs.tavily.com/.well-known/search', (ROOT / "worker" / "tavily.js").read_text(encoding="utf-8"))
-        self.assertIn('state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS"', worker)
+        self.assertIn('KEYLESS · DISPONÍVEL · TESTE PENDENTE', worker)
+        self.assertNotIn('state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS"', worker)
         self.assertIn('"X-Tavily-Access-Mode": "keyless"', tavily)
         self.assertIn('env?.TAVILY_FREE_QUOTA_CONFIRMED === "true"', tavily)
         self.assertIn('env?.TAVILY_PAID_OVERAGE_DISABLED === "true"', tavily)
-        self.assertIn('if (!error?.quotaExceeded || !canUseAccountKey) throw error;', tavily)
+        self.assertIn('if (!error?.quotaExceeded || !canUseAccountKey)', tavily)
+        self.assertIn('error.access_mode = "keyless"', tavily)
+        self.assertIn('fallbackError.access_mode = "free_api_key"', tavily)
+        self.assertIn('access_mode:provider==="tavily"?(e?.access_mode||providerTestAccessMode):null', worker)
 
 
 if __name__ == "__main__":
