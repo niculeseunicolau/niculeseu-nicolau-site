@@ -1162,6 +1162,9 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const tablePresent=new Set((tableRows.results||[]).map(row=>row.name));
    const missingTables=requiredTables.filter(name=>!tablePresent.has(name));
    const missingTablesFor=group=>tableGroups[group].filter(name=>!tablePresent.has(name));
+   const tavilyTools=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key IN ('web.extract','tavily.docs.search') AND enabled=1").first();
+   const retentionColumns=await env.DB.prepare("PRAGMA table_info(retention_runs)").all().catch(()=>({results:[]}));
+   const mediaJobsRetentionReady=(retentionColumns.results||[]).some(column=>column.name==="media_jobs_redacted");
    const repoTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='repo.read_file' AND enabled=1").first();
    const repoGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE tool_key='repo.read_file' AND enabled=1").first();
    const activeTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1").first();
@@ -1187,8 +1190,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
     phase30_specialist_agents:phase30Missing.length||missingTablesFor("phase30").length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
     phase32_operational_retention:phase32Missing.length||missingTablesFor("phase32").length?"pending":"ready",
-    phase35_tavily_research:phase35Missing.length?"pending":"ready",
-    phase36_async_media_jobs:phase36Missing.length||missingTablesFor("phase36").length?"pending":"ready",
+    phase35_tavily_research:phase35Missing.length||Number(tavilyTools?.total||0)!==2?"pending":"ready",
+    phase36_async_media_jobs:phase36Missing.length||missingTablesFor("phase36").length||!mediaJobsRetentionReady?"pending":"ready",
     phase30_automation:Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
@@ -1210,7 +1213,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[]),
     ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[]),
     ...(phase32Missing.length||checks.phase32_operational_retention!=="ready"?["phase32_operational_retention"]:[]),
-    ...(phase35Missing.length?["phase35_tavily_research"]:[]),
+    ...(phase35Missing.length||checks.phase35_tavily_research!=="ready"?["phase35_tavily_research"]:[]),
     ...(phase36Missing.length||checks.phase36_async_media_jobs!=="ready"?["phase36_async_media_jobs"]:[]),
     ...(checks.phase30_automation!=="ready"?["phase30_automation"]:[])
    ];
