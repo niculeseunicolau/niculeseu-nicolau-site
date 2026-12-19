@@ -45,4 +45,5 @@ test("media job request rejects unbounded retries and malformed idempotency keys
   };
   assert.throws(() => normalizeMediaJobRequest({ ...base, max_attempts: 99 }), /MEDIA_JOB_MAX_ATTEMPTS_INVALID/);
   assert.throws(() => normalizeMediaJobRequest({ ...base, idempotency_key: "x" }), /MEDIA_JOB_IDEMPOTENCY_KEY_REQUIRED/);
+  assert.throws(() => normalizeMediaJobRequest({ ...base, input: { nested: { api_key: "never-store" } } }), /MEDIA_JOB_INPUT_MUST_NOT_CONTAIN_CREDENTIALS/);
 });
