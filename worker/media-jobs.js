@@ -197,7 +197,7 @@ export async function handleMediaJobsRequest({ env, request, url, session, json,
   if (cancelMatch && request.method === "POST") {
     const id = cancelMatch[1];
     const changed = await env.DB.prepare(
-      "UPDATE media_generation_jobs SET status='cancelled',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_owner=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE id=? AND status IN ('queued','blocked','failed')"
+      "UPDATE media_generation_jobs SET status='cancelled',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_owner=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE id=? AND status IN ('queued','blocked','failed','awaiting_approval')"
     ).bind(id).run();
     if (Number(changed.meta?.changes || 0) !== 1) return response(json, { error: "MEDIA_JOB_NOT_CANCELLABLE" }, 409);
     await logSecurity(env, { type: "media.job_cancelled", actor_type: "founder", actor_id: session.actor_id, role: session.role, outcome: "success", resource_type: "media_generation_job", resource_id: id });
