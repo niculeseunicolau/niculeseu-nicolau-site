@@ -30,15 +30,19 @@ export function mediaProviderGate(env = {}, operation, provider, model) {
     const freeCreditsConfirmed = String(env.NANOBANANA_FREE_CREDITS_CONFIRMED || "").toLowerCase() === "true";
     const paidOverageDisabled = String(env.NANOBANANA_PAID_OVERAGE_DISABLED || "").toLowerCase() === "true";
     const imageEnabled = String(env.NANOBANANA_IMAGE_ENABLED || "").toLowerCase() === "true";
+    const executionApproved = String(env.NANOBANANA_EXECUTION_APPROVED || "").toLowerCase() === "true";
     const validOperation = operation === "image_generation";
+    const validModel = model === "nano-banana-2";
     return {
       enabled: false,
       state: "blocked",
       reason: !validOperation ? "NANOBANANA_IMAGE_OPERATION_ONLY"
+        : !validModel ? "NANOBANANA_MODEL_UNSUPPORTED"
         : !apiKeyConfigured ? "NANOBANANA_API_KEY_MISSING"
         : !freeCreditsConfirmed ? "NANOBANANA_FREE_CREDITS_NOT_CONFIRMED"
         : !paidOverageDisabled ? "NANOBANANA_PAID_OVERAGE_NOT_DISABLED"
         : !imageEnabled ? "NANOBANANA_IMAGE_FEATURE_DISABLED"
+        : !executionApproved ? "NANOBANANA_EXECUTION_APPROVAL_REQUIRED"
         : "NANOBANANA_EXECUTION_ROUTE_NOT_ENABLED",
       provider,
       model,
