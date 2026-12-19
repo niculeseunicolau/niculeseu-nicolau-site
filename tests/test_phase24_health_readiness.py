@@ -7,6 +7,10 @@ SOURCE = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
 
 
 class HealthReadinessTests(unittest.TestCase):
+    def test_health_distinguishes_storage_configuration_from_full_verification(self):
+        self.assertIn('media_storage:mediaStorageConfigured(env)?"configured":"not_configured"', SOURCE)
+        self.assertNotIn('media_storage:mediaStorageConfigured(env)?"ready"', SOURCE)
+
     def test_disabled_scheduler_and_automations_do_not_degrade_health(self):
         self.assertIn('const automationEnabled=String(env.AGENT_AUTOMATIONS_ENABLED||"").toLowerCase()==="true"&&String(env.AGENT_SCHEDULER_EXECUTION_ENABLED||"").toLowerCase()==="true";', SOURCE)
         self.assertIn('phase30_automation:!automationEnabled?"disabled_by_policy":Number(automationSchedules?.total||0)>0?"ready":"pending"', SOURCE)
@@ -59,7 +63,7 @@ class HealthReadinessTests(unittest.TestCase):
         self.assertIn('import { mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";', SOURCE)
         self.assertIn("ai_provider_free_quota_policy", SOURCE)
         self.assertIn("media_storage_not_configured", SOURCE)
-        self.assertIn('media_storage:mediaStorageConfigured(env)?"ready":"not_configured"', SOURCE)
+        self.assertIn('media_storage:mediaStorageConfigured(env)?"configured":"not_configured"', SOURCE)
         self.assertIn("const mediaBucket=resolveMediaBucket(env);", SOURCE)
         self.assertIn('storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured"', SOURCE)
         self.assertNotIn("r2_media_storage_not_configured", SOURCE)
