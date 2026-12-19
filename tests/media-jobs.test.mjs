@@ -95,3 +95,38 @@ test("media job idempotency handles a concurrent insert without duplicating work
   assert.equal(result.reused, true);
   assert.equal(result.provider_calls_enabled, false);
 });
+
+test("Nano Banana job waits for founder approval while provider gates are configured", async () => {
+  const env = {
+    NANOBANANA_API_KEY: "configured-test-key",
+    NANOBANANA_FREE_CREDITS_CONFIRMED: "true",
+    NANOBANANA_PAID_OVERAGE_DISABLED: "true",
+    NANOBANANA_IMAGE_ENABLED: "true",
+    NANOBANANA_EXECUTION_APPROVED: "true",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            if (sql.startsWith("SELECT id FROM agents")) return { first: async () => ({ id: "agent-producer" }) };
+            if (sql.includes("WHERE idempotency_key=?")) return { first: async () => null };
+            if (sql.startsWith("INSERT INTO media_generation_jobs")) return { run: async () => ({ meta: { changes: 1 } }) };
+            throw new Error("UNEXPECTED_SQL");
+          }
+        };
+      }
+    }
+  };
+  const result = await createMediaGenerationJob(env, {
+    operation: "image_generation",
+    agent_code: "PRODUCER",
+    step_key: "image_generation",
+    provider: "nano_banana",
+    model_id: "nano-banana-2",
+    idempotency_key: "nano-banana-job-0001",
+    input: { prompt: "A test image" }
+  }, "founder");
+  assert.equal(result.status, "awaiting_approval");
+  assert.equal(result.blocked_reason, null);
+  assert.equal(result.approval_required, true);
+  assert.equal(result.provider_calls_enabled, false);
+});

@@ -10,6 +10,7 @@ on:
       - "worker/media-library.js"
       - "worker/media-storage.js"
       - "worker/media-jobs.js"
+      - "worker/nano-banana-jobs.js"
       - "worker/tavily.js"
       - "worker/retention.js"
       - "wrangler.toml"

@@ -1,3 +1,6 @@
+import { nanoBananaReadiness } from "./nano-banana.js";
+import { handleNanoBananaJobRequest } from "./nano-banana-jobs.js";
+
 const OPERATIONS = new Set(["image_generation","video_generation","voice_generation","transcription","quality_validation"]);
 const PROVIDERS = new Set(["gemini","zai","openrouter","nano_banana"]);
 const MAX_INPUT_BYTES = 30000;
@@ -19,9 +22,9 @@ async function hashRequest(value) {
 }
 
 /**
- * Fail-closed until each media operation has a reviewed adapter, verified
- * model access, and a no-paid-overage account policy. This module never calls
- * a provider.
+ * General-purpose media gate. It never authorizes provider execution.
+ * Nano Banana uses a separate route with per-job founder approval and
+ * independent readiness, credit and output-storage checks.
  */
 export function mediaProviderGate(env = {}, operation, provider, model) {
   if (!OPERATIONS.has(operation)) return { enabled: false, reason: "MEDIA_OPERATION_UNSUPPORTED", provider_calls_enabled: false };
@@ -136,11 +139,14 @@ export async function createMediaGenerationJob(env, body, requestedBy) {
     return { id: existing.id, status: existing.status, blocked_reason: existing.blocked_reason, reused: true, provider_calls_enabled: false };
   }
   const gate = mediaProviderGate(env, input.operation, input.provider, input.model);
+  const nanoReadiness = input.provider === "nano_banana" ? nanoBananaReadiness(env) : null;
+  const initialStatus = nanoReadiness?.ready ? "awaiting_approval" : "blocked";
+  const initialBlockedReason = nanoReadiness?.ready ? null : gate.reason;
   const id = crypto.randomUUID();
   try {
     await env.DB.prepare(
       "INSERT INTO media_generation_jobs(id,project_id,parent_job_id,task_id,asset_id,agent_code,operation,step_key,provider,model_id,status,attempt_count,max_attempts,idempotency_key,request_hash,input_json,estimated_cost_micros,currency,blocked_reason,requested_by,retention_expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))"
-    ).bind(id,request.project_id,request.parent_job_id,request.task_id,request.asset_id,input.agentCode,input.operation,input.stepKey,input.provider,input.model,"blocked",input.maxAttempts,input.idempotencyKey,requestHash,input.inputJson,input.estimate,input.currency,gate.reason,String(requestedBy)).run();
+    ).bind(id,request.project_id,request.parent_job_id,request.task_id,request.asset_id,input.agentCode,input.operation,input.stepKey,input.provider,input.model,initialStatus,input.maxAttempts,input.idempotencyKey,requestHash,input.inputJson,input.estimate,input.currency,initialBlockedReason,String(requestedBy)).run();
   } catch (error) {
     // A concurrent request may win the unique idempotency key after our first read.
     const concurrent = await env.DB.prepare("SELECT id,request_hash,status,blocked_reason FROM media_generation_jobs WHERE idempotency_key=?").bind(input.idempotencyKey).first().catch(() => null);
@@ -148,13 +154,15 @@ export async function createMediaGenerationJob(env, body, requestedBy) {
     if (concurrent.request_hash !== requestHash) throw new Error("MEDIA_JOB_IDEMPOTENCY_CONFLICT");
     return { id: concurrent.id, status: concurrent.status, blocked_reason: concurrent.blocked_reason, reused: true, provider_calls_enabled: false };
   }
-  return { id, status: "blocked", blocked_reason: gate.reason, provider: input.provider, model: input.model, operation: input.operation, provider_calls_enabled: false, reused: false };
+  return { id, status: initialStatus, blocked_reason: initialBlockedReason, approval_required: initialStatus === "awaiting_approval", provider: input.provider, model: input.model, operation: input.operation, provider_calls_enabled: false, reused: false };
 }
 
 export async function handleMediaJobsRequest({ env, request, url, session, json, logSecurity }) {
   const base = "/api/admin/media-jobs";
   const path = url.pathname;
   const cancelMatch = path.match(/^\/api\/admin\/media-jobs\/([0-9a-f-]{36})\/cancel$/i);
+  const nanoResponse = await handleNanoBananaJobRequest({ env, request, url, session, json, logSecurity });
+  if (nanoResponse) return nanoResponse;
   if (path !== base && !cancelMatch) return null;
   if (!session || session.role !== "founder" || !session.actor_id) return response(json, { error: "FOUNDER_SESSION_REQUIRED" }, 403);
 
@@ -189,7 +197,7 @@ export async function handleMediaJobsRequest({ env, request, url, session, json,
   if (cancelMatch && request.method === "POST") {
     const id = cancelMatch[1];
     const changed = await env.DB.prepare(
-      "UPDATE media_generation_jobs SET status='cancelled',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_owner=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE id=? AND status IN ('queued','blocked','failed')"
+      "UPDATE media_generation_jobs SET status='cancelled',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_owner=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE id=? AND status IN ('queued','blocked','failed','awaiting_approval')"
     ).bind(id).run();
     if (Number(changed.meta?.changes || 0) !== 1) return response(json, { error: "MEDIA_JOB_NOT_CANCELLABLE" }, 409);
     await logSecurity(env, { type: "media.job_cancelled", actor_type: "founder", actor_id: session.actor_id, role: session.role, outcome: "success", resource_type: "media_generation_job", resource_id: id });
