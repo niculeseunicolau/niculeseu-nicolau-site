@@ -22,9 +22,9 @@ async function hashRequest(value) {
 }
 
 /**
- * Fail-closed until each media operation has a reviewed adapter, verified
- * model access, and a no-paid-overage account policy. This module never calls
- * a provider.
+ * General-purpose media gate. It never authorizes provider execution.
+ * Nano Banana uses a separate route with per-job founder approval and
+ * independent readiness, credit and output-storage checks.
  */
 export function mediaProviderGate(env = {}, operation, provider, model) {
   if (!OPERATIONS.has(operation)) return { enabled: false, reason: "MEDIA_OPERATION_UNSUPPORTED", provider_calls_enabled: false };
