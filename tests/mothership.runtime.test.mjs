@@ -40,10 +40,17 @@ test("Gemini 3.8 Flash can be explicitly selected only on STANDARD",()=>{
 });
 
  
-test("Tavily free research is independent from LLM provider overage flags",()=>{
- const tools=[{tool_key:"web.search"}];
- assert.deepEqual(filterChannelTools(tools,"OPERATIONS","standard",{TAVILY_API_KEY:"set"}),[]);
- assert.deepEqual(filterChannelTools(tools,"OPERATIONS","standard",{TAVILY_API_KEY:"set",TAVILY_FREE_QUOTA_CONFIRMED:"true",TAVILY_PAID_OVERAGE_DISABLED:"false"}),tools);
+test("Tavily Search and Extract are available keyless without enabling account-key overage",()=>{
+ const tools=[{tool_key:"web.search"},{tool_key:"web.extract"}];
+ assert.deepEqual(filterChannelTools(tools,"OPERATIONS","standard",{}),tools);
+ assert.deepEqual(filterChannelTools(tools,"OPERATIONS","standard",{TAVILY_API_KEY:"set",TAVILY_FREE_QUOTA_CONFIRMED:"false",TAVILY_PAID_OVERAGE_DISABLED:"false"}),tools);
+});
+
+test("Tavily documentation search is available only to research agents",()=>{
+ const tools=[{tool_key:"tavily.docs.search"}];
+ assert.deepEqual(filterChannelTools(tools,"SCOUT","standard",{}),tools);
+ assert.deepEqual(filterChannelTools(tools,"RESEARCH","advanced",{}),tools);
+ assert.deepEqual(filterChannelTools(tools,"PRODUCER","advanced",{}),[]);
 });
 
 test("negotiation and community agents may read consented customer conversations",()=>{

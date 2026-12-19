@@ -2,6 +2,7 @@ import { verifyTaskResult } from "./verification.js";
 import { dependencyReadySql, dependencyBlockedSql, formatDependencyContext } from "./dependency-gates.js";
 import { cleanupOperationalRetention } from "./retention.js";
 import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
+import { handleMediaJobsRequest } from "./media-jobs.js";
 import { mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
@@ -13,7 +14,8 @@ import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extra
 import { handlePipelineRequest } from "./pipelines.js";
 import { testNotionConnection, searchNotion } from "./notion.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
-import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
+import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
+import { requestTavily, buildTavilySearchResult, buildTavilyExtractResult, normalizeTavilyUrls, validateTavilySearchQuery, validateTavilyExtractQuery, searchTavilyDocs } from "./tavily.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
@@ -130,6 +132,7 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/traffic/campaigns")return "leads.update";
  if(m==="PATCH"&&/^\/api\/admin\/traffic\/campaigns\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
  if(path.startsWith("/api/admin/media-library/"))return "media.manage";
+ if(path.startsWith("/api/admin/media-jobs"))return "media.manage";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
  if(m==="DELETE"&&path.startsWith("/api/admin/documents/"))return "tasks.read";
  if(path==="/api/admin/media-assets"||/^\/api\/admin\/media-assets\/[0-9a-f-]{36}(?:\/content)?$/i.test(path))return "media.manage";
@@ -415,7 +418,7 @@ function getAgentRuntimeConfig(env,agent){
  const taskClass=channel==="advanced"?"complex":"fast";
  const model=getProviderModel(env,provider,taskClass,channel);
  if(!modelAllowedForChannel(channel,provider,model))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+provider+":"+channel+":"+String(model));
- if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:!env.TAVILY_API_KEY||String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()!=="true"};
+ if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false,researchAccessMode:"tavily_keyless"};
  return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false};
 }
 function getTrainingScenario(code,task){
@@ -589,22 +592,37 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    return await finish(result);
   }
   if(toolKey==="web.search"){
-   const query=String(args.query||"").trim().slice(0,400);
-   if(query.length<4)throw new Error("WEB_SEARCH_QUERY_REQUIRED");
-   if(!tavilyFreeOnlyAllowed(env))throw new Error("TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED");
-   if(!env.TAVILY_API_KEY)throw new Error("TAVILY_NOT_CONFIGURED");
+   const query=validateTavilySearchQuery(args.query);
    if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
-   const startedAt=Date.now();let response;
-   try{response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:1});}
-   catch(error){await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);throw error;}
-   const data=await response.json().catch(()=>({}));
-   const results=(Array.isArray(data.results)?data.results:[]).map(item=>{
-    let url="";try{const parsed=new URL(String(item.url||""));if(["http:","https:"].includes(parsed.protocol))url=parsed.href}catch{}
-    return {title:String(item.title||"").slice(0,300),url,content:String(item.content||"").slice(0,1800),published_date:item.published_date||null,score:Number(item.score)||0};
-   }).filter(item=>item.url&&item.title&&item.content);
-   if(!results.length){const error=new Error("TAVILY_NO_VERIFIABLE_RESULTS");await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);throw error;}
-   await recordProviderHealth(env,"tavily","standard",true,Date.now()-startedAt);
-   result={query,provider:"tavily",results};
+   const startedAt=Date.now();
+   try{
+    const response=await requestTavily(env,"/search",{query,search_depth:"basic",topic:"general",max_results:6,include_answer:false,include_raw_content:false,include_usage:true});
+    result=buildTavilySearchResult(response.data,query,response.access_mode);
+    await recordProviderHealth(env,"tavily","standard",true,Date.now()-startedAt);
+    return await finish(result);
+   }catch(error){
+    await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);
+    throw error;
+   }
+  }
+  if(toolKey==="web.extract"){
+   const urls=normalizeTavilyUrls(args.urls);
+   const query=validateTavilyExtractQuery(args.query);
+   if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
+   const startedAt=Date.now();
+   try{
+    const response=await requestTavily(env,"/extract",{urls,query:query||undefined,extract_depth:"basic",format:"markdown",include_usage:true});
+    result=buildTavilyExtractResult(response.data,urls,query,response.access_mode);
+    await recordProviderHealth(env,"tavily","standard",true,Date.now()-startedAt);
+    return await finish(result);
+   }catch(error){
+    await recordProviderHealth(env,"tavily","standard",false,Date.now()-startedAt,error);
+    throw error;
+   }
+  }
+  if(toolKey==="tavily.docs.search"){
+   const query=validateTavilySearchQuery(args.query);
+   result=await searchTavilyDocs(query);
    return await finish(result);
   }
    if(toolKey==="media.inspect"){
@@ -954,7 +972,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   runId=uuid();
   await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,execution_channel,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",runtime.channel,task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{channel:runtime.channel,provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
-  if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY e confirme a política gratuita do fornecedor para SCOUT, RESEARCH ou OPERATIONS. Nenhuma pesquisa foi simulada.");
+  if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: a pesquisa web não está disponível. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
   const mediaTaskLink=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
   const availableTools=await loadAgentTools(env,agent.agent_id,runtime.channel,agent.code);
@@ -1121,12 +1139,14 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase27Required=["0027_provider_resilience"];
    const phase30Required=["0030_specialist_agents_and_workflows"];
    const phase32Required=["0032_operational_retention_traffic_and_governance"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required];
+   const phase35Required=["0035_tavily_keyless_extract"];
+   const phase36Required=["0036_async_media_generation_jobs"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required,...phase35Required,...phase36Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const missingFor=group=>missing.filter(id=>group.includes(id));
-   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required);
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required),phase35Missing=missingFor(phase35Required),phase36Missing=missingFor(phase36Required);
    const tableGroups={
     phase23:["provider_usage_daily"],
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
@@ -1134,13 +1154,17 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase26:["media_library_assets","media_library_upload_parts","media_asset_analyses","media_asset_drafts","media_task_links"],
     phase27:["provider_health"],
     phase30:["agent_automation_schedules","agent_automation_runs"],
-    phase32:["retention_runs"]
+    phase32:["retention_runs"],
+    phase36:["media_generation_jobs"]
    };
    const requiredTables=Object.values(tableGroups).flat();
    const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
    const tablePresent=new Set((tableRows.results||[]).map(row=>row.name));
    const missingTables=requiredTables.filter(name=>!tablePresent.has(name));
    const missingTablesFor=group=>tableGroups[group].filter(name=>!tablePresent.has(name));
+   const tavilyTools=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key IN ('web.extract','tavily.docs.search') AND enabled=1").first();
+   const retentionColumns=await env.DB.prepare("PRAGMA table_info(retention_runs)").all().catch(()=>({results:[]}));
+   const mediaJobsRetentionReady=(retentionColumns.results||[]).some(column=>column.name==="media_jobs_redacted");
    const repoTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='repo.read_file' AND enabled=1").first();
    const repoGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE tool_key='repo.read_file' AND enabled=1").first();
    const activeTemplates=await env.DB.prepare("SELECT COUNT(*) AS total FROM pipeline_templates WHERE active=1").first();
@@ -1166,6 +1190,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
     phase30_specialist_agents:phase30Missing.length||missingTablesFor("phase30").length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
     phase32_operational_retention:phase32Missing.length||missingTablesFor("phase32").length?"pending":"ready",
+    phase35_tavily_research:phase35Missing.length||Number(tavilyTools?.total||0)!==2?"pending":"ready",
+    phase36_async_media_jobs:phase36Missing.length||missingTablesFor("phase36").length||!mediaJobsRetentionReady?"pending":"ready",
     phase30_automation:Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:mediaStorageConfigured(env)?"ready":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
@@ -1187,6 +1213,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[]),
     ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[]),
     ...(phase32Missing.length||checks.phase32_operational_retention!=="ready"?["phase32_operational_retention"]:[]),
+    ...(phase35Missing.length||checks.phase35_tavily_research!=="ready"?["phase35_tavily_research"]:[]),
+    ...(phase36Missing.length||checks.phase36_async_media_jobs!=="ready"?["phase36_async_media_jobs"]:[]),
     ...(checks.phase30_automation!=="ready"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
@@ -1465,6 +1493,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  }
  const mediaLibraryResponse=await handleMediaLibraryRequest({env,request,url,session,json,logSecurity,enqueueTask:(agentCode,details)=>enqueueEventTask(env,agentCode,details)});
  if(mediaLibraryResponse)return mediaLibraryResponse;
+ const mediaJobsResponse=await handleMediaJobsRequest({env,request,url,session,json,logSecurity});
+ if(mediaJobsResponse)return mediaJobsResponse;
  const mediaResponse=await handleMediaAssetRequest({env,request,url,session,json,logSecurity});
  if(mediaResponse)return mediaResponse;
  const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
@@ -1773,15 +1803,17 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     ]);
     const tables=new Set((schema.results||[]).map(row=>String(row.name)));
     const mediaMigrationReady=tables.has("media_library_assets")&&tables.has("media_asset_analyses")&&tables.has("media_asset_drafts");
+    const mediaGenerationJobsReady=tables.has("media_generation_jobs");
     const mediaBucket=resolveMediaBucket(env);
     const mediaStorageReady=mediaMigrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function");
     const mediaAssets=mediaMigrationReady?await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='stored' THEN 1 ELSE 0 END) AS stored,SUM(CASE WHEN status='quarantined' THEN 1 ELSE 0 END) AS quarantined FROM media_library_assets").first():{total:0,stored:0,quarantined:0};
+    const mediaJobStatuses=mediaGenerationJobsReady?await env.DB.prepare("SELECT status,COUNT(*) AS total FROM media_generation_jobs GROUP BY status").all():{results:[]};
     const zaiEligible=new Set([
      ...eligibleProviders(env,"standard",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"fast",lane)),
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
     const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));
-    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
+    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
@@ -1789,7 +1821,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      tasks:{pending:Number(taskStats?.pending||0),in_progress:Number(taskStats?.in_progress||0),failed:Number(taskStats?.failed||0),review_queue:Number(taskStats?.review_queue||0),unassigned:Number(taskStats?.unassigned||0),blocked:Number(taskStats?.blocked||0),waiting:Number(taskStats?.waiting||0)},
      approvals:{pending:Number(approvalStats?.pending||0)},
      training:{modules:Number(trainingStats?.total||0),draft:Number(trainingStats?.draft||0),approved:Number(trainingStats?.approved||0),failed_runs:Number(trainingRunStats?.failed||0)},
-     media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured",total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),r2_binding_present:Boolean(env.MEDIA_BUCKET)},
+     media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured",total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),generation_jobs_ready:mediaGenerationJobsReady,generation_jobs_by_status:Object.fromEntries((mediaJobStatuses.results||[]).map(row=>[row.status,Number(row.total||0)])),provider_calls_enabled:false,r2_binding_present:Boolean(env.MEDIA_BUCKET)},
      providers:{zai:{configured:Boolean(env.ZAI_API_KEY),execution_enabled:zaiEligible,standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash"}},
      database:{applied_migration_count:appliedMigrations.size,pending_migrations:pendingMigrations,production_migrations_blocked:pendingMigrations.length>0}
     });
@@ -2079,8 +2111,6 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="zai"&&!env.ZAI_API_KEY)return json({error:"ZAI_API_KEY not configured"},503);
   if(provider==="openrouter"&&!env.OPENROUTER_API_KEY)return json({error:"OPENROUTER_API_KEY not configured"},503);
-  if(provider==="tavily"&&!tavilyFreeOnlyAllowed(env))return json({error:"TAVILY_FREE_ONLY_POLICY_NOT_CONFIRMED"},503);
-  if(provider==="tavily"&&!env.TAVILY_API_KEY)return json({error:"TAVILY_API_KEY not configured"},503);
   const channel=provider==="tavily"?"standard":(body.channel===undefined?"advanced":normalizeExecutionChannel(body.channel));
   if(!channel)return json({error:"Invalid execution channel"},422);
   const testStartedAt=Date.now();
@@ -2146,13 +2176,12 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    }
    if(provider==="tavily"){
     if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
-    const response=await fetchWithRetry("https://api.tavily.com/search",{method:"POST",headers:{"Authorization":"Bearer "+env.TAVILY_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false})},{provider:"Tavily",timeoutMs:30000,maxAttempts:1});
-    const data=await response.json().catch(()=>({}));
-    const resultCount=Array.isArray(data.results)?data.results.length:0;
-    if(resultCount<1)throw new Error("TAVILY_NO_RESULTS");
+    const response=await requestTavily(env,"/search",{query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false});
+    const validated=buildTavilySearchResult(response.data,"Pechoty connectivity verification",response.access_mode);
+    const resultCount=validated.results.length;
     await recordProviderHealth(env,"tavily","standard",true,Date.now()-testStartedAt);
-    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste Tavily concluído com resultado real",payload:{provider:"tavily",result_count:resultCount}});
-    return json({ok:true,provider:"tavily",model:"search-basic",response:"Pesquisa real concluída; "+resultCount+" resultado(s)."});
+    await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste Tavily concluído com resultado real",payload:{provider:"tavily",result_count:resultCount,access_mode:response.access_mode}});
+    return json({ok:true,provider:"tavily",model:"search-basic",access_mode:response.access_mode,response:"Pesquisa real concluída; "+resultCount+" resultado(s)."});
    }
    const defaultModel=getProviderModel(env,provider,channel==="advanced"?"complex":"fast",channel);
    const model=body.model===undefined?defaultModel:String(body.model||"").trim();
@@ -2506,8 +2535,9 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const channels=[modelState?.channels?.standard,modelState?.channels?.advanced].filter(Boolean);
    const quotaPending=channels.some(item=>item.blocked_reason==="MODEL_FREE_QUOTA_NOT_CONFIRMED");
    const planPending=modelState?.provider_free_policy_confirmed===false;
-   let state=!configured?"NÃO CONFIGURADO":planPending?"CONFIGURADO · PLANO GRATUITO POR CONFIRMAR":quotaPending?"CONFIGURADO · QUOTA GRATUITA DO MODELO POR CONFIRMAR":!eligible.has(provider)?"CONFIGURADO · BLOQUEADO POR POLÍTICA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO";
-   return {configured,execution_enabled:eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state,model_free_quota_confirmed:channels.length>0&&channels.every(item=>item.model_free_quota_confirmed),channels:modelState?.channels||null};
+   const keylessProvider=provider==="tavily";
+   let state=keylessProvider?(circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"KEYLESS · DISPONÍVEL · NÃO TESTADO"):!configured?"NÃO CONFIGURADO":planPending?"CONFIGURADO · PLANO GRATUITO POR CONFIRMAR":quotaPending?"CONFIGURADO · QUOTA GRATUITA DO MODELO POR CONFIRMAR":!eligible.has(provider)?"CONFIGURADO · BLOQUEADO POR POLÍTICA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO";
+   return {configured:keylessProvider?true:configured,execution_enabled:keylessProvider||eligible.has(provider),tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state,model_free_quota_confirmed:channels.length>0&&channels.every(item=>item.model_free_quota_confirmed),channels:modelState?.channels||null};
   };
   const geminiModelTestOptions=[
       {model:"gemini-3.8-flash",channel:"standard"},
@@ -2519,7 +2549,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),model_test_options:geminiModelTestOptions,default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
-   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),state:!env.TAVILY_API_KEY?"NÃO CONFIGURADO":!tavilyFreeOnlyAllowed(env)?"CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA":status("tavily",true).state,mode:"Pesquisa web para SCOUT; outros agentes só quando a fonte externa estiver autorizada",free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.TAVILY_API_KEY)&&tavilyFreeOnlyAllowed(env)},
+   tavily:{...status("tavily",Boolean(env.TAVILY_API_KEY)),state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS",mode:"Tavily Search/Extract keyless; chave de conta apenas com quota gratuita e bloqueio de cobrança confirmados",keyless_available:true,account_key_configured:Boolean(env.TAVILY_API_KEY),free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:true},
    openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"},
    backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=hasBackblazeB2Config(env),active=!env.MEDIA_BUCKET&&configured;return {provider:"backblaze_b2",configured,active,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · ESCRITA/LEITURA/REMOÇÃO":last?.status==="failed"?"TESTADO · INDISPONÍVEL":last?.status==="partial"?"TESTE PARCIAL · VALIDAÇÃO COMPLETA PENDENTE":active?"B2 PRIMÁRIO · TESTE PENDENTE":"R2 PRIMÁRIO · B2 DISPONÍVEL PARA DIAGNÓSTICO",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Diagnóstico B2 independente ainda não executado."};})(),
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
