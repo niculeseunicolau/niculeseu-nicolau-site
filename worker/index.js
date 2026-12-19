@@ -1033,7 +1033,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message.slice(0,300),trigger:triggerType}}).catch(()=>{});
   const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,t.max_attempts,t.status,t.last_error,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
   const terminalFailure=failedTask&&failedTask.status==="failed"&&(Number(failedTask.attempt_count||0)>=Number(failedTask.max_attempts||3)||String(failedTask.last_error||"").startsWith("PERMANENT:"));
-  if(terminalFailure&&failedTask.code&&failedTask.code!=="MOTHER"){
+  if(terminalFailure&&failedTask.code&&failedTask.code!=="MOTHER"&&String(env.AGENT_AUTO_RECOVERY_ENABLED||"").toLowerCase()==="true"){
    await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":final",title:"Rever trabalho não concluído",priority:"high",description:"O trabalho "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") terminou sem sucesso após esgotar as tentativas permitidas ou por um bloqueio definitivo. Erro técnico: "+message.slice(0,500)+". Identifica a causa em linguagem clara, classifica o que pode ser corrigido e prepara uma recomendação. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem uma nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
   }
   return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
@@ -1081,9 +1081,13 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
  const mediaCleanup=await expireStaleMediaUploads(env,{mediaBucket:resolveMediaBucket(env),logEvent});
- const automation=await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent});
+ const automationEnabled=String(env.AGENT_AUTOMATIONS_ENABLED||"").toLowerCase()==="true";
+ const schedulerExecutionEnabled=String(env.AGENT_SCHEDULER_EXECUTION_ENABLED||"").toLowerCase()==="true";
+ const automation=automationEnabled
+  ? await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent})
+  : {status:"paused",queued:0,reused:0,skipped:0,reason:"AGENT_AUTOMATIONS_ENABLED is not true"};
  const processed=[];
- for(let slot=0;slot<2;slot++){
+ if(schedulerExecutionEnabled) for(let slot=0;slot<2;slot++){
   const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
   const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
   if(!candidate)break;
