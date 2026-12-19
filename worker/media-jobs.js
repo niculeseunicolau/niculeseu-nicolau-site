@@ -1,5 +1,5 @@
 const OPERATIONS = new Set(["image_generation","video_generation","voice_generation","transcription","quality_validation"]);
-const PROVIDERS = new Set(["gemini","zai","openrouter"]);
+const PROVIDERS = new Set(["gemini","zai","openrouter","nano_banana"]);
 const MAX_INPUT_BYTES = 30000;
 
 function response(json, data, status = 200) {
@@ -25,6 +25,34 @@ async function hashRequest(value) {
  */
 export function mediaProviderGate(env = {}, operation, provider, model) {
   if (!OPERATIONS.has(operation)) return { enabled: false, reason: "MEDIA_OPERATION_UNSUPPORTED", provider_calls_enabled: false };
+  if (provider === "nano_banana") {
+    const apiKeyConfigured = Boolean(env.NANOBANANA_API_KEY);
+    const freeCreditsConfirmed = String(env.NANOBANANA_FREE_CREDITS_CONFIRMED || "").toLowerCase() === "true";
+    const paidOverageDisabled = String(env.NANOBANANA_PAID_OVERAGE_DISABLED || "").toLowerCase() === "true";
+    const imageEnabled = String(env.NANOBANANA_IMAGE_ENABLED || "").toLowerCase() === "true";
+    const executionApproved = String(env.NANOBANANA_EXECUTION_APPROVED || "").toLowerCase() === "true";
+    const validOperation = operation === "image_generation";
+    const validModel = model === "nano-banana-2";
+    return {
+      enabled: false,
+      state: "blocked",
+      reason: !validOperation ? "NANOBANANA_IMAGE_OPERATION_ONLY"
+        : !validModel ? "NANOBANANA_MODEL_UNSUPPORTED"
+        : !apiKeyConfigured ? "NANOBANANA_API_KEY_MISSING"
+        : !freeCreditsConfirmed ? "NANOBANANA_FREE_CREDITS_NOT_CONFIRMED"
+        : !paidOverageDisabled ? "NANOBANANA_PAID_OVERAGE_NOT_DISABLED"
+        : !imageEnabled ? "NANOBANANA_IMAGE_FEATURE_DISABLED"
+        : !executionApproved ? "NANOBANANA_EXECUTION_APPROVAL_REQUIRED"
+        : "NANOBANANA_EXECUTION_ROUTE_NOT_ENABLED",
+      provider,
+      model,
+      adapter_implemented: true,
+      account_key_configured: apiKeyConfigured,
+      free_quota_or_paid_access_confirmed: freeCreditsConfirmed,
+      paid_overage_disabled: paidOverageDisabled,
+      provider_calls_enabled: false
+    };
+  }
   if (!PROVIDERS.has(provider) || !String(model || "").trim()) return { enabled: false, reason: "MEDIA_PROVIDER_OR_MODEL_INVALID", provider_calls_enabled: false };
   const billingFlag = provider.toUpperCase() + "_PAID_OVERAGE_DISABLED";
   const quotaFlag = operation === "image_generation" ? "GEMINI_IMAGE_FREE_QUOTA_CONFIRMED"
