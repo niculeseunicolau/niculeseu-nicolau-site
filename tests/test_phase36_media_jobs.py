@@ -78,7 +78,7 @@ class MediaJobsAndTavilyMigrationTests(unittest.TestCase):
 
     def test_admin_inline_javascript_is_syntactically_valid(self):
         admin = (ROOT / "admin.html").read_text(encoding="utf-8")
-        scripts = re.findall(r"<script([^>]*)>([\\s\\S]*?)</script>", admin, re.IGNORECASE)
+        scripts = re.findall(r"<script([^>]*)>([\s\S]*?)</script>", admin, re.IGNORECASE)
         self.assertTrue(scripts)
         for attributes, source in scripts:
             if "application/ld+json" in attributes or "application/json" in attributes or not source.strip():
