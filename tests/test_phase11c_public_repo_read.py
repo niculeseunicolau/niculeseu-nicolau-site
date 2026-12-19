@@ -111,6 +111,8 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         tavily = (ROOT / "worker" / "tavily.js").read_text(encoding="utf-8")
         self.assertIn('requestTavily(env,"/search"', worker)
         self.assertIn('requestTavily(env,"/extract"', worker)
+        self.assertIn('searchTavilyDocs(query)', worker)
+        self.assertIn('https://docs.tavily.com/.well-known/search', (ROOT / "worker" / "tavily.js").read_text(encoding="utf-8"))
         self.assertIn('state:"KEYLESS · PESQUISA E EXTRACÇÃO DISPONÍVEIS"', worker)
         self.assertIn('"X-Tavily-Access-Mode": "keyless"', tavily)
         self.assertIn('env?.TAVILY_FREE_QUOTA_CONFIRMED === "true"', tavily)
