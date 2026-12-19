@@ -96,7 +96,7 @@ test("media job idempotency handles a concurrent insert without duplicating work
   assert.equal(result.provider_calls_enabled, false);
 });
 
-test("Nano Banana job stays blocked until the output host allowlist is configured", async () => {
+test("Nano Banana job waits for founder approval while provider gates are configured", async () => {
   const env = {
     NANOBANANA_API_KEY: "configured-test-key",
     NANOBANANA_FREE_CREDITS_CONFIRMED: "true",
@@ -125,7 +125,8 @@ test("Nano Banana job stays blocked until the output host allowlist is configure
     idempotency_key: "nano-banana-job-0001",
     input: { prompt: "A test image" }
   }, "founder");
-  assert.equal(result.status, "blocked");
-  assert.equal(result.blocked_reason, "NANOBANANA_OUTPUT_HOST_ALLOWLIST_REQUIRED");
+  assert.equal(result.status, "awaiting_approval");
+  assert.equal(result.blocked_reason, null);
+  assert.equal(result.approval_required, true);
   assert.equal(result.provider_calls_enabled, false);
 });
