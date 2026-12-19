@@ -70,7 +70,7 @@ export async function cleanupOperationalRetention(env) {
       ai_conversations_deleted: Number(results[6]?.meta?.changes || 0),
       customer_conversations_deleted: Number(results[8]?.meta?.changes || 0),
       leads_deleted: Number(results[9]?.meta?.changes || 0),
-      media_jobs_redacted: mediaJobsTable ? Number(results[10]?.meta?.changes || 0) : 0
+      media_jobs_redacted: mediaJobsTable ? Number(results[11]?.meta?.changes || 0) : 0
     };
     if (hasMediaJobsRedacted) {
       await env.DB.prepare(
