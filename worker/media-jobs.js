@@ -109,9 +109,17 @@ export async function createMediaGenerationJob(env, body, requestedBy) {
   }
   const gate = mediaProviderGate(env, input.operation, input.provider, input.model);
   const id = crypto.randomUUID();
-  await env.DB.prepare(
-    "INSERT INTO media_generation_jobs(id,project_id,parent_job_id,task_id,asset_id,agent_code,operation,step_key,provider,model_id,status,attempt_count,max_attempts,idempotency_key,request_hash,input_json,estimated_cost_micros,currency,blocked_reason,requested_by,retention_expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))"
-  ).bind(id,request.project_id,request.parent_job_id,request.task_id,request.asset_id,input.agentCode,input.operation,input.stepKey,input.provider,input.model,"blocked",input.maxAttempts,input.idempotencyKey,requestHash,input.inputJson,input.estimate,input.currency,gate.reason,String(requestedBy)).run();
+  try {
+    await env.DB.prepare(
+      "INSERT INTO media_generation_jobs(id,project_id,parent_job_id,task_id,asset_id,agent_code,operation,step_key,provider,model_id,status,attempt_count,max_attempts,idempotency_key,request_hash,input_json,estimated_cost_micros,currency,blocked_reason,requested_by,retention_expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))"
+    ).bind(id,request.project_id,request.parent_job_id,request.task_id,request.asset_id,input.agentCode,input.operation,input.stepKey,input.provider,input.model,"blocked",input.maxAttempts,input.idempotencyKey,requestHash,input.inputJson,input.estimate,input.currency,gate.reason,String(requestedBy)).run();
+  } catch (error) {
+    // A concurrent request may win the unique idempotency key after our first read.
+    const concurrent = await env.DB.prepare("SELECT id,request_hash,status,blocked_reason FROM media_generation_jobs WHERE idempotency_key=?").bind(input.idempotencyKey).first().catch(() => null);
+    if (!concurrent) throw error;
+    if (concurrent.request_hash !== requestHash) throw new Error("MEDIA_JOB_IDEMPOTENCY_CONFLICT");
+    return { id: concurrent.id, status: concurrent.status, blocked_reason: concurrent.blocked_reason, reused: true, provider_calls_enabled: false };
+  }
   return { id, status: "blocked", blocked_reason: gate.reason, provider: input.provider, model: input.model, operation: input.operation, provider_calls_enabled: false, reused: false };
 }
 
