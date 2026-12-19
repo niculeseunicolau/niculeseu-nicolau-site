@@ -2115,6 +2115,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   const channel=provider==="tavily"?"standard":(body.channel===undefined?"advanced":normalizeExecutionChannel(body.channel));
   if(!channel)return json({error:"Invalid execution channel"},422);
   const testStartedAt=Date.now();
+  let providerTestAccessMode=null;
   try{
    if(provider==="backblaze_b2"){
     if(!hasBackblazeB2Config(env))return json({error:"BACKBLAZE_B2_NOT_CONFIGURED",detail:"As credenciais S3 compatíveis do B2 não estão completas."},503);
@@ -2178,6 +2179,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    if(provider==="tavily"){
     if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
     const response=await requestTavily(env,"/search",{query:"Pechoty connectivity verification",search_depth:"basic",topic:"general",max_results:1,include_answer:false,include_raw_content:false});
+    providerTestAccessMode=response.access_mode;
     const validated=buildTavilySearchResult(response.data,"Pechoty connectivity verification",response.access_mode);
     const resultCount=validated.results.length;
     await recordProviderHealth(env,"tavily","standard",true,Date.now()-testStartedAt);
@@ -2195,7 +2197,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    return json({ok:true,provider:result.provider,channel,model:result.model,response:result.answer});
   }catch(e){
    if(provider==="tavily")await recordProviderHealth(env,"tavily","standard",false,Date.now()-testStartedAt,e);
-   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,channel,error:String(e.message).slice(0,300)}}).catch(()=>{});
+   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,channel,access_mode:provider==="tavily"?(e?.access_mode||providerTestAccessMode):null,error:String(e.message).slice(0,300)}}).catch(()=>{});
    return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502);
   }
  }
@@ -2537,7 +2539,8 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const quotaPending=channels.some(item=>item.blocked_reason==="MODEL_FREE_QUOTA_NOT_CONFIRMED");
    const planPending=modelState?.provider_free_policy_confirmed===false;
    const keylessProvider=provider==="tavily",keylessTested=keylessProvider&&last?.access_mode==="keyless"&&last?.status==="success",keylessFailed=keylessProvider&&last?.access_mode==="keyless"&&last?.status==="failed";
-   let state=keylessProvider?(circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":keylessTested?"KEYLESS · TESTADO · OPERACIONAL":keylessFailed?"KEYLESS · TESTADO · INDISPONÍVEL":"KEYLESS · DISPONÍVEL · TESTE PENDENTE"):!configured?"NÃO CONFIGURADO":planPending?"CONFIGURADO · PLANO GRATUITO POR CONFIRMAR":quotaPending?"CONFIGURADO · QUOTA GRATUITA DO MODELO POR CONFIRMAR":!eligible.has(provider)?"CONFIGURADO · BLOQUEADO POR POLÍTICA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO";
+   const accountKeyTested=keylessProvider&&last?.access_mode==="free_api_key";
+   let state=keylessProvider?(circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":keylessTested?"KEYLESS · TESTADO · OPERACIONAL":keylessFailed?"KEYLESS · TESTADO · INDISPONÍVEL":accountKeyTested?"CHAVE DE CONTA TESTADA · KEYLESS PENDENTE":"KEYLESS · DISPONÍVEL · TESTE PENDENTE"):!configured?"NÃO CONFIGURADO":planPending?"CONFIGURADO · PLANO GRATUITO POR CONFIRMAR":quotaPending?"CONFIGURADO · QUOTA GRATUITA DO MODELO POR CONFIRMAR":!eligible.has(provider)?"CONFIGURADO · BLOQUEADO POR POLÍTICA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO";
    return {configured:keylessProvider?true:configured,execution_enabled:keylessProvider||eligible.has(provider),tested:keylessProvider?keylessTested||keylessFailed:Boolean(last),test_status:keylessProvider?(keylessTested?"success":keylessFailed?"failed":"not_tested"):last?.status||"not_tested",tested_at:keylessProvider?(keylessTested||keylessFailed?last.tested_at:null):last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state,model_free_quota_confirmed:channels.length>0&&channels.every(item=>item.model_free_quota_confirmed),channels:modelState?.channels||null};
   };
   const geminiModelTestOptions=[
