@@ -88,6 +88,19 @@ test("normalizes asset and media analysis aliases", () => {
   }
 });
 
+test("normalizes the scheduled RESEARCH and founder briefing output types", () => {
+  for (const type of ["research_ideation", "briefing_diario"]) {
+    const plan = parseAgentActionPlan({
+      deliverable_type: type,
+      deliverable: DELIVERABLE,
+      tool_calls: [],
+      notes: []
+    });
+    assert.equal(plan.deliverable_type, "analysis", type);
+    assert.match(plan.notes[0], /ajustado automaticamente/);
+  }
+});
+
 test("preserves structured deliverables as JSON text for downstream media drafts", () => {
   const plan = parseAgentActionPlan({
     deliverable_type: "creative_brief",
