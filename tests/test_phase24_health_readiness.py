@@ -38,6 +38,11 @@ class HealthReadinessTests(unittest.TestCase):
                 self.assertIn(table, SOURCE)
         self.assertIn("Number(activeTemplates?.total||0)<5", SOURCE)
 
+    def test_backblaze_is_not_marked_fully_tested_by_head_object_only(self):
+        self.assertIn('const b2Checks=["simple_put_status","multipart_status","write_status","head_status","read_status","delete_status","abort_status"]', SOURCE)
+        self.assertIn('provider==="backblaze_b2"?(b2Complete?"success":"partial")', SOURCE)
+        self.assertIn("TESTE PARCIAL · VALIDAÇÃO COMPLETA PENDENTE", SOURCE)
+
     def test_health_recognizes_r2_and_backblaze_b2_storage(self):
         self.assertIn('import { mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";', SOURCE)
         self.assertIn("ai_provider_free_quota_policy", SOURCE)
