@@ -44,6 +44,17 @@ test("library listing enables new assets only after migration 0026 exists",async
  assert.equal(data.assets.length,1);
 });
 
+test("library listing reflects failed analysis task instead of stale queued metadata",async()=>{
+ const asset={id:"asset-failed",kind:"image",content_type:"image/png",original_filename:"failed.png",size_bytes:1024,sha256:null,status:"stored",parent_asset_id:null,is_derived:0,metadata_json:JSON.stringify({analysis:{state:"queued",reason_label:"Análise encaminhada para a fila."}}),created_at:"2026-12-19T00:00:00.000Z",updated_at:"2026-12-19T00:01:00.000Z",analysis_status:"failed",analysis_task_status:"failed",analysis_task_error:"AGENT_DELIVERABLE_TYPE_INVALID"};
+ const migratedDb={prepare(sql){return {bind(){return this},async first(){return sql.includes("sqlite_master")?{name:"media_library_assets"}:null},async all(){return sql.includes("FROM media_library_assets a")?{results:[{...asset}]}:{results:[]}},async run(){return {meta:{changes:1}}}}}};
+ const response=await handleMediaLibraryRequest({...base,env:{DB:migratedDb},session:{role:"founder",actor_id:"founder-1"}});
+ assert.equal(response.status,200);
+ const data=await response.json();
+ const metadata=JSON.parse(data.assets[0].metadata_json);
+ assert.equal(metadata.analysis.state,"failed");
+ assert.equal(metadata.analysis.reason,"AGENT_DELIVERABLE_TYPE_INVALID");
+});
+
 function startFixture() {
  const state={insertArgs:null,createdUploads:0};
  const DB={
