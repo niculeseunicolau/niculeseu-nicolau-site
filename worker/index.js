@@ -12,7 +12,7 @@ import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText  } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
 import { testNotionConnection, searchNotion } from "./notion.js";
-import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest } from "./automation.js";
+import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput, tavilyFreeOnlyAllowed } from "./mothership.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
@@ -1033,7 +1033,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message.slice(0,300),trigger:triggerType}}).catch(()=>{});
   const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,t.max_attempts,t.status,t.last_error,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
   const terminalFailure=failedTask&&failedTask.status==="failed"&&(Number(failedTask.attempt_count||0)>=Number(failedTask.max_attempts||3)||String(failedTask.last_error||"").startsWith("PERMANENT:"));
-  if(terminalFailure&&failedTask.code&&failedTask.code!=="MOTHER"&&String(env.AGENT_AUTO_RECOVERY_ENABLED||"").toLowerCase()==="true"){
+  if(terminalFailure&&failedTask.code&&failedTask.code!=="MOTHER"&&agentExecutionPolicy(env).automaticRecovery){
    await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":final",title:"Rever trabalho não concluído",priority:"high",description:"O trabalho "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") terminou sem sucesso após esgotar as tentativas permitidas ou por um bloqueio definitivo. Erro técnico: "+message.slice(0,500)+". Identifica a causa em linguagem clara, classifica o que pode ser corrigido e prepara uma recomendação. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem uma nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
   }
   return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
@@ -1081,8 +1081,9 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
  ]);
  const mediaCleanup=await expireStaleMediaUploads(env,{mediaBucket:resolveMediaBucket(env),logEvent});
- const automationEnabled=String(env.AGENT_AUTOMATIONS_ENABLED||"").toLowerCase()==="true";
- const schedulerExecutionEnabled=String(env.AGENT_SCHEDULER_EXECUTION_ENABLED||"").toLowerCase()==="true";
+ const executionPolicy=agentExecutionPolicy(env);
+ const automationEnabled=executionPolicy.automations;
+ const schedulerExecutionEnabled=executionPolicy.schedulerExecution;
  const automation=automationEnabled
   ? await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent})
   : {status:"paused",queued:0,reused:0,skipped:0,reason:"AGENT_AUTOMATIONS_ENABLED is not true"};
