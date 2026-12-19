@@ -106,6 +106,14 @@ for (const code of ["CREATOR","MARKETING","SALES","PRODUCER","SUPPORT","COMMUNIT
         self.assertEqual(result.returncode, 0, result.stderr)
 
 
+    def test_keyless_tavily_removes_legacy_api_key_research_block(self):
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        self.assertIn('researchBlocked:false,researchAccessMode:"tavily_keyless"', worker)
+        self.assertNotIn('researchBlocked:!env.TAVILY_API_KEY', worker)
+        self.assertNotIn('RESEARCH_PROVIDER_NOT_CONFIGURED: configure TAVILY_API_KEY', worker)
+        self.assertIn('keylessProvider||eligible.has(provider)', worker)
+        self.assertIn('KEYLESS · DISPONÍVEL · NÃO TESTADO', worker)
+
     def test_agent_search_and_manual_integration_test_use_keyless_with_guarded_account_fallback(self):
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
         tavily = (ROOT / "worker" / "tavily.js").read_text(encoding="utf-8")
