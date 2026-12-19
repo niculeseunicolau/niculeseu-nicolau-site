@@ -143,3 +143,28 @@ export function validateTavilyExtractQuery(value) {
   if (query.length > MAX_EXTRACT_QUERY_LENGTH) throw new Error("WEB_EXTRACT_QUERY_INVALID");
   return query;
 }
+
+/**
+ * Search Tavily's own documentation index. This is a documentation-site search
+ * endpoint, not the Tavily production Search API.
+ */
+export async function searchTavilyDocs(value, fetchImpl = fetch) {
+  const query = validateTavilySearchQuery(value);
+  const url = new URL("https://docs.tavily.com/.well-known/search");
+  url.searchParams.set("q", query);
+  const response = await fetchImpl(url.toString(), {
+    method: "GET",
+    headers: { Accept: "text/markdown" },
+    signal: AbortSignal.timeout(15000)
+  });
+  const content = String(await response.text()).trim();
+  if (!response.ok) throw new Error("TAVILY_DOCS_SEARCH_HTTP_" + response.status);
+  if (!content) throw new Error("TAVILY_DOCS_SEARCH_EMPTY");
+  return {
+    provider: "tavily_documentation",
+    query,
+    endpoint: url.toString(),
+    format: "markdown",
+    content: content.slice(0, 16000)
+  };
+}
