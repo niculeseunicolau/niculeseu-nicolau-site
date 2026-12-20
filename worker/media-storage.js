@@ -144,6 +144,7 @@ export function createBackblazeB2Adapter(env = {}) {
   const bucket = String(env.B2_BUCKET_NAME).trim();
   const accessKey = String(env.B2_KEY_ID).trim();
   const secretKey = String(env.B2_APPLICATION_KEY);
+  const fetcher = typeof env.B2_FETCH === "function" ? env.B2_FETCH : fetch;
   const pathStyle = String(env.B2_PATH_STYLE || "true").toLowerCase() !== "false";
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i.test(bucket)) {
     throw new Error("B2_BUCKET_NAME_INVALID");
@@ -212,7 +213,7 @@ export function createBackblazeB2Adapter(env = {}) {
     if (typeof env.B2_REQUEST_GUARD === "function") await env.B2_REQUEST_GUARD(method);
     let response;
     try {
-      response = await fetch(url.toString(), {
+      response = await fetcher(url.toString(), {
         method: method.toUpperCase(),
         headers: requestHeaders,
         body: body && body.byteLength ? body : undefined
