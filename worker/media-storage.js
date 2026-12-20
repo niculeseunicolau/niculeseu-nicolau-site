@@ -97,7 +97,8 @@ export function mediaStorageConfigured(env = {}) {
 }
 
 export function isBackblazeB2Active(env = {}) {
-  return !env.MEDIA_BUCKET && hasBackblazeB2Config(env);
+  const requested = String(env.MEDIA_STORAGE_PROVIDER || "").trim().toLowerCase();
+  return hasBackblazeB2Config(env) && (requested === "backblaze_b2" || !env.MEDIA_BUCKET);
 }
 
 export const B2_FREE_STORAGE_GUARD_BYTES = 8 * 1024 * 1024 * 1024;
@@ -423,6 +424,8 @@ export function createBackblazeB2Adapter(env = {}) {
 }
 
 export function resolveMediaBucket(env = {}) {
+  const requested = String(env.MEDIA_STORAGE_PROVIDER || "").trim().toLowerCase();
+  if (requested === "backblaze_b2" && hasBackblazeB2Config(env)) return createBackblazeB2Adapter(env);
   if (env.MEDIA_BUCKET) return env.MEDIA_BUCKET;
   if (hasBackblazeB2Config(env)) return createBackblazeB2Adapter(env);
   return null;
