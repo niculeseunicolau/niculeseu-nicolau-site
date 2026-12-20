@@ -56,7 +56,7 @@ test("Gemini Flash-Lite TTS creates a private WAV asset from a task-linked sourc
   requestUrl = String(url);
   request = { headers: init.headers, body: JSON.parse(init.body) };
   return new Response(JSON.stringify({
-   output_audio: { data: btoa(String.fromCharCode(...f.audio)), mime_type: "audio/wav" }
+   steps: [{ type: "model_output", content: [{ type: "audio", data: btoa(String.fromCharCode(...f.audio)) }] }]
   }), { status: 200 });
  };
  try {
@@ -69,6 +69,7 @@ test("Gemini Flash-Lite TTS creates a private WAV asset from a task-linked sourc
   assert.equal(request.headers["x-goog-api-key"], "unit-test-only");
   assert.equal(request.body.model, "gemini-3.8-flash-lite-tts");
   assert.equal(request.body.response_format.type, "audio");
+  assert.equal(request.body.response_format.mime_type, "audio/wav");
   assert.equal(request.body.generation_config.speech_config[0].voice, "Kore");
   assert.equal(request.body.input[0].content[0].text, "Esta é uma locução de teste para a Pechoty.");
   assert.equal(result.provider, "gemini");
