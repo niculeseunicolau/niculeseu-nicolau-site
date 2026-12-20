@@ -29,14 +29,19 @@ test("OpenRouter uses only the specifically verified free model for each channel
  assert.equal(modelAllowedForChannel("advanced","openrouter","openrouter/paid-model"),false);
 });
 
-test("Gemini 4 Hydrogen is allowed only for advanced execution",()=>{
- assert.equal(modelAllowedForChannel("advanced","gemini","gemini-4-hydrogen"),true);
+test("Gemini 4 Hydrogen stays blocked because no free quota is enabled",()=>{
+ assert.equal(modelAllowedForChannel("advanced","gemini","gemini-4-hydrogen"),false);
  assert.equal(modelAllowedForChannel("standard","gemini","gemini-4-hydrogen"),false);
 });
 
-test("Gemini 3.8 Flash can be explicitly selected only on STANDARD",()=>{
- assert.equal(modelAllowedForChannel("standard","gemini","gemini-3.8-flash"),true);
- assert.equal(modelAllowedForChannel("advanced","gemini","gemini-3.8-flash"),false);
+test("Gemini 3.5 Flash-Lite is the standard model only",()=>{
+ assert.equal(modelAllowedForChannel("standard","gemini","gemini-3.5-flash-lite"),true);
+ assert.equal(modelAllowedForChannel("advanced","gemini","gemini-3.5-flash-lite"),false);
+});
+
+test("Gemini 3.8 Flash is the advanced model only",()=>{
+ assert.equal(modelAllowedForChannel("advanced","gemini","gemini-3.8-flash"),true);
+ assert.equal(modelAllowedForChannel("standard","gemini","gemini-3.8-flash"),false);
 });
 
  
@@ -57,6 +62,39 @@ test("negotiation and community agents may read consented customer conversations
  const tools=[{tool_key:"customer.conversation.read"}];
  assert.deepEqual(filterChannelTools(tools,"SALES","standard",{}),tools);
  assert.deepEqual(filterChannelTools(tools,"COMMUNITY","advanced",{}),tools);
+});
+
+test("audio synthesis is exposed only to PRODUCER with the Gemini TTS Free Tier and private storage",()=>{
+ const tool=[{tool_key:"audio.synthesize"}];
+ const env={
+  GEMINI_API_KEY:"configured",GEMINI_TTS_FREE_QUOTA_CONFIRMED:"true",GEMINI_TTS_BILLING_MODE:"free",
+  GEMINI_TTS_PAID_OVERAGE_DISABLED:"true",GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true",
+  GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED:"true",
+  B2_S3_ENDPOINT:"https://s3.eu-central-003.backblazeb2.com",B2_REGION:"eu-central-003",
+  B2_BUCKET_NAME:"pechoty2",B2_KEY_ID:"test-id",B2_APPLICATION_KEY:"test-secret"
+ };
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",env),tool);
+ assert.deepEqual(filterChannelTools(tool,"CREATOR","advanced",env),[]);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,GEMINI_TTS_PAID_OVERAGE_DISABLED:"false"}),[]);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,B2_APPLICATION_KEY:""}),[]);
+});
+
+test("audio transcription is exposed only with free Gemini gates and private B2 or R2 storage",()=>{
+ const tool=[{tool_key:"audio.transcribe"}];
+ const env={
+  GEMINI_API_KEY:"configured",GEMINI_FREE_QUOTA_CONFIRMED:"true",GEMINI_BILLING_MODE:"free",
+  GEMINI_PAID_OVERAGE_DISABLED:"true",GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true",
+  GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED:"true",GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED:"true",
+  B2_S3_ENDPOINT:"https://s3.eu-central-003.backblazeb2.com",B2_REGION:"eu-central-003",
+  B2_BUCKET_NAME:"pechoty2",B2_KEY_ID:"test-id",B2_APPLICATION_KEY:"test-secret"
+ };
+ assert.deepEqual(filterChannelTools(tool,"SCOUT","advanced",env),tool);
+ assert.deepEqual(filterChannelTools(tool,"RESEARCH","advanced",env),tool);
+ assert.deepEqual(filterChannelTools(tool,"ANALYST","advanced",env),tool);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",env),tool);
+ assert.deepEqual(filterChannelTools(tool,"COMMUNITY","advanced",env),[]);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,GEMINI_PAID_OVERAGE_DISABLED:"false"}),[]);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,B2_APPLICATION_KEY:""}),[]);
 });
 
 test("unimplemented external messaging remains unavailable to all agents",()=>{

@@ -34,7 +34,7 @@ class AuditCustomerOperationsTests(unittest.TestCase):
         self.assertIn('code IN (\'SUPPORT\',\'MOTHER\')', MIGRATION)
         self.assertIn('"crm.lead.read": ["SALES", "ANALYST", "MOTHER"]', MOTHERSHIP)
         self.assertIn('"customer.conversation.read": ["SUPPORT", "MOTHER", "SALES", "COMMUNITY"]', MOTHERSHIP)
-        self.assertIn('const UNIMPLEMENTED_TOOLS = new Set(["image.generate", "audio.transcribe"])', MOTHERSHIP)
+        self.assertIn('const UNIMPLEMENTED_TOOLS = new Set(["image.generate"])', MOTHERSHIP)
 
 
 if __name__ == "__main__":

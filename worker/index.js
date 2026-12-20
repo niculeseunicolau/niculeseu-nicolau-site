@@ -5,6 +5,7 @@ import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-libr
 import { handleMediaJobsRequest } from "./media-jobs.js";
 import { mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
+import { synthesizeAudioForTask } from "./media-synthesis.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { parseAgentActionPlan, buildToolResultSynthesisPrompt } from "./agent-output.js";
@@ -374,7 +375,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  return lines.join("\n\n");
 }
 const MODEL_REGISTRY = Object.freeze({
- gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.8-flash",taskModels:Object.freeze({fast:"gemini-3.8-flash",complex:"gemini-4-hydrogen",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.8-flash","gemini-3.5-flash-lite"])}),
+ gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.5-flash-lite",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
  zai:Object.freeze({credential:"ZAI_API_KEY",freeQuotaFlag:"ZAI_FREE_QUOTA_CONFIRMED",defaultModel:"glm-4.7-flash",taskModels:Object.freeze({fast:"glm-4.7-flash",complex:"glm-4.5-flash",evaluator:"glm-4.7-flash",vision:"glm-4.6v-flash"}),fallbackModels:Object.freeze([])}),
   openrouter:Object.freeze({credential:"OPENROUTER_API_KEY",freeQuotaFlag:"OPENROUTER_FREE_QUOTA_CONFIRMED",defaultModel:"z-ai/glm-5.3:free",fallbackModels:Object.freeze([])})
 });
@@ -626,8 +627,23 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    result=await searchTavilyDocs(query);
    return await finish(result);
   }
+   if(toolKey==="audio.transcribe"){
+    if(!["SCOUT","RESEARCH","ANALYST","PRODUCER"].includes(String(agent.code||"").toUpperCase()))throw new Error("AUDIO_TRANSCRIBE_AGENT_NOT_ALLOWED");
+    const assetId=String(args.asset_id||"").trim(),objective=String(args.objective||"Transcrever fielmente o áudio").trim().slice(0,800);
+    if(!/^[0-9a-f-]{36}$/i.test(assetId))throw new Error("AUDIO_TRANSCRIBE_ARGUMENTS_INVALID");
+    result=await inspectLinkedMedia(env,{assetId,taskId:task.id,objective});
+    return await finish(result);
+   }
+   if(toolKey==="audio.synthesize"){
+    if(String(agent.code||"").toUpperCase()!=="PRODUCER")throw new Error("AUDIO_SYNTHESIZE_PRODUCER_ONLY");
+    result=await synthesizeAudioForTask(env,{
+     taskId:task.id,text:args.text,voice:args.voice||"Kore",
+     style:args.style||"",language:args.language||"Português de Angola"
+    });
+    return await finish(result);
+   }
    if(toolKey==="media.inspect"){
-    if(String(agent.code||"").toUpperCase()!=="PRODUCER")throw new Error("MEDIA_INSPECT_PRODUCER_ONLY");
+    if(!["PRODUCER","FOUNDER_ADVISOR"].includes(String(agent.code||"").toUpperCase()))throw new Error("MEDIA_INSPECT_AGENT_NOT_ALLOWED");
     const assetId=String(args.asset_id||"").trim(),objective=String(args.objective||"").trim().slice(0,800);
     if(!/^[0-9a-f-]{36}$/i.test(assetId)||objective.length<3)throw new Error("MEDIA_INSPECT_ARGUMENTS_INVALID");
     result=await inspectLinkedMedia(env,{assetId,taskId:task.id,objective});
@@ -877,7 +893,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId,executorP
 async function persistMediaTaskOutcome(env,taskId,agent,plan,toolResults,verification,provider,model){
  const link=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
  if(!link)return;
- const inspection=toolResults.find(item=>item.tool==="media.inspect")?.result||null;
+ const inspection=toolResults.find(item=>["media.inspect","audio.transcribe","audio.synthesize"].includes(item.tool))?.result||null;
  const sourceAsset=await env.DB.prepare("SELECT sha256,metadata_json FROM media_library_assets WHERE id=?").bind(link.asset_id).first().catch(()=>null);
  let sourceMetadata={};try{sourceMetadata=JSON.parse(sourceAsset?.metadata_json||"{}")}catch{}
  const sourceProvenance=sourceMetadata.provenance||null;

@@ -1,4 +1,4 @@
-import { mediaStorageConfigured } from "./media-storage.js";
+import { isBackblazeB2Active, mediaStorageConfigured } from "./media-storage.js";
 import { mediaCapabilityStatus } from "./media.js";
 /**
  * Pechoty Mothership Core
@@ -14,7 +14,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     maxOutputTokens: 3072,
     defaultModelClass: "fast",
     models: Object.freeze({
-      gemini: "gemini-3.8-flash",
+      gemini: "gemini-3.5-flash-lite",
       zai: "glm-4.7-flash",
       openrouter: "z-ai/glm-5.3:free"
     })
@@ -27,7 +27,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     maxOutputTokens: 6144,
     defaultModelClass: "complex",
     models: Object.freeze({
-      gemini: "gemini-4-hydrogen",
+      gemini: "gemini-3.8-flash",
       zai: "glm-4.5-flash",
       openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free"
     })
@@ -61,12 +61,13 @@ const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "document.create": ["MOTHER", "FOUNDER_ADVISOR", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN", "COMMUNITY", "SUPPORT"],
   "image.generate": ["CREATOR", "MARKETING", "PRODUCER"],
   "audio.transcribe": ["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"],
+  "audio.synthesize": ["PRODUCER"],
   "media.prepare_video": ["FOUNDER_ADVISOR", "CREATOR", "PRODUCER"],
   "media.inspect": ["FOUNDER_ADVISOR", "PRODUCER"],
   "repo.read_file": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "OPERATIONS", "ADMIN"]
 });
 
-const UNIMPLEMENTED_TOOLS = new Set(["image.generate", "audio.transcribe"]);
+const UNIMPLEMENTED_TOOLS = new Set(["image.generate"]);
 
 // Role-level capability map. Runtime configuration, DB grants and provider readiness
 // are still enforced separately by filterChannelTools and executeAgentTool.
@@ -91,12 +92,13 @@ const TOOL_CHANNEL_ALLOWLIST = Object.freeze({
   "document.create": ["standard", "advanced"],
   "image.generate": ["advanced"],
   "audio.transcribe": ["advanced"],
+  "audio.synthesize": ["advanced"],
   "media.prepare_video": ["advanced"],
   "media.inspect": ["standard", "advanced"],
   "repo.read_file": ["standard", "advanced"]
 });
 
-const HIGH_COMPLEXITY_PATTERN = /\b(arquitectura|arquitectar|implementar|integra[cç][aã]o|pipeline|sistema|backend|frontend|c[oó]digo|programa[cç][aã]o|depura[cç][aã]o|auditoria t[eé]cnica|an[aá]lise avan[cç]ada|modelo financeiro|produ[cç][aã]o audiovisual|gerar imagem|transcrever [aá]udio|storyboard|v[ií]deo|multi.?etapa|orquestra[cç][aã]o)\b/i;
+const HIGH_COMPLEXITY_PATTERN = /\b(arquitectura|arquitectar|implementar|integra[cç][aã]o|pipeline|sistema|backend|frontend|c[oó]digo|programa[cç][aã]o|depura[cç][aã]o|auditoria t[eé]cnica|an[aá]lise avan[cç]ada|modelo financeiro|produ[cç][aã]o audiovisual|gerar imagem|transcrever [aá]udio|gerar [aá]udio|sintetizar [aá]udio|locu[cç][aã]o|voz off|storyboard|v[ií]deo|multi.?etapa|orquestra[cç][aã]o)\b/i;
 
 export function normalizeExecutionChannel(value) {
   const channel = String(value || "").trim().toLowerCase();
@@ -223,7 +225,9 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (UNIMPLEMENTED_TOOLS.has(key)) return false; // Not exposed until a real handler and storage path exist.
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
-    if (["image.generate", "audio.transcribe"].includes(key) && !env.MEDIA_BUCKET) return false;
+    if (["image.generate", "audio.transcribe", "audio.synthesize", "media.inspect"].includes(key) && !isBackblazeB2Active(env)) return false;
+    if (key === "audio.transcribe" && !mediaCapabilityStatus(env, "transcription").enabled) return false;
+    if (key === "audio.synthesize" && !mediaCapabilityStatus(env, "synthesis").enabled) return false;
     return true;
   });
 }
@@ -277,8 +281,10 @@ export function describeMothershipStatus(env, registry, modelResolver) {
     media_storage: mediaStorageConfigured(env) ? "configured" : "not_configured",
     media_capabilities: {
       image_generation: mediaCapabilityStatus(env, "image"),
-      audio_transcription: mediaCapabilityStatus(env, "transcription")
+      audio_transcription: mediaCapabilityStatus(env, "transcription"),
+      audio_synthesis: mediaCapabilityStatus(env, "synthesis")
     },
+    media_storage_free_tier: isBackblazeB2Active(env),
     paid_fallback: false
   };
 }

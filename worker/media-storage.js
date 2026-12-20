@@ -97,7 +97,8 @@ export function mediaStorageConfigured(env = {}) {
 }
 
 export function isBackblazeB2Active(env = {}) {
-  return !env.MEDIA_BUCKET && hasBackblazeB2Config(env);
+  const requested = String(env.MEDIA_STORAGE_PROVIDER || "").trim().toLowerCase();
+  return hasBackblazeB2Config(env) && (requested === "backblaze_b2" || !env.MEDIA_BUCKET);
 }
 
 export const B2_FREE_STORAGE_GUARD_BYTES = 8 * 1024 * 1024 * 1024;
@@ -143,6 +144,7 @@ export function createBackblazeB2Adapter(env = {}) {
   const bucket = String(env.B2_BUCKET_NAME).trim();
   const accessKey = String(env.B2_KEY_ID).trim();
   const secretKey = String(env.B2_APPLICATION_KEY);
+  const fetcher = typeof env.B2_FETCH === "function" ? env.B2_FETCH : fetch;
   const pathStyle = String(env.B2_PATH_STYLE || "true").toLowerCase() !== "false";
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i.test(bucket)) {
     throw new Error("B2_BUCKET_NAME_INVALID");
@@ -211,7 +213,7 @@ export function createBackblazeB2Adapter(env = {}) {
     if (typeof env.B2_REQUEST_GUARD === "function") await env.B2_REQUEST_GUARD(method);
     let response;
     try {
-      response = await fetch(url.toString(), {
+      response = await fetcher(url.toString(), {
         method: method.toUpperCase(),
         headers: requestHeaders,
         body: body && body.byteLength ? body : undefined
@@ -423,6 +425,8 @@ export function createBackblazeB2Adapter(env = {}) {
 }
 
 export function resolveMediaBucket(env = {}) {
+  const requested = String(env.MEDIA_STORAGE_PROVIDER || "").trim().toLowerCase();
+  if (requested === "backblaze_b2" && hasBackblazeB2Config(env)) return createBackblazeB2Adapter(env);
   if (env.MEDIA_BUCKET) return env.MEDIA_BUCKET;
   if (hasBackblazeB2Config(env)) return createBackblazeB2Adapter(env);
   return null;

@@ -16,7 +16,7 @@ import {
 } from "./worker/media.js";
 const png = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,0]);
 const wav = new Uint8Array([82,73,70,70,0,0,0,0,87,65,86,69,0,0,0,0]);
-for (const kind of ["image", "transcription"]) {
+for (const kind of ["image", "transcription", "synthesis"]) {
   const blocked = mediaCapabilityStatus({ AI: { run() { throw new Error("provider must not be called"); } } }, kind);
   assert.equal(blocked.enabled, false);
   assert.equal(blocked.provider_calls_enabled, false);
@@ -33,7 +33,7 @@ const staleLegacyFlags = {
   WORKERS_AI_MODEL_FLUX_1_SCHNELL_FREE_CONFIRMED: "true"
 };
 assert.equal(mediaCapabilityStatus(staleLegacyFlags, "image").enabled, false);
-assert.equal(mediaCapabilityStatus(staleLegacyFlags, "image").state, "blocked_provider_removed");
+assert.equal(mediaCapabilityStatus(staleLegacyFlags, "image").state, "blocked_no_free_generation_provider");
 assert.throws(() => assertMediaCapabilityReady(staleLegacyFlags, "image"), /MEDIA_CAPABILITY_BLOCKED/);
 assert.equal(validateImagePrompt("Safe prompt").length, 11);
 assert.throws(() => validateImagePrompt("x".repeat(4001)), /MEDIA_IMAGE_PROMPT_INVALID/);
@@ -59,9 +59,9 @@ assert.equal(writes,1);
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_worker_does_not_advertise_media_tools(self):
+    def test_worker_advertises_only_reviewed_media_tools(self):
         mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
-        self.assertIn('UNIMPLEMENTED_TOOLS = new Set(["image.generate", "audio.transcribe"])', mothership)
+        self.assertIn('UNIMPLEMENTED_TOOLS = new Set(["image.generate"])', mothership)
         self.assertIn("media_capabilities", mothership)
         self.assertIn("provider_calls_enabled: false", (ROOT / "worker" / "media.js").read_text(encoding="utf-8"))
 

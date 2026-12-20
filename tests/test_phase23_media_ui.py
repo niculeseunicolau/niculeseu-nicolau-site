@@ -10,7 +10,7 @@ class Phase23MediaUiTests(unittest.TestCase):
         self.assertIn("createImageBitmap(file)", html)
         self.assertIn("image_dimensions:imageDimensions", html)
         self.assertIn("image_dimensions:derivativeDimensions", html)
-        self.assertIn("defer_analysis:needsDerivative||isAudio", html)
+        self.assertIn("defer_analysis:needsDerivative", html)
         self.assertIn("analysis_reason_label", html)
 
     def test_image_bitmap_is_closed_from_finally_scope(self):
@@ -83,9 +83,10 @@ class Phase23MediaUiTests(unittest.TestCase):
         self.assertIn("t.last_error AS task_error", library)
         self.assertIn("t.status AS task_status", library)
 
-    def test_audio_is_stored_without_paid_transcription(self):
+    def test_audio_transcription_uses_only_the_free_gemini_adapter(self):
         inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
-        self.assertIn("MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED", inspector)
+        self.assertIn("gemini-3.5-flash-lite:generateContent", inspector)
+        self.assertIn("mediaCapabilityStatus(env,\"transcription\")", (ROOT / "worker/media-library.js").read_text(encoding="utf-8"))
         self.assertIn("AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED", (ROOT / "worker/media-library.js").read_text(encoding="utf-8"))
 
     def test_upload_delete_and_analysis_states_are_visible(self):
