@@ -16,7 +16,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     models: Object.freeze({
       gemini: "gemini-3.5-flash-lite",
       zai: "glm-4.7-flash",
-      openrouter: "z-ai/glm-5.3:free"
+      openrouter: "openrouter/free"
     })
   }),
   advanced: Object.freeze({
@@ -29,7 +29,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     models: Object.freeze({
       gemini: "gemini-3.8-flash",
       zai: "glm-4.5-flash",
-      openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free"
+      openrouter: "openrouter/free"
     })
   })
 });
@@ -166,7 +166,7 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
       "glm-4.5-flash": "ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED",
       "glm-4.6v-flash": "ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED"
     },
-    openrouter: { "z-ai/glm-5.3:free": "OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED", "nvidia/nemotron-3-ultra-550b-a55b:free": "OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED" }
+    openrouter: { "openrouter/free": "OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED" }
   };
   const flag = modelFlags[key]?.[String(model || "")];
   return Boolean(flag && env[flag] === "true");
@@ -183,7 +183,7 @@ export function modelAllowedForChannel(channel, provider, model) {
   if (provider === "zai") {
     return ["glm-4.7-flash", "glm-4.5-flash"].includes(value);
   }
-  if (provider === "openrouter") return lane === "standard" ? value === "z-ai/glm-5.3:free" : value === "nvidia/nemotron-3-ultra-550b-a55b:free";
+  if (provider === "openrouter") return value === "openrouter/free";
   return false;
 }
 
