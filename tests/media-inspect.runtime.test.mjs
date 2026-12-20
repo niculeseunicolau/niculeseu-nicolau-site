@@ -43,6 +43,7 @@ function fixture({ asset, children = [], imageBytes = jpegBytes(1920,1080) } = {
   ZAI_API_KEY: "unit-test-only",
   ZAI_FREE_QUOTA_CONFIRMED: "true",
   ZAI_BILLING_MODE: "free",
+  ZAI_PAID_OVERAGE_DISABLED: "true",
   ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED: "true",
   MEDIA_BUCKET: {
    async get(key) {
@@ -137,8 +138,70 @@ test("audio assets are preserved but never sent to the unpaid vision endpoint", 
  try {
   await assert.rejects(
    () => inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1" }),
-   /MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED/
+   /MEDIA_AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED/
   );
+  assert.equal(calls, 0);
+ } finally {
+  globalThis.fetch = originalFetch;
+ }
+});
+
+test("audio transcription uses Gemini 3.5 Flash-Lite only when every free-tier guard is active", async () => {
+ const audioBytes = new Uint8Array([73,68,51,4,0,0,0,0,0,0,1]);
+ const asset = mediaAsset({
+  kind: "audio", content_type: "audio/mpeg", original_filename: "voice.mp3",
+  object_key: "library/audio/voice.mp3", size_bytes: audioBytes.length
+ });
+ const f = fixture({ asset, imageBytes: audioBytes });
+ Object.assign(f.env, {
+  GEMINI_API_KEY: "unit-test-only",
+  GEMINI_FREE_QUOTA_CONFIRMED: "true",
+  GEMINI_BILLING_MODE: "free",
+  GEMINI_PAID_OVERAGE_DISABLED: "true",
+  GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED: "true",
+  GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED: "true",
+  GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED: "true"
+ });
+ const originalFetch = globalThis.fetch;
+ let requestUrl = "", captured = null;
+ globalThis.fetch = async (url, init) => {
+  requestUrl = String(url);
+  captured = JSON.parse(init.body);
+  return new Response(JSON.stringify({
+   candidates: [{ content: { parts: [{ text: "Olá. Esta é a transcrição de teste." }] } }],
+   usageMetadata: { promptTokenCount: 18, candidatesTokenCount: 9 }
+  }), { status: 200 });
+ };
+ try {
+  const result = await inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1", objective: "Transcrição fiel" });
+  assert.match(requestUrl, /models\/gemini-3\.5-flash-lite:generateContent/);
+  assert.equal(result.provider, "gemini");
+  assert.equal(result.model, "gemini-3.5-flash-lite");
+  assert.equal(result.transcription, "Olá. Esta é a transcrição de teste.");
+  const audioPart = captured.contents[0].parts.find(part => part.inline_data);
+  assert.equal(audioPart.inline_data.mime_type, "audio/mpeg");
+  assert.equal(audioPart.inline_data.data, btoa(String.fromCharCode(...audioBytes)));
+ } finally {
+  globalThis.fetch = originalFetch;
+ }
+});
+
+test("audio larger than the free inline limit is rejected before provider inference", async () => {
+ const asset = mediaAsset({
+  kind: "audio", content_type: "audio/mpeg", original_filename: "long.mp3",
+  object_key: "library/audio/long.mp3", size_bytes: 14 * 1024 * 1024 + 1
+ });
+ const f = fixture({ asset });
+ Object.assign(f.env, {
+  GEMINI_API_KEY: "unit-test-only", GEMINI_FREE_QUOTA_CONFIRMED: "true", GEMINI_BILLING_MODE: "free",
+  GEMINI_PAID_OVERAGE_DISABLED: "true", GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED: "true",
+  GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED: "true", GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED: "true"
+ });
+ const originalFetch = globalThis.fetch;
+ let calls = 0;
+ globalThis.fetch = async () => { calls++; return new Response("unexpected", { status: 200 }); };
+ try {
+  await assert.rejects(() => inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1" }), /MEDIA_AUDIO_EXCEEDS_GEMINI_INLINE_LIMIT/);
   assert.equal(calls, 0);
  } finally {
   globalThis.fetch = originalFetch;
