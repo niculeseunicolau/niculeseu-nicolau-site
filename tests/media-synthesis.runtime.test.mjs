@@ -19,10 +19,10 @@ function makeEnv() {
   GEMINI_TTS_PAID_OVERAGE_DISABLED: "true",
   GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED: "true",
   GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED: "true",
-  MEDIA_BUCKET: {
-   async put(key, value, options) { writes.push({ key, bytes: new Uint8Array(value), options }); return { key, size: value.byteLength }; },
-   async delete(key) { writes.push({ deleted: key }); return true; }
-  },
+  MEDIA_STORAGE_PROVIDER: "backblaze_b2",
+  B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
+  B2_REGION: "eu-central-003", B2_BUCKET_NAME: "pechoty2",
+  B2_KEY_ID: "test-id", B2_APPLICATION_KEY: "test-secret",
   DB: {
    prepare(sql) {
     return {
@@ -31,6 +31,7 @@ function makeEnv() {
        async first() {
         queries.push({ sql, args });
         if (sql.includes("FROM media_task_links")) return { id: "source-asset", owner_id: "owner-1", original_filename: "brief.txt" };
+        if (sql.includes("AS stored_bytes")) return { stored_bytes: 0 };
         return null;
        },
        async run() { queries.push({ sql, args }); return { meta: { changes: 1 } }; }
@@ -48,6 +49,10 @@ test("Gemini Flash-Lite TTS creates a private WAV asset from a task-linked sourc
  const originalFetch = globalThis.fetch;
  let requestUrl = "", request = null;
  globalThis.fetch = async (url, init) => {
+  if (String(url).includes("s3.eu-central-003.backblazeb2.com")) {
+   writes.push({ url: String(url), method: init.method, body: new Uint8Array(init.body), headers: init.headers });
+   return new Response("", { status: 200, headers: { etag: '"test-etag"' } });
+  }
   requestUrl = String(url);
   request = { headers: init.headers, body: JSON.parse(init.body) };
   return new Response(JSON.stringify({
@@ -71,8 +76,8 @@ test("Gemini Flash-Lite TTS creates a private WAV asset from a task-linked sourc
   assert.equal(result.content_type, "audio/wav");
   assert.equal(result.storage, "private_media_library");
   assert.equal(f.writes.length, 1);
-  assert.match(f.writes[0].key, /^library\/audio\//);
-  assert.equal(f.writes[0].options.httpMetadata.contentType, "audio/wav");
+  assert.match(f.writes[0].url, /library\/audio\//);
+  assert.equal(f.writes[0].method, "PUT");
   assert.equal(f.queries.some(item => item.sql.includes("INSERT INTO media_library_assets")), true);
  } finally {
   globalThis.fetch = originalFetch;
