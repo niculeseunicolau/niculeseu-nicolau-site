@@ -1,4 +1,4 @@
-import { mediaStorageConfigured } from "./media-storage.js";
+import { isBackblazeB2Active } from "./media-storage.js";
 const on=value=>String(value??"").trim().toLowerCase()==="true";
 
 /**
@@ -31,7 +31,7 @@ export function mediaCapabilityStatus(env = {}, kind) {
   }
   if (kind === "transcription") {
     const checks = {
-      media_storage_configured: mediaStorageConfigured(env),
+      media_storage_free_tier_configured: isBackblazeB2Active(env),
       provider_credential_configured: Boolean(env.GEMINI_API_KEY),
       free_quota_confirmed: on(env.GEMINI_FREE_QUOTA_CONFIRMED),
       billing_mode_free: env.GEMINI_BILLING_MODE === "free",
@@ -53,7 +53,7 @@ export function mediaCapabilityStatus(env = {}, kind) {
   }
   if (kind === "synthesis") {
     const checks = {
-      media_storage_configured: mediaStorageConfigured(env),
+      media_storage_free_tier_configured: isBackblazeB2Active(env),
       provider_credential_configured: Boolean(env.GEMINI_API_KEY),
       free_quota_confirmed: on(env.GEMINI_TTS_FREE_QUOTA_CONFIRMED),
       billing_mode_free: env.GEMINI_TTS_BILLING_MODE === "free",
