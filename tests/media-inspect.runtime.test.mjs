@@ -153,6 +153,7 @@ test("audio transcription uses Gemini 3.5 Flash-Lite only when every free-tier g
   object_key: "library/audio/voice.mp3", size_bytes: audioBytes.length
  });
  const f = fixture({ asset, imageBytes: audioBytes });
+ f.env.B2_FETCH = async () => new Response(audioBytes, { status: 200, headers: { "content-length": String(audioBytes.length) } });
  Object.assign(f.env, {
   GEMINI_API_KEY: "unit-test-only",
   GEMINI_FREE_QUOTA_CONFIRMED: "true",
@@ -169,9 +170,6 @@ test("audio transcription uses Gemini 3.5 Flash-Lite only when every free-tier g
  const originalFetch = globalThis.fetch;
  let requestUrl = "", captured = null;
  globalThis.fetch = async (url, init) => {
-  if (String(url).includes("s3.eu-central-003.backblazeb2.com")) {
-   return new Response(audioBytes, { status: 200, headers: { "content-length": String(audioBytes.length) } });
-  }
   requestUrl = String(url);
   captured = JSON.parse(init.body);
   return new Response(JSON.stringify({
