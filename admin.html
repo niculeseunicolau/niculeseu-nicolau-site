@@ -1381,7 +1381,7 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
    try{if(typeof createImageBitmap!=="function")throw new Error("IMAGE_DECODER_UNAVAILABLE");imageBitmap=await createImageBitmap(file);imageDimensions={width:imageBitmap.width,height:imageBitmap.height};needsDerivative=!["image/jpeg","image/png"].includes(mime)||file.size>5*1024*1024||imageBitmap.width>6000||imageBitmap.height>6000;}
    catch{needsDerivative=true;}
   }
-  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative||isAudio,image_dimensions:imageDimensions,analysis_reason:needsDerivative?"IMAGE_NORMALIZATION_REQUIRED":isAudio?"AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED":null,analysis_reason_label:needsDerivative?"Original preservado; aguardando normalização JPEG para análise.":isAudio?"Áudio guardado; transcrição automática não está activa para manter o custo em 0 USD.":null,onSession:(id,start)=>{activeUploadAssetId=id;uploadSessionConfirmed=start.status==="pending_upload"||Boolean(start.upload_id)}});
+  let result=await uploadMediaFile(file,{defer_analysis:needsDerivative,image_dimensions:imageDimensions,analysis_reason:needsDerivative?"IMAGE_NORMALIZATION_REQUIRED":null,analysis_reason_label:needsDerivative?"Original preservado; aguardando normalização JPEG para análise.":null,onSession:(id,start)=>{activeUploadAssetId=id;uploadSessionConfirmed=start.status==="pending_upload"||Boolean(start.upload_id)}});
   const assetId=result.asset?.id||result.asset_id;
   if(needsDerivative){
    if(!imageBitmap){notice.textContent="Ficheiro original guardado sem análise: o navegador não conseguiu descodificar a imagem para a normalizar.";fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();return;}
@@ -1406,7 +1406,7 @@ $("mediaUploadForm").addEventListener("submit",async event=>{
    const retried=await req("/api/admin/media-library/assets/"+encodeURIComponent(assetId)+"/analyze/retry",{method:"POST",body:JSON.stringify({})});
    result.workflow=retried.workflow;
   }
-  notice.textContent=result.workflow?.error?"Ficheiro guardado; o encaminhamento para análise precisa de ser repetido.":result.workflow?.analysis_task_id?"Ficheiro guardado. Análise e cinco tarefas editoriais encaminhadas.":result.workflow?.reason==="AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"?"Áudio guardado. A transcrição automática aguarda um fornecedor gratuito confirmado.":"Ficheiro guardado.";
+  notice.textContent=result.workflow?.error?"Ficheiro guardado; o encaminhamento para análise precisa de ser repetido.":result.workflow?.analysis_task_id?(isAudio?"Áudio guardado. Transcrição e tarefas editoriais encaminhadas.":"Ficheiro guardado. Análise e cinco tarefas editoriais encaminhadas."):result.workflow?.reason==="AUDIO_TRANSCRIPTION_SIZE_LIMIT_EXCEEDED"?"Áudio guardado. Divide o ficheiro em partes até 14 MB para transcrição gratuita.":result.workflow?.reason==="AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED"?"Áudio guardado. A transcrição gratuita está indisponível; não foi feita nenhuma chamada paga.":"Ficheiro guardado.";
   fileInput.value="";mediaUploadRequestId="";await loadMediaAssets();if(assetId)await loadMediaDrafts(assetId);
  }catch(error){
   const resumable=Boolean(activeUploadAssetId&&uploadSessionConfirmed&&error.data?.upload_state==="pending_upload");
