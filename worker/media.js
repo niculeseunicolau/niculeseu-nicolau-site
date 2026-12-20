@@ -8,7 +8,8 @@ const on=value=>String(value??"").trim().toLowerCase()==="true";
  */
 export const MEDIA_MODELS = Object.freeze({
   image: null,
-  transcription: "gemini-3.5-flash-lite"
+  transcription: "gemini-3.5-flash-lite",
+  synthesis: null
 });
 
 export const MEDIA_LIMITS = Object.freeze({
