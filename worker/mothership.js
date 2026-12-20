@@ -1,4 +1,4 @@
-import { mediaStorageConfigured } from "./media-storage.js";
+import { isBackblazeB2Active, mediaStorageConfigured } from "./media-storage.js";
 import { mediaCapabilityStatus } from "./media.js";
 /**
  * Pechoty Mothership Core
@@ -225,7 +225,7 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (UNIMPLEMENTED_TOOLS.has(key)) return false; // Not exposed until a real handler and storage path exist.
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
-    if (["image.generate", "audio.transcribe", "audio.synthesize", "media.inspect"].includes(key) && !mediaStorageConfigured(env)) return false;
+    if (["image.generate", "audio.transcribe", "audio.synthesize", "media.inspect"].includes(key) && !isBackblazeB2Active(env)) return false;
     if (key === "audio.transcribe" && !mediaCapabilityStatus(env, "transcription").enabled) return false;
     if (key === "audio.synthesize" && !mediaCapabilityStatus(env, "synthesis").enabled) return false;
     return true;
@@ -281,8 +281,10 @@ export function describeMothershipStatus(env, registry, modelResolver) {
     media_storage: mediaStorageConfigured(env) ? "configured" : "not_configured",
     media_capabilities: {
       image_generation: mediaCapabilityStatus(env, "image"),
-      audio_transcription: mediaCapabilityStatus(env, "transcription")
+      audio_transcription: mediaCapabilityStatus(env, "transcription"),
+      audio_synthesis: mediaCapabilityStatus(env, "synthesis")
     },
+    media_storage_free_tier: isBackblazeB2Active(env),
     paid_fallback: false
   };
 }
