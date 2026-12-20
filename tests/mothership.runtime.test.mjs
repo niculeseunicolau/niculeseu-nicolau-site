@@ -28,6 +28,22 @@ test("OpenRouter uses only its free-model router on both channels",()=>{
  assert.equal(modelAllowedForChannel("advanced","openrouter","openrouter/paid-model"),false);
 });
 
+test("OpenRouter free router requires explicit free quota and no-paid-overage confirmation",()=>{
+ const enabled={
+  OPENROUTER_API_KEY:"configured",
+  OPENROUTER_FREE_QUOTA_CONFIRMED:"true",
+  OPENROUTER_BILLING_MODE:"free",
+  OPENROUTER_PAID_OVERAGE_DISABLED:"true",
+  OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED:"true"
+ };
+ assert.equal(providerCredentialIsPresent(enabled,"openrouter"),true);
+ assert.equal(providerBillingIsFree(enabled,"openrouter"),true);
+ assert.equal(modelFreeQuotaIsConfirmed(enabled,"openrouter","standard","openrouter/free"),true);
+ assert.equal(modelFreeQuotaIsConfirmed(enabled,"openrouter","advanced","openrouter/free"),true);
+ assert.equal(providerBillingIsFree({...enabled,OPENROUTER_PAID_OVERAGE_DISABLED:"false"},"openrouter"),false);
+ assert.equal(modelFreeQuotaIsConfirmed({...enabled,OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED:"false"},"openrouter","advanced","openrouter/free"),false);
+});
+
 test("Gemini 4 Hydrogen stays blocked because no free quota is enabled",()=>{
  assert.equal(modelAllowedForChannel("advanced","gemini","gemini-4-hydrogen"),false);
  assert.equal(modelAllowedForChannel("standard","gemini","gemini-4-hydrogen"),false);
