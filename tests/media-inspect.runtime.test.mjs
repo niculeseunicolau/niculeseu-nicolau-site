@@ -160,11 +160,18 @@ test("audio transcription uses Gemini 3.5 Flash-Lite only when every free-tier g
   GEMINI_PAID_OVERAGE_DISABLED: "true",
   GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED: "true",
   GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED: "true",
-  GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED: "true"
+  GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED: "true",
+  MEDIA_STORAGE_PROVIDER: "backblaze_b2",
+  B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
+  B2_REGION: "eu-central-003", B2_BUCKET_NAME: "pechoty2",
+  B2_KEY_ID: "test-id", B2_APPLICATION_KEY: "test-secret"
  });
  const originalFetch = globalThis.fetch;
  let requestUrl = "", captured = null;
  globalThis.fetch = async (url, init) => {
+  if (String(url).includes("s3.eu-central-003.backblazeb2.com")) {
+   return new Response(audioBytes, { status: 200, headers: { "content-length": String(audioBytes.length) } });
+  }
   requestUrl = String(url);
   captured = JSON.parse(init.body);
   return new Response(JSON.stringify({
@@ -195,7 +202,9 @@ test("audio larger than the free inline limit is rejected before provider infere
  Object.assign(f.env, {
   GEMINI_API_KEY: "unit-test-only", GEMINI_FREE_QUOTA_CONFIRMED: "true", GEMINI_BILLING_MODE: "free",
   GEMINI_PAID_OVERAGE_DISABLED: "true", GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED: "true",
-  GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED: "true", GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED: "true"
+  GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED: "true", GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED: "true",
+  MEDIA_STORAGE_PROVIDER: "backblaze_b2", B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
+  B2_REGION: "eu-central-003", B2_BUCKET_NAME: "pechoty2", B2_KEY_ID: "test-id", B2_APPLICATION_KEY: "test-secret"
  });
  const originalFetch = globalThis.fetch;
  let calls = 0;
