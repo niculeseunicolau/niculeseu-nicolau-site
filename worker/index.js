@@ -2090,10 +2090,11 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
    const status=String(body.status||""),note=String(body.note||"").slice(0,1000);if(!["approved","rejected"].includes(status))return json({error:"Decision must be approved or rejected"},422);
    try{
-    const approval=await env.DB.prepare("SELECT h.action_type,h.title,h.payload_json,i.payload_hash,i.expires_at FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.status='pending'").bind(approvalMatch[1]).first();
+    const approval=await env.DB.prepare("SELECT h.action_type,h.title,h.payload_json,i.payload_hash,i.expires_at,i.consumed_at FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.status='pending'").bind(approvalMatch[1]).first();
     if(!approval)return json({error:"Approval not found or already decided"},404);
     if(approval.action_type==="task_plan"&&session.role!=="founder")return json({error:"Only the Founder may approve or reject a task plan."},403);
     if(!approval.payload_hash)return json({error:"Esta aprovação antiga não está vinculada a uma versão. Crie um novo pedido."},409);
+    if(approval.action_type==="task_plan"&&approval.consumed_at)return json({error:"Este plano já foi consumido. Crie uma nova proposta."},409);
     const currentHash=await tokenHash(approval.action_type+"\n"+approval.title+"\n"+approval.payload_json);
     if(!constantEqual(currentHash,approval.payload_hash))return json({error:"O conteúdo da aprovação foi alterado. Nova aprovação obrigatória."},409);
     if(!approval.expires_at||approval.expires_at<=new Date().toISOString())return json({error:"A aprovação expirou. Crie um novo pedido."},409);
@@ -2120,14 +2121,14 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      const taskStatements=[];
      for(let index=0;index<prepared.length;index++){
       const item=prepared[index],parentTaskId=item.dependencies.length?prepared[item.dependencies[0]].id:null,idempotencyKey="approval:"+approvalMatch[1]+":"+index;
-      taskStatements.push(env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) SELECT ?,?,?,?,?, 'pending','founder_approved_plan',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.action_type='task_plan' AND h.status='approved' AND i.consumed_at IS NULL AND i.payload_hash=?) AND NOT EXISTS (SELECT 1 FROM tasks WHERE idempotency_key=?)").bind(item.id,item.title,item.description,item.agent.id,item.priority,parentTaskId,approvalMatch[1],JSON.stringify(item.criteria),idempotencyKey,item.executionChannel,approvalMatch[1],approval.payload_hash,idempotencyKey));
+      taskStatements.push(env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) SELECT ?,?,?,?,?, 'pending','founder_approved_plan',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.action_type='task_plan' AND h.status='approved' AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND i.payload_hash=?) AND NOT EXISTS (SELECT 1 FROM tasks WHERE idempotency_key=?)").bind(item.id,item.title,item.description,item.agent.id,item.priority,parentTaskId,approvalMatch[1],JSON.stringify(item.criteria),idempotencyKey,item.executionChannel,approvalMatch[1],approval.payload_hash,idempotencyKey));
      }
      for(const item of prepared)for(const dependencyIndex of item.dependencies){
       const predecessor=prepared[dependencyIndex];
       taskStatements.push(env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) SELECT ?,?,?, 'ia_mother' WHERE EXISTS (SELECT 1 FROM tasks WHERE id=?) AND EXISTS (SELECT 1 FROM tasks WHERE id=?)").bind(uuid(),item.id,predecessor.id,item.id,predecessor.id));
      }
      const results=await env.DB.batch([
-      env.DB.prepare("UPDATE human_approvals SET status='approved',decided_by=?,decision_note=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'").bind(session.actor_id,note,approvalMatch[1]),
+      env.DB.prepare("UPDATE human_approvals SET status='approved',decided_by=?,decision_note=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM approval_integrity i WHERE i.approval_id=human_approvals.id AND i.payload_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(session.actor_id,note,approvalMatch[1],approval.payload_hash),
       ...taskStatements,
       env.DB.prepare("UPDATE approval_integrity SET decision_session_hash=?,consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE approval_id=? AND payload_hash=? AND consumed_at IS NULL").bind(session.token_hash,approvalMatch[1],approval.payload_hash)
      ]);
