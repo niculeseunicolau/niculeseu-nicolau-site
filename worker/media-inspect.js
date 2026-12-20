@@ -114,6 +114,7 @@ export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
   "Produz: resumo, assunto, objectivo, sequência/estrutura, elementos visuais/textuais, factos, lacunas, riscos de privacidade/direitos, oportunidades editoriais e limitações."
  ].join("\n")}];
  if(asset.kind==="audio"){
+  if(!mediaCapabilityStatus(env,"transcription").enabled)throw new Error("MEDIA_AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED");
   if(Number(asset.size_bytes)>MEDIA_LIMITS.transcriptionBytes)throw new Error("MEDIA_AUDIO_EXCEEDS_GEMINI_INLINE_LIMIT");
   if(!mediaBucket||typeof mediaBucket.get!=="function")throw new Error("MEDIA_STORAGE_NOT_CONFIGURED");
   const object=await mediaBucket.get(asset.object_key);
