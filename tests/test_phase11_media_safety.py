@@ -59,9 +59,9 @@ assert.equal(writes,1);
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_worker_does_not_advertise_media_tools(self):
+    def test_worker_advertises_only_reviewed_media_tools(self):
         mothership = (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8")
-        self.assertIn('UNIMPLEMENTED_TOOLS = new Set(["image.generate", "audio.transcribe"])', mothership)
+        self.assertIn('UNIMPLEMENTED_TOOLS = new Set(["image.generate"])', mothership)
         self.assertIn("media_capabilities", mothership)
         self.assertIn("provider_calls_enabled: false", (ROOT / "worker" / "media.js").read_text(encoding="utf-8"))
 
