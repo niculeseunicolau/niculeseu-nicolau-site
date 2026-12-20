@@ -16,7 +16,7 @@ import {
 } from "./worker/media.js";
 const png = new Uint8Array([137,80,78,71,13,10,26,10,0,0,0,0]);
 const wav = new Uint8Array([82,73,70,70,0,0,0,0,87,65,86,69,0,0,0,0]);
-for (const kind of ["image", "transcription"]) {
+for (const kind of ["image", "transcription", "synthesis"]) {
   const blocked = mediaCapabilityStatus({ AI: { run() { throw new Error("provider must not be called"); } } }, kind);
   assert.equal(blocked.enabled, false);
   assert.equal(blocked.provider_calls_enabled, false);
