@@ -62,6 +62,8 @@ A direcção operacional é Gemini como IA Mãe, com Z.AI e OpenRouter como forn
 
 O canal `standard` usa Gemini `gemini-3.5-flash-lite`; o canal `advanced` usa Gemini `gemini-3.8-flash`, ambos no Free Tier e com overage pago bloqueado. Gemini `gemini-4-hydrogen` continua bloqueado por não ter quota gratuita confirmada. Z.AI mantém o fallback gratuito e OpenRouter usa `openrouter/free` em ambos os canais: o router selecciona apenas modelos gratuitos e filtra por suporte a tool calling e structured outputs; o plano Free tem limite publicado de 50 pedidos/dia e 20/minuto. A transcrição usa Gemini 3.5 Flash-Lite e a síntese privada usa Gemini 3.8 Flash-Lite TTS. Nenhum modelo pago é usado como fallback.
 
+OpenRouter usa a rota oficial `openrouter/free`, que só selecciona modelos gratuitos e filtra suporte a ferramentas/saídas estruturadas. O plano gratuito publicado limita o uso a 50 pedidos por dia e 20 por minuto; ao atingir o limite, a chamada pode falhar por rate limit, sem fallback pago. Documentação: [Free Models Router](https://openrouter.ai/openrouter/free/) e [preços/limites](https://openrouter.ai/pricing).
+
 A integração Z.AI usa a API de Chat Completions:
 
 | Canal / finalidade | Modelo |
