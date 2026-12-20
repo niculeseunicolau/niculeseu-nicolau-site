@@ -14,7 +14,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     maxOutputTokens: 3072,
     defaultModelClass: "fast",
     models: Object.freeze({
-      gemini: "gemini-3.8-flash",
+      gemini: "gemini-3.5-flash-lite",
       zai: "glm-4.7-flash",
       openrouter: "z-ai/glm-5.3:free"
     })
@@ -27,7 +27,7 @@ export const CHANNEL_POLICIES = Object.freeze({
     maxOutputTokens: 6144,
     defaultModelClass: "complex",
     models: Object.freeze({
-      gemini: "gemini-4-hydrogen",
+      gemini: "gemini-3.8-flash",
       zai: "glm-4.5-flash",
       openrouter: "nvidia/nemotron-3-ultra-550b-a55b:free"
     })
