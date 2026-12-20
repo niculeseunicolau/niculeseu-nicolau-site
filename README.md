@@ -13,7 +13,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena 12 a
 | Dados operacionais | Cloudflare D1 `niculeseu-company-crm` |
 | Orquestração | Uma IA Mãe (MOTHER), um Worker e uma base D1 |
 | Canais de execução | STANDARD e ADVANCED; são políticas lógicas, não sistemas separados |
-| Armazenamento de ficheiros | Backblaze B2 S3, bucket privado `pechoty2`; credenciais configuradas; teste de escrita/leitura/remoção pendente |
+| Armazenamento de ficheiros | Backblaze B2 S3, bucket privado `pechoty2`; produção fixada em `MEDIA_STORAGE_PROVIDER=backblaze_b2`; diagnóstico completo de escrita/leitura/remoção ainda pendente |
 | Fuso de operação | `Africa/Luanda` |
 
 O deployment de produção do Pages `c404cfb2-dfd8-41bf-b8b6-4394a0a67cf3` foi concluído com estado `success`, associado ao commit `0810e90d763efdc1b1924394f971a193fa11fefd`. O Worker `niculeseu-company-api` está na versão `0c2de81a-2bde-4da2-aed2-4813ef443104`, com 100% do tráfego no deployment `752775f8-e563-49f1-afc9-0dbdd89ca0d9`. Um deploy automático não significa que todas as integrações externas estejam activas.
@@ -101,7 +101,7 @@ O fluxo é: upload do Fundador → validação → armazenamento privado → an�
 
 **Estado de produção:** a migration `0026_unified_media_library` está aplicada e a estrutura da biblioteca existe. O adaptador Backblaze B2 usa a API S3 compatível, Signature V4, HTTPS, uploads multipart e o bucket privado `pechoty2` na região `eu-central-003`. As credenciais B2 estão presentes no Worker. O diagnóstico de integração foi ampliado para executar PutObject, HeadObject e DeleteObject num objecto temporário, no mesmo prefixo de um ficheiro existente, e remover o canário no fim. O teste ainda precisa de ser executado na interface após este deploy; um HTTP 403 identifica permissões ausentes de escrita, leitura ou remoção e não deve ser tratado como falha transitória. A guarda da aplicação limita o armazenamento acompanhado a 8 GiB, abaixo da franquia de armazenamento de 10 GB anunciada para contas elegíveis; operações e transferência também devem respeitar as quotas/condições da conta. R2 continua desactivado. A migration 0029, anteriormente criada para Tigris, permanece apenas como estrutura histórica sem utilização; não será removida para evitar alteração destrutiva do histórico D1.
 
-Áudio pode ser recebido e guardado quando o armazenamento estiver disponível, mas não é apresentado como transcrito/analisado sem um fornecedor ASR efectivamente gratuito. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
+Áudio pode ser transcrito com Gemini 3.5 Flash-Lite até 14 MB e convertido em locução WAV privada com Gemini 3.8 Flash-Lite TTS até 4.000 caracteres. Ambos usam Free Tier Standard e B2 privado; ficheiros de áudio maiores ficam guardados sem chamada ao modelo. Geração de imagem e vídeo continua desactivada por falta de quota API gratuita confirmada. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
 
 Nenhum rascunho é publicado automaticamente. A aprovação interna, a autorização externa e a prova de publicação são estados distintos. Os adaptadores de publicação directa para TikTok, YouTube, Meta/Instagram e WhatsApp não estão activos no Worker.
 
