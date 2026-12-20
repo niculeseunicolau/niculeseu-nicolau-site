@@ -155,13 +155,13 @@ const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",d
 const scoutPrompt = buildAgentExecutionPrompt({code:"SCOUT",name:"Scout",department:"Research",purpose:"Research",skills_json:"[]",instructions:""}, "Market scan", "Approved context", "training");
 if (analystPrompt === scoutPrompt || !analystPrompt.includes("fórmula") || !scoutPrompt.includes("web.search")) throw new Error("RUNTIME_ASSERTION_3");
 const analystRuntime = getAgentRuntimeConfig({}, {code:"ANALYST",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (analystRuntime.model !== "gemini-4-hydrogen" || analystRuntime.allowFallback !== true) throw new Error("ANALYST_RUNTIME:"+JSON.stringify(analystRuntime));
+if (analystRuntime.model !== "gemini-3.8-flash" || analystRuntime.allowFallback !== true) throw new Error("ANALYST_RUNTIME:"+JSON.stringify(analystRuntime));
 const scoutRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"groq",model_id:"llama-3.3-70b-versatile"});
-if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.8-flash" || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
+if (scoutRuntime.provider !== "gemini" || scoutRuntime.model !== "gemini-3.5-flash-lite" || scoutRuntime.allowFallback !== true) throw new Error("SCOUT_RUNTIME:"+JSON.stringify(scoutRuntime));
 const keylessSearchRuntime = getAgentRuntimeConfig({}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
 if (keylessSearchRuntime.researchBlocked || keylessSearchRuntime.researchAccessMode !== "tavily_keyless") throw new Error("RUNTIME_ASSERTION_15");
 const keylessWithAccountKey = getAgentRuntimeConfig({TAVILY_API_KEY:"configured",TAVILY_FREE_QUOTA_CONFIRMED:"false",TAVILY_PAID_OVERAGE_DISABLED:"false"}, {code:"SCOUT",model_provider:"gemini",model_id:"gemini-3.8-flash"});
-if (keylessWithAccountKey.researchBlocked || keylessWithAccountKey.provider !== "gemini" || keylessWithAccountKey.model !== "gemini-3.8-flash" || keylessWithAccountKey.allowFallback !== true) throw new Error("RUNTIME_ASSERTION_11");
+if (keylessWithAccountKey.researchBlocked || keylessWithAccountKey.provider !== "gemini" || keylessWithAccountKey.model !== "gemini-3.5-flash-lite" || keylessWithAccountKey.allowFallback !== true) throw new Error("RUNTIME_ASSERTION_11");
 const noSearchKey = getAgentRuntimeConfig({GEMINI_API_KEY:"configured"}, {code:"SCOUT",model_provider:"workers_ai",model_id:"model"});
 if (noSearchKey.provider !== "gemini" || noSearchKey.model !== "gemini-3.8-flash") throw new Error("RUNTIME_ASSERTION_12:"+JSON.stringify(noSearchKey));
 const actionPlan = parseAgentActionPlan({deliverable_type:"crm_operation",deliverable:"A concrete deliverable with enough detail to pass the minimum execution contract and be stored for review.",tool_calls:[{tool:"knowledge.search",arguments:{query:"approved company services"}}],notes:[]},[{tool_key:"knowledge.search"}]);
