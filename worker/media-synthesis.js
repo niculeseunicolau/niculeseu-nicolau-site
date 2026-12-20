@@ -24,10 +24,14 @@ async function digest(value) {
 }
 
 function audioDataFromResponse(data) {
+  const stepAudio = Array.isArray(data?.steps)
+    ? data.steps.flatMap(step => Array.isArray(step?.content) ? step.content : [])
+      .find(item => item?.type === "audio")?.data
+    : null;
   return data?.output_audio?.data
     || data?.outputAudio?.data
     || data?.output?.find?.(item => item?.type === "audio")?.data
-    || data?.steps?.find?.(item => item?.type === "audio")?.data
+    || stepAudio
     || null;
 }
 
@@ -86,7 +90,7 @@ export async function synthesizeAudioForTask(env, { taskId, text, voice = "Kore"
             }]
           }]
         }],
-        response_format: { type: "audio" },
+        response_format: { type: "audio", mime_type: "audio/wav", sample_rate: 24000 },
         generation_config: { speech_config: [{ voice: selectedVoice }] }
       })
     }, { provider: "Gemini TTS", timeoutMs: 120000, maxAttempts: 1 });
