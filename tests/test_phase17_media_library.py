@@ -53,7 +53,7 @@ class Phase17MediaLibraryTests(unittest.TestCase):
         self.assertIn('200*1024*1024', inspector)
         self.assertIn('type:"video_url"', inspector)
         self.assertIn('type:"file_url"', inspector)
-        self.assertIn('MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED', inspector)
+        self.assertIn('MEDIA_AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED', inspector)
 
     def test_browser_normalizes_images_without_replacing_original(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
