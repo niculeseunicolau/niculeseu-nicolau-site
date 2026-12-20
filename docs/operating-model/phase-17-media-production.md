@@ -46,4 +46,4 @@ O teste de integração do B2 instancia directamente o adaptador S3 do Backblaze
 
 A Application Key do B2 precisa de permissões de leitura, escrita e remoção no bucket/prefixo. O diagnóstico só pode ser executado por uma sessão administrativa autorizada; se não existir um registo de media para determinar o prefixo, a API devolve `B2_TEST_ASSET_REQUIRED` sem criar objectos.
 
-- Voz sintética: desactivada. A tarifa oficial do Gemini 3.8 Flash-Lite TTS não oferece Free Tier; não existe autorização para custos. A API só poderá ser activada após uma alternativa oficialmente gratuita ser integrada e testada.
+- Voz sintética: Gemini 3.8 Flash-Lite TTS no modo Standard Free Tier. Batch, Flex e Priority não têm Free Tier e permanecem bloqueados. A saída WAV é privada, ligada ao asset de origem e não é publicada nem enviada automaticamente.

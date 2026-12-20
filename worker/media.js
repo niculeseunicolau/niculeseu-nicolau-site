@@ -9,7 +9,7 @@ const on=value=>String(value??"").trim().toLowerCase()==="true";
 export const MEDIA_MODELS = Object.freeze({
   image: null,
   transcription: "gemini-3.5-flash-lite",
-  synthesis: null
+  synthesis: "gemini-3.8-flash-lite-tts"
 });
 
 export const MEDIA_LIMITS = Object.freeze({
@@ -27,6 +27,30 @@ const AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp
 export function mediaCapabilityStatus(env = {}, kind) {
   if (!Object.prototype.hasOwnProperty.call(MEDIA_MODELS, kind)) {
     return { enabled: false, state: "unsupported_media_kind", model: null };
+  }
+  if (kind === "synthesis") {
+    const checks = {
+      media_storage_free_tier_configured: isBackblazeB2Active(env),
+      provider_credential_configured: Boolean(env.GEMINI_API_KEY),
+      free_quota_confirmed: on(env.GEMINI_FREE_QUOTA_CONFIRMED),
+      billing_mode_free: env.GEMINI_BILLING_MODE === "free",
+      paid_overage_disabled: on(env.GEMINI_PAID_OVERAGE_DISABLED),
+      free_tier_data_policy_accepted: on(env.GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED),
+      model_free_quota_confirmed: on(env.GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED),
+      synthesis_free_quota_confirmed: on(env.GEMINI_TTS_FREE_QUOTA_CONFIRMED),
+      synthesis_billing_mode_free: env.GEMINI_TTS_BILLING_MODE === "free",
+      synthesis_paid_overage_disabled: on(env.GEMINI_TTS_PAID_OVERAGE_DISABLED)
+    };
+    const enabled = Object.values(checks).every(Boolean);
+    return {
+      enabled,
+      state: enabled ? "ready" : "blocked_free_tier_policy",
+      provider: "gemini",
+      model: MEDIA_MODELS.synthesis,
+      checks,
+      provider_calls_enabled: enabled,
+      tool_exposed: enabled
+    };
   }
   if (kind === "transcription") {
     const checks = {

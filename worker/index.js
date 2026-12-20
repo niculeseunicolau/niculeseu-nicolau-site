@@ -5,6 +5,7 @@ import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-libr
 import { handleMediaJobsRequest } from "./media-jobs.js";
 import { mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
+import { synthesizeAudioForTask } from "./media-synthesis.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { parseAgentActionPlan, buildToolResultSynthesisPrompt } from "./agent-output.js";
@@ -626,6 +627,17 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    result=await searchTavilyDocs(query);
    return await finish(result);
   }
+   if(toolKey==="audio.synthesize"){
+    if(String(agent.code||"").toUpperCase()!=="PRODUCER")throw new Error("AUDIO_SYNTHESIS_AGENT_NOT_ALLOWED");
+    result=await synthesizeAudioForTask(env,{
+     taskId:task.id,
+     text:args.text,
+     voice:args.voice||"Kore",
+     style:args.style||"",
+     language:args.language||"Português de Angola"
+    });
+    return await finish(result);
+   }
    if(toolKey==="audio.transcribe"){
     if(!["SCOUT","RESEARCH","ANALYST","PRODUCER"].includes(String(agent.code||"").toUpperCase()))throw new Error("AUDIO_TRANSCRIBE_AGENT_NOT_ALLOWED");
     const assetId=String(args.asset_id||"").trim(),objective=String(args.objective||"Transcrever fielmente o áudio").trim().slice(0,800);
