@@ -3,19 +3,23 @@ const on=value=>String(value??"").trim().toLowerCase()==="true";
 
 /**
  * Pechoty media safety boundary.
- * Audio transcription is text-only output on Gemini 3.5 Flash-Lite Free Tier.
+ * Audio transcription uses Gemini 3.5 Flash-Lite Free Tier.
+ * Speech synthesis uses Gemini 3.8 Flash-Lite TTS Free Tier.
  * Image/video generation remains disabled until a genuinely free provider exists.
  */
 export const MEDIA_MODELS = Object.freeze({
   image: null,
-  transcription: "gemini-3.5-flash-lite"
+  transcription: "gemini-3.5-flash-lite",
+  synthesis: "gemini-3.8-flash-lite-tts"
 });
 
 export const MEDIA_LIMITS = Object.freeze({
   imagePromptCharacters: 4000,
   imageBytes: 10 * 1024 * 1024,
   audioBytes: 25 * 1024 * 1024,
-  transcriptionBytes: 14 * 1024 * 1024
+  transcriptionBytes: 14 * 1024 * 1024,
+  synthesisTextCharacters: 4000,
+  audioOutputBytes: 14 * 1024 * 1024
 });
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
@@ -42,6 +46,27 @@ export function mediaCapabilityStatus(env = {}, kind) {
       state: enabled ? "ready" : "blocked_free_tier_policy",
       provider: "gemini",
       model: MEDIA_MODELS.transcription,
+      checks,
+      provider_calls_enabled: enabled,
+      tool_exposed: enabled
+    };
+  }
+  if (kind === "synthesis") {
+    const checks = {
+      media_storage_configured: mediaStorageConfigured(env),
+      provider_credential_configured: Boolean(env.GEMINI_API_KEY),
+      free_quota_confirmed: on(env.GEMINI_TTS_FREE_QUOTA_CONFIRMED),
+      billing_mode_free: env.GEMINI_TTS_BILLING_MODE === "free",
+      paid_overage_disabled: on(env.GEMINI_TTS_PAID_OVERAGE_DISABLED),
+      free_tier_data_policy_accepted: on(env.GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED),
+      model_free_quota_confirmed: on(env.GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED)
+    };
+    const enabled = Object.values(checks).every(Boolean);
+    return {
+      enabled,
+      state: enabled ? "ready" : "blocked_free_tier_policy",
+      provider: "gemini",
+      model: MEDIA_MODELS.synthesis,
       checks,
       provider_calls_enabled: enabled,
       tool_exposed: enabled
