@@ -1,36 +1,58 @@
 import { mediaStorageConfigured } from "./media-storage.js";
+const on=value=>String(value??"").trim().toLowerCase()==="true";
+
 /**
  * Pechoty media safety boundary.
- * This module deliberately contains no provider invocation and exposes no media tool.
- * Provider calls remain blocked until account-level free-plan and overage controls are verified.
+ * Audio transcription is text-only output on Gemini 3.5 Flash-Lite Free Tier.
+ * Image/video generation remains disabled until a genuinely free provider exists.
  */
 export const MEDIA_MODELS = Object.freeze({
   image: null,
-  transcription: null
+  transcription: "gemini-3.5-flash-lite"
 });
 
 export const MEDIA_LIMITS = Object.freeze({
   imagePromptCharacters: 4000,
   imageBytes: 10 * 1024 * 1024,
-  audioBytes: 25 * 1024 * 1024
+  audioBytes: 25 * 1024 * 1024,
+  transcriptionBytes: 14 * 1024 * 1024
 });
 
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-const AUDIO_TYPES = new Set(["audio/wav", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm"]);
+const AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp4", "audio/aac", "audio/ogg", "audio/webm", "audio/flac"]);
 
 export function mediaCapabilityStatus(env = {}, kind) {
   if (!Object.prototype.hasOwnProperty.call(MEDIA_MODELS, kind)) {
     return { enabled: false, state: "unsupported_media_kind", model: null };
   }
+  if (kind === "transcription") {
+    const checks = {
+      media_storage_configured: mediaStorageConfigured(env),
+      provider_credential_configured: Boolean(env.GEMINI_API_KEY),
+      free_quota_confirmed: on(env.GEMINI_FREE_QUOTA_CONFIRMED),
+      billing_mode_free: env.GEMINI_BILLING_MODE === "free",
+      paid_overage_disabled: on(env.GEMINI_PAID_OVERAGE_DISABLED),
+      free_tier_data_policy_accepted: on(env.GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED),
+      model_free_quota_confirmed: on(env.GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED),
+      transcription_free_quota_confirmed: on(env.GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED)
+    };
+    const enabled = Object.values(checks).every(Boolean);
+    return {
+      enabled,
+      state: enabled ? "ready" : "blocked_free_tier_policy",
+      provider: "gemini",
+      model: MEDIA_MODELS.transcription,
+      checks,
+      provider_calls_enabled: enabled,
+      tool_exposed: enabled
+    };
+  }
   return {
     enabled: false,
-    state: "blocked_provider_removed",
+    state: "blocked_no_free_generation_provider",
     provider: "not_configured",
     model: null,
-    checks: {
-      media_bucket_binding: mediaStorageConfigured(env),
-      provider_adapter_implemented: false
-    },
+    checks: { provider_adapter_implemented: false, free_generation_quota_confirmed: false },
     provider_calls_enabled: false,
     tool_exposed: false
   };
@@ -38,11 +60,11 @@ export function mediaCapabilityStatus(env = {}, kind) {
 
 export function assertMediaCapabilityReady(env, kind) {
   const status = mediaCapabilityStatus(env, kind);
-  // Even fully verified billing does not activate a capability without a reviewed adapter.
-  throw new Error(status.enabled
-    ? "MEDIA_ADAPTER_NOT_IMPLEMENTED"
-    : "MEDIA_CAPABILITY_BLOCKED:" + kind + ":" + Object.entries(status.checks || {})
+  if (!status.enabled) {
+    throw new Error("MEDIA_CAPABILITY_BLOCKED:" + kind + ":" + Object.entries(status.checks || {})
       .filter(([, passed]) => !passed).map(([key]) => key).join(","));
+  }
+  return status;
 }
 
 export function validateImagePrompt(value) {
@@ -76,11 +98,13 @@ export function validateMediaAsset({ bytes: input, contentType, kind } = {}) {
   if (type === "image/png") signatureValid = starts(bytes, [137, 80, 78, 71, 13, 10, 26, 10]);
   if (type === "image/jpeg") signatureValid = starts(bytes, [255, 216, 255]);
   if (type === "image/webp") signatureValid = starts(bytes, [82, 73, 70, 70]) && starts(bytes.subarray(8), [87, 69, 66, 80]);
-  if (type === "audio/wav") signatureValid = starts(bytes, [82, 73, 70, 70]) && starts(bytes.subarray(8), [87, 65, 86, 69]);
+  if (type === "audio/wav" || type === "audio/x-wav") signatureValid = starts(bytes, [82, 73, 70, 70]) && starts(bytes.subarray(8), [87, 65, 86, 69]);
   if (type === "audio/mpeg") signatureValid = starts(bytes, [73, 68, 51]) || (bytes[0] === 255 && (bytes[1] & 224) === 224);
   if (type === "audio/ogg") signatureValid = starts(bytes, [79, 103, 103, 83]);
   if (type === "audio/webm") signatureValid = starts(bytes, [26, 69, 223, 163]);
   if (type === "audio/mp4") signatureValid = bytes.length >= 12 && starts(bytes.subarray(4), [102, 116, 121, 112]);
+  if (type === "audio/aac") signatureValid = bytes.length >= 2 && bytes[0] === 255 && (bytes[1] & 240) === 240;
+  if (type === "audio/flac") signatureValid = starts(bytes, [102, 76, 97, 67]);
   if (!signatureValid) throw new Error("MEDIA_FILE_SIGNATURE_MISMATCH");
 
   return { bytes, content_type: type, size_bytes: bytes.byteLength, kind };
