@@ -14,6 +14,9 @@ function makeEnv() {
  const queries = [];
  const env = {
   GEMINI_API_KEY: "unit-test-only",
+  GEMINI_FREE_QUOTA_CONFIRMED: "true",
+  GEMINI_BILLING_MODE: "free",
+  GEMINI_PAID_OVERAGE_DISABLED: "true",
   GEMINI_TTS_FREE_QUOTA_CONFIRMED: "true",
   GEMINI_TTS_BILLING_MODE: "free",
   GEMINI_TTS_PAID_OVERAGE_DISABLED: "true",
