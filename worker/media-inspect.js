@@ -2,6 +2,7 @@ import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { r2ReadUrl } from "./r2-presign.js";
 import { resolveMediaBucket } from "./media-storage.js";
+import { MEDIA_LIMITS, mediaCapabilityStatus, validateMediaAsset } from "./media.js";
 const on=value=>String(value??"").trim().toLowerCase()==="true";
 const FILE_URL_TYPES=new Set(["application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation","application/jsonl","application/x-ndjson"]);
 async function mediaReadUrl(env, objectKey, expires = 600) {
@@ -51,7 +52,7 @@ function readActualImageDimensions(bytes,contentType){
  return null;
 }
 async function callZai(env,content){
- if(!env.ZAI_API_KEY||!on(env.ZAI_FREE_QUOTA_CONFIRMED)||env.ZAI_BILLING_MODE!=="free"||!on(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED))
+ if(!env.ZAI_API_KEY||!on(env.ZAI_FREE_QUOTA_CONFIRMED)||env.ZAI_BILLING_MODE!=="free"||!on(env.ZAI_PAID_OVERAGE_DISABLED)||!on(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED))
   throw new Error("MEDIA_VISION_MODEL_FREE_QUOTA_NOT_CONFIRMED");
  if(await providerCircuitIsOpen(env,"zai","vision"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: zai:vision");
  const startedAt=Date.now();
@@ -64,6 +65,38 @@ async function callZai(env,content){
   return {analysis,provider:"zai",model:"glm-4.6v-flash",usage:data.usage||null};
  }catch(error){
   await recordProviderHealth(env,"zai","vision",false,Date.now()-startedAt,error);
+  throw error;
+ }
+}
+async function callGeminiAudio(env,validated,objective){
+ const capability=mediaCapabilityStatus(env,"transcription");
+ if(!capability.enabled)throw new Error("MEDIA_AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED");
+ if(validated.size_bytes>MEDIA_LIMITS.transcriptionBytes)throw new Error("MEDIA_AUDIO_EXCEEDS_GEMINI_INLINE_LIMIT");
+ if(await providerCircuitIsOpen(env,"gemini","transcription"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: gemini:transcription");
+ const startedAt=Date.now();
+ try{
+  const mimeType=validated.content_type==="audio/x-wav"?"audio/wav":validated.content_type;
+  const prompt=[
+   "Transcreve integralmente o áudio fornecido.",
+   "Mantém o idioma original; não traduzas nem resumas.",
+   "Identifica interlocutores como Orador 1, Orador 2 apenas quando a distinção for audível.",
+   "Inclui marcações de tempo [mm:ss] quando possível.",
+   "Assinala [inaudível] nos trechos que não consigas compreender.",
+   "Não inventes palavras, nomes, datas, números ou contexto.",
+   "Objectivo adicional: "+String(objective||"Transcrição fiel do áudio").slice(0,800)
+  ].join("\n");
+  const response=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{
+   method:"POST",
+   headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({contents:[{role:"user",parts:[{text:prompt},{inline_data:{mime_type:mimeType,data:base64(validated.bytes)}}]}],generationConfig:{temperature:0.1,maxOutputTokens:8192}})
+  },{provider:"Gemini Audio Transcription",timeoutMs:120000,maxAttempts:1});
+  const data=await response.json().catch(()=>({}));
+  const analysis=(data.candidates?.[0]?.content?.parts||[]).map(part=>String(part?.text||"")).filter(Boolean).join("\n").trim();
+  if(!analysis)throw new Error("GEMINI_AUDIO_TRANSCRIPTION_EMPTY_RESPONSE");
+  await recordProviderHealth(env,"gemini","transcription",true,Date.now()-startedAt);
+  return {analysis,transcription:analysis,provider:"gemini",model:"gemini-3.5-flash-lite",usage:data.usageMetadata||null};
+ }catch(error){
+  await recordProviderHealth(env,"gemini","transcription",false,Date.now()-startedAt,error);
   throw error;
  }
 }
@@ -80,7 +113,17 @@ export async function inspectLinkedMedia(env,{assetId,taskId,objective}={}){
   "Separa factos directamente observáveis, inferências e hipóteses. Não inventes nomes, datas, transcrições, métricas, direitos ou contexto.",
   "Produz: resumo, assunto, objectivo, sequência/estrutura, elementos visuais/textuais, factos, lacunas, riscos de privacidade/direitos, oportunidades editoriais e limitações."
  ].join("\n")}];
- if(asset.kind==="audio")throw new Error("MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED: áudio guardado; transcrição automática aguarda um modelo ASR gratuito confirmado.");
+ if(asset.kind==="audio"){
+  if(Number(asset.size_bytes)>MEDIA_LIMITS.transcriptionBytes)throw new Error("MEDIA_AUDIO_EXCEEDS_GEMINI_INLINE_LIMIT");
+  if(!mediaBucket||typeof mediaBucket.get!=="function")throw new Error("MEDIA_STORAGE_NOT_CONFIGURED");
+  const object=await mediaBucket.get(asset.object_key);
+  if(!object)throw new Error("MEDIA_AUDIO_OBJECT_MISSING");
+  const bytes=new Uint8Array(await object.arrayBuffer());
+  if(bytes.byteLength!==Number(asset.size_bytes))throw new Error("MEDIA_AUDIO_SIZE_MISMATCH");
+  const validated=validateMediaAsset({bytes,contentType:asset.content_type,kind:"audio"});
+  const result=await callGeminiAudio(env,validated,objective);
+  return {...result,asset_id:asset.id,asset_kind:"audio",filename:asset.original_filename};
+ }
  if(asset.kind==="image"){
   const derived=(children.results||[]).filter(x=>x.kind==="image"&&["image/jpeg","image/png"].includes(x.content_type)&&Number(x.size_bytes)>0&&Number(x.size_bytes)<=5*1024*1024);
   const originalAllowed=["image/jpeg","image/png"].includes(asset.content_type)&&Number(asset.size_bytes)>0&&Number(asset.size_bytes)<=5*1024*1024;
