@@ -67,7 +67,7 @@ class Phase7BDurableDispatchTests(unittest.TestCase):
         self.assertIn("parent_task_id", worker)
         self.assertIn('if(url.pathname==="/api/admin/orchestrate"&&request.method==="POST")', worker)
         self.assertIn('status:"pending_approval"', worker)
-        self.assertIn('"founder_approved_plan"', worker)
+        self.assertIn("'founder_approved_plan'", worker)
         self.assertIn("INSERT INTO task_dependencies", worker)
         self.assertNotIn("VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?,?)", worker)
         self.assertIn("async scheduled", worker)
