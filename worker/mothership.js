@@ -92,6 +92,7 @@ const TOOL_CHANNEL_ALLOWLIST = Object.freeze({
   "document.create": ["standard", "advanced"],
   "image.generate": ["advanced"],
   "audio.transcribe": ["advanced"],
+  "audio.synthesize": ["advanced"],
   "media.prepare_video": ["advanced"],
   "media.inspect": ["standard", "advanced"],
   "repo.read_file": ["standard", "advanced"]
