@@ -954,9 +954,15 @@ async function parseAgentActionPlanWithRepair(env,options={}){
 async function executeTask(env,taskId,triggerType="manual"){
  let runId=null,claimed=false;
  try{
-  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.execution_channel,t.status,t.archived_at,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
+  const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.execution_channel,t.status,t.created_by,t.archived_at,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
   if(!task)return json({error:"Task not found"},404);
   if(task.archived_at)return json({error:"TASK_ARCHIVED"},409);
+  if(task.created_by==="ia_mother")return json({error:"LEGACY_TASK_REQUIRES_FOUNDER_PLAN_APPROVAL",detail:"Esta tarefa foi criada antes do controlo de aprovação explícita. Recrie-a através de um plano revisto e aprovado pelo Fundador."},409);
+  if(task.created_by==="founder_approved_plan"){
+   const planApproval=await env.DB.prepare("SELECT h.status,h.payload_json,i.consumed_at FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.action_type='sensitive'").bind(task.correlation_id||"").first();
+   let validPlanApproval=false;try{validPlanApproval=JSON.parse(planApproval?.payload_json||"{}").kind==="task_plan"}catch{}if(!planApproval||!validPlanApproval||planApproval.status!=="approved"||!planApproval.consumed_at)return json({error:"TASK_PLAN_APPROVAL_REQUIRED",detail:"O Fundador ainda não aprovou o plano que originou esta tarefa."},403);
+  }
+
   if(!task.agent_id||!task.code)return json({error:"Atribua um agente activo antes de executar"},422);
   if(!["pending","failed"].includes(task.status))return json({error:"Task cannot run from status "+task.status},409);
   if(Number(task.attempt_count||0)>=Number(task.max_attempts||3))return json({error:"TASK_RETRY_LIMIT_REACHED"},409);
@@ -1111,7 +1117,7 @@ async function processScheduledTasks(env,cron){
   : {status:"paused",queued:0,reused:0,skipped:0,reason:"AGENT_AUTOMATIONS_ENABLED is not true"};
  const processed=[];
  if(schedulerExecutionEnabled) for(let slot=0;slot<2;slot++){
-  const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
+  const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND t.created_by<>'ia_mother' AND (t.created_by<>'founder_approved_plan' OR EXISTS (SELECT 1 FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=t.correlation_id AND h.action_type='sensitive' AND json_extract(h.payload_json,'$.kind')='task_plan' AND h.status='approved' AND i.consumed_at IS NOT NULL)) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
   const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
   if(!candidate)break;
   await executeTask(env,candidate.id,"scheduler");
@@ -2004,44 +2010,47 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const objective=String(body.objective||"").trim().slice(0,5000),requestedProvider=String(body.provider||"gemini").trim().toLowerCase();if(objective.length<10)return json({error:"Objectivo demasiado curto"},422);
   if(!["gemini","zai","openrouter"].includes(requestedProvider))return json({error:"Invalid orchestration provider"},422);
-  if(requestedProvider!=="gemini"&&session.role!=="founder")return json({error:"Only the Founder may select a direct non-Gemini orchestration provider."},403);
+  if(requestedProvider!=="gemini"&&session.role!=="founder")return json({error:"Only the Founder may select a direct non-Gemini provider."},403);
   try{
    const available=await env.DB.prepare("SELECT id,code,name,department,purpose FROM agents WHERE status='active' ORDER BY department,name").all();
    const roster=available.results||[];if(!roster.length)return json({error:"Não existem agentes activos"},409);
-   const context=await loadApprovedContext(env,"*",objective);
-   const orchestrationChannel="advanced";
-   const planShape=JSON.stringify({tasks:[{title:"...",description:"...",agent_code:"...",execution_channel:"standard|advanced",priority:"normal",depends_on:[0],acceptance_criteria:{deterministic:{min_length:80,max_length:12000},semantic:["..."]}}]});
+   const context=await loadApprovedContext(env,"*",objective),orchestrationChannel="advanced";
+   const planShape=JSON.stringify({tasks:[{title:"...",description:"...",agent_code:"...",execution_channel:"auto|standard|advanced",priority:"normal",depends_on:[0],acceptance_criteria:{semantic:["..."]}}]});
    const prompt=buildChannelContract(orchestrationChannel,"MOTHER")+"\n\n"+
-    "És a IA Mãe da Pechoty Entertainment. Divide o objectivo em tarefas concretas, ordenadas por dependência. Usa apenas os agent_code da lista. Devolve APENAS JSON válido no formato "+planShape+". Escolhe standard para pesquisa, texto, síntese, classificação e CRM corrente; advanced para código, arquitectura, análise complexa e produção. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. acceptance_criteria deve ser um objecto com deterministic (min_length:80 e max_length:12000) e semantic (1 a 5 critérios claros, avaliáveis por um segundo fornecedor). Máximo 8 tarefas. Não atribuas operações externas sensíveis como execução automática.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
+    "És a IA Mãe da Pechoty Entertainment. PREPARA UMA PROPOSTA; não cries tarefas nem executes ferramentas. Divide o objectivo em até 8 tarefas concretas, ordenadas por dependência. Usa apenas agent_code da lista de agentes activos. Devolve APENAS JSON válido no formato "+planShape+". Escolhe standard para pesquisa, texto, síntese, classificação e CRM corrente; advanced para código, arquitectura, análise complexa e produção; auto apenas quando a política do agente deve decidir. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. Cada tarefa deve ter 1 a 5 critérios de aceitação semânticos, claros e avaliáveis. Não atribuas operações externas sensíveis como execução automática. O Fundador terá de rever e aprovar esta proposta antes da criação das tarefas. Nenhuma tarefa deve ser criada nesta fase.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES ACTIVOS: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
    validateChannelInput(orchestrationChannel,prompt);
    const result=await runModel(env,requestedProvider,getProviderModel(env,requestedProvider,"complex",orchestrationChannel),prompt,{allowFallback:requestedProvider==="gemini",channel:orchestrationChannel,maxOutputTokens:channelPolicy(orchestrationChannel).maxOutputTokens});
-   const raw=result.answer.replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,"");
-   const jsonText=raw.slice(raw.indexOf("{"),raw.lastIndexOf("}")+1);const plan=JSON.parse(jsonText);
+   const raw=result.answer.replace(/^\x60\x60\x60(?:json)?\s*/i,"").replace(/\s*\x60\x60\x60$/,""),jsonStart=raw.indexOf("{"),jsonEnd=raw.lastIndexOf("}");
+   if(jsonStart<0||jsonEnd<=jsonStart)throw new Error("A IA Mãe não devolveu um objecto JSON válido.");
+   const plan=JSON.parse(raw.slice(jsonStart,jsonEnd+1));
    if(!Array.isArray(plan.tasks)||!plan.tasks.length||plan.tasks.length>8)throw new Error("Plano inválido ou fora do limite");
-   const created=[],objectiveId=uuid(),createdByIndex=[];
+   const normalizedTasks=[];
    for(let index=0;index<plan.tasks.length;index++){
-    const item=plan.tasks[index],agent=roster.find(a=>a.code===String(item.agent_code||"").toUpperCase());if(!agent)continue;
+    const item=plan.tasks[index];
+    if(!item||typeof item!=="object"||Array.isArray(item))throw new Error("Tarefa "+(index+1)+" inválida.");
+    const agent=roster.find(a=>a.code===String(item.agent_code||"").trim().toUpperCase());
+    if(!agent)throw new Error("A tarefa "+(index+1)+" referencia um agente que não está activo.");
     const title=String(item.title||"").trim().slice(0,160),description=String(item.description||"").trim().slice(0,4000),priority=["low","normal","high","urgent"].includes(item.priority)?item.priority:"normal",executionChannel=String(item.execution_channel||"auto").trim().toLowerCase();
-    if(title.length<3||!["auto","standard","advanced"].includes(executionChannel))continue;
-    if(executionChannel!=="auto"&&!AGENT_CAPABILITY_MATRIX[String(agent.code||"").toUpperCase()]?.includes(executionChannel))continue;
-    const id=uuid(),rawAcceptance=item.acceptance_criteria,rawSemantic=Array.isArray(rawAcceptance)?rawAcceptance:(rawAcceptance&&Array.isArray(rawAcceptance.semantic)?rawAcceptance.semantic:[]),semanticCriteria=rawSemantic.map(x=>String(x||"").trim().slice(0,240)).filter(x=>x.length>=5).slice(0,5);
-    if(!semanticCriteria.length)semanticCriteria.push("A entrega responde ao objectivo, é factual, completa e sustentada por evidência verificável.");
-    const criteria={deterministic:{min_length:80,max_length:12000},semantic:semanticCriteria};
+    if(title.length<3||description.length<10||!["auto","standard","advanced"].includes(executionChannel))throw new Error("A tarefa "+(index+1)+" não cumpre os campos obrigatórios.");
+    if(executionChannel!=="auto"&&!AGENT_CAPABILITY_MATRIX[String(agent.code||"").toUpperCase()]?.includes(executionChannel))throw new Error("Canal não autorizado para o agente "+agent.code+".");
     const rawDeps=Array.isArray(item.depends_on)?item.depends_on:[];
-    const deps=[...new Set(rawDeps.map(Number).filter(n=>Number.isInteger(n)&&n>=0&&n<index))].filter(n=>createdByIndex[n]);
-    const parentTaskId=deps.length?createdByIndex[deps[0]]:null;
-    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?,?)").bind(id,title,description,agent.id,priority,parentTaskId,objectiveId,JSON.stringify(criteria),objectiveId+":"+index,executionChannel).run();
-    for(const depIndex of deps)await env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) VALUES(?,?,?,'ia_mother')").bind(uuid(),id,createdByIndex[depIndex]).run();
-    createdByIndex[index]=id;
-    await logEvent(env,{department:agent.department,type:"task.delegated",actor_type:"mother",actor_id:"agent-mother",entity_type:"task",entity_id:id,message:"IA Mãe atribuiu a tarefa a "+agent.name+": "+title,payload:{objective_id:objectiveId,execution_channel:executionChannel,depends_on:deps.map(n=>createdByIndex[n])}});
-    created.push({id,title,agent_id:agent.id,agent_name:agent.name,department:agent.department,priority,status:"pending",execution_channel:executionChannel,depends_on:deps.map(n=>createdByIndex[n]),acceptance_criteria:criteria});
+    if(rawDeps.some(value=>!Number.isInteger(Number(value))||Number(value)<0||Number(value)>=index))throw new Error("Dependência inválida na tarefa "+(index+1)+".");
+    const dependencies=[...new Set(rawDeps.map(Number))],rawAcceptance=item.acceptance_criteria,rawSemantic=Array.isArray(rawAcceptance)?rawAcceptance:(rawAcceptance&&Array.isArray(rawAcceptance.semantic)?rawAcceptance.semantic:[]),semantic=rawSemantic.map(value=>String(value||"").trim().slice(0,240)).filter(value=>value.length>=5).slice(0,5);
+    if(!semantic.length)throw new Error("A tarefa "+(index+1)+" não tem critérios semânticos de aceitação.");
+    normalizedTasks.push({title,description,agent_code:agent.code,agent_name:agent.name,department:agent.department,priority,execution_channel:executionChannel,depends_on:dependencies,acceptance_criteria:{deterministic:{min_length:80,max_length:12000},semantic}});
    }
-   if(!created.length)throw new Error("O plano não produziu tarefas atribuíveis a agentes activos");
-   await logEvent(env,{department:"Direcção",type:"objective.orchestrated",actor_type:"mother",actor_id:"agent-mother",entity_type:"objective",message:"IA Mãe distribuiu "+created.length+" tarefas para o objectivo.",payload:{objective,tasks:created.map(t=>t.id),execution_channel:orchestrationChannel}});
-   return json({ok:true,objective,execution_channel:orchestrationChannel,plan:created,provider:result.provider,model:result.model},201);
-  }catch(e){await logEvent(env,{type:"objective.orchestration_failed",message:"Falha ao orquestrar objectivo",payload:{error:String(e.message).slice(0,400)}}).catch(()=>{});return json({error:"Não foi possível distribuir o objectivo",detail:String(e.message).slice(0,500)},502)}
+   const payload={kind:"task_plan",plan_version:1,objective,tasks:normalizedTasks.map(({agent_name,department,...task})=>task)},payloadJson=JSON.stringify(payload);
+   if(payloadJson.length>24000)throw new Error("O plano excede o limite de segurança para revisão. Reduza o âmbito.");
+   const approvalId=uuid(),approvalTitle=("Plano de tarefas: "+objective).slice(0,180),payloadHash=await tokenHash("sensitive\n"+approvalTitle+"\n"+payloadJson),expires=new Date(Date.now()+24*60*60*1000).toISOString();
+   await env.DB.batch([
+    env.DB.prepare("INSERT INTO human_approvals(id,action_type,title,payload_json,requested_by) VALUES(?,'sensitive',?,?,?)").bind(approvalId,approvalTitle,payloadJson,session.actor_id),
+    env.DB.prepare("INSERT INTO approval_integrity(approval_id,payload_hash,expires_at) VALUES(?,?,?)").bind(approvalId,payloadHash,expires)
+   ]);
+   await logEvent(env,{department:"Direcção",type:"objective.plan_submitted_for_approval",actor_type:"mother",actor_id:"agent-mother",entity_type:"approval",entity_id:approvalId,message:"IA Mãe preparou uma proposta com "+normalizedTasks.length+" tarefas; aguarda revisão do Fundador.",payload:{objective,task_count:normalizedTasks.length,provider:result.provider,model:result.model,expires_at:expires}});
+   await logSecurity(env,{type:"objective.plan_submitted_for_approval",actor_type:"user",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"approval",resource_id:approvalId,request_id:request.headers.get("CF-Ray")||null,metadata:{action_type:"sensitive",approval_kind:"task_plan",payload_hash:payloadHash,task_count:normalizedTasks.length,expires_at:expires}});
+   return json({ok:true,objective,status:"pending_approval",approval_id:approvalId,approval_expires_at:expires,plan:normalizedTasks,provider:result.provider,model:result.model,notice:"Proposta guardada para revisão. Ainda não foram criadas tarefas nem iniciada qualquer execução."},201);
+  }catch(e){await logEvent(env,{type:"objective.orchestration_failed",message:"Falha ao preparar proposta de plano",payload:{error:String(e.message).slice(0,400)}}).catch(()=>{});return json({error:"Não foi possível preparar o plano para aprovação",detail:String(e.message).slice(0,500)},502)}
  }
- 
  const agentMatch=url.pathname.match(/^\/api\/admin\/agents\/([0-9a-f-]{36})$/i);
  if(agentMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -2076,25 +2085,72 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    return json({ok:true,id,status:"pending",expires_at:expires,payload_hash:payloadHash},201);
   }catch{return json({error:"Unable to create approval"},503)}
  }
- const approvalMatch=url.pathname.match(/^\/api\/admin\/approvals\/([0-9a-f-]{36})$/i);
- if(approvalMatch&&request.method==="PATCH"){
-  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  const status=String(body.status||""),note=String(body.note||"").slice(0,1000);if(!["approved","rejected"].includes(status))return json({error:"Decision must be approved or rejected"},422);
-  try{
-   const approval=await env.DB.prepare("SELECT h.action_type,h.title,h.payload_json,i.payload_hash,i.expires_at FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.status='pending'").bind(approvalMatch[1]).first();
-   if(!approval)return json({error:"Approval not found or already decided"},404);
-   if(!approval.payload_hash)return json({error:"Esta aprovação antiga não está vinculada a uma versão. Crie um novo pedido."},409);
-   const currentHash=await tokenHash(approval.action_type+"\n"+approval.title+"\n"+approval.payload_json);
-   if(!constantEqual(currentHash,approval.payload_hash))return json({error:"O conteúdo da aprovação foi alterado. Nova aprovação obrigatória."},409);
-   if(!approval.expires_at||approval.expires_at<=new Date().toISOString())return json({error:"A aprovação expirou. Crie um novo pedido."},409);
-   const r=await env.DB.prepare("UPDATE human_approvals SET status=?,decided_by=?,decision_note=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'").bind(status,session.actor_id,note,approvalMatch[1]).run();
-   if(!r.meta.changes)return json({error:"Approval not found or already decided"},404);
-   await env.DB.prepare("UPDATE approval_integrity SET decision_session_hash=? WHERE approval_id=?").bind(session.token_hash,approvalMatch[1]).run();
-   await logEvent(env,{type:"approval.decided",actor_type:"founder",entity_type:"approval",entity_id:approvalMatch[1],message:"Fundador "+status+" a aprovação"});
-   await logSecurity(env,{type:"approval.decided",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"approval",resource_id:approvalMatch[1],request_id:request.headers.get("CF-Ray")||null,metadata:{decision:status,payload_hash:approval.payload_hash}});
-   return json({ok:true,status});
-  }catch{return json({error:"Unable to record decision"},503)}
- }
+  const approvalMatch=url.pathname.match(new RegExp("^/api/admin/approvals/([0-9a-f-]{36})$","i"));
+  if(approvalMatch&&request.method==="PATCH"){
+   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+   const status=String(body.status||""),note=String(body.note||"").slice(0,1000);if(!["approved","rejected"].includes(status))return json({error:"Decision must be approved or rejected"},422);
+   try{
+    const approval=await env.DB.prepare("SELECT h.action_type,h.title,h.payload_json,i.payload_hash,i.expires_at,i.consumed_at FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.status='pending'").bind(approvalMatch[1]).first();
+    if(!approval)return json({error:"Approval not found or already decided"},404);
+    const isTaskPlanApproval=approval.action_type==="sensitive"&&(()=>{try{return JSON.parse(approval.payload_json||"{}").kind==="task_plan"}catch{return false}})();
+    if(isTaskPlanApproval&&session.role!=="founder")return json({error:"Only the Founder may approve or reject a task plan."},403);
+    if(!approval.payload_hash)return json({error:"Esta aprovação antiga não está vinculada a uma versão. Crie um novo pedido."},409);
+    if(isTaskPlanApproval&&approval.consumed_at)return json({error:"Este plano já foi consumido. Crie uma nova proposta."},409);
+    const currentHash=await tokenHash(approval.action_type+"\n"+approval.title+"\n"+approval.payload_json);
+    if(!constantEqual(currentHash,approval.payload_hash))return json({error:"O conteúdo da aprovação foi alterado. Nova aprovação obrigatória."},409);
+    if(!approval.expires_at||approval.expires_at<=new Date().toISOString())return json({error:"A aprovação expirou. Crie um novo pedido."},409);
+
+    let createdTasks=[];
+    if(isTaskPlanApproval&&status==="approved"){
+     let planPayload;try{planPayload=JSON.parse(approval.payload_json||"{}")}catch{return json({error:"O conteúdo do plano não é JSON válido."},409)}
+     if(!planPayload||planPayload.plan_version!==1||typeof planPayload.objective!=="string"||!planPayload.objective.trim()||!Array.isArray(planPayload.tasks)||!planPayload.tasks.length||planPayload.tasks.length>8)return json({error:"A estrutura do plano é inválida. Não foram criadas tarefas."},409);
+     const agentsResult=await env.DB.prepare("SELECT id,code,name,department FROM agents WHERE status='active'").all(),activeAgents=agentsResult.results||[],prepared=[];
+     for(let index=0;index<planPayload.tasks.length;index++){
+      const item=planPayload.tasks[index];
+      if(!item||typeof item!=="object"||Array.isArray(item))return json({error:"Uma tarefa do plano está inválida. Não foram criadas tarefas."},409);
+      const agent=activeAgents.find(value=>value.code===String(item.agent_code||"").trim().toUpperCase());
+      if(!agent)return json({error:"O agente "+String(item.agent_code||"desconhecido")+" já não está activo. O plano deve ser revisto."},409);
+      const title=String(item.title||"").trim().slice(0,160),description=String(item.description||"").trim().slice(0,4000),priority=String(item.priority||"normal"),executionChannel=String(item.execution_channel||"auto").trim().toLowerCase();
+      if(title.length<3||description.length<10||!["low","normal","high","urgent"].includes(priority)||!["auto","standard","advanced"].includes(executionChannel))return json({error:"Uma tarefa do plano não cumpre os campos obrigatórios. Não foram criadas tarefas."},409);
+      if(executionChannel!=="auto"&&!AGENT_CAPABILITY_MATRIX[String(agent.code||"").toUpperCase()]?.includes(executionChannel))return json({error:"O canal de execução deixou de estar autorizado para "+agent.code+"."},409);
+      const rawDeps=Array.isArray(item.depends_on)?item.depends_on:[];
+      if(rawDeps.some(value=>!Number.isInteger(Number(value))||Number(value)<0||Number(value)>=index))return json({error:"Uma dependência do plano é inválida. Não foram criadas tarefas."},409);
+      const dependencies=[...new Set(rawDeps.map(Number))],acceptance=item.acceptance_criteria&&typeof item.acceptance_criteria==="object"&&!Array.isArray(item.acceptance_criteria)?item.acceptance_criteria:{},semantic=Array.isArray(acceptance.semantic)?acceptance.semantic.map(value=>String(value||"").trim().slice(0,240)).filter(value=>value.length>=5).slice(0,5):[];
+      if(!semantic.length)return json({error:"Faltam critérios semânticos de aceitação. Não foram criadas tarefas."},409);
+      prepared.push({id:uuid(),title,description,agent,priority,executionChannel,dependencies,criteria:{deterministic:{min_length:80,max_length:12000},semantic}});
+     }
+     const taskStatements=[];
+     for(let index=0;index<prepared.length;index++){
+      const item=prepared[index],parentTaskId=item.dependencies.length?prepared[item.dependencies[0]].id:null,idempotencyKey="approval:"+approvalMatch[1]+":"+index;
+      taskStatements.push(env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,parent_task_id,correlation_id,acceptance_criteria_json,idempotency_key,execution_channel) SELECT ?,?,?,?,?, 'pending','founder_approved_plan',?,?,?,?,? WHERE EXISTS (SELECT 1 FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.action_type='sensitive' AND json_extract(h.payload_json,'$.kind')='task_plan' AND h.status='approved' AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND i.payload_hash=?) AND NOT EXISTS (SELECT 1 FROM tasks WHERE idempotency_key=?)").bind(item.id,item.title,item.description,item.agent.id,item.priority,parentTaskId,approvalMatch[1],JSON.stringify(item.criteria),idempotencyKey,item.executionChannel,approvalMatch[1],approval.payload_hash,idempotencyKey));
+     }
+     for(const item of prepared)for(const dependencyIndex of item.dependencies){
+      const predecessor=prepared[dependencyIndex];
+      taskStatements.push(env.DB.prepare("INSERT OR IGNORE INTO task_dependencies(id,task_id,depends_on_task_id,created_by) SELECT ?,?,?, 'ia_mother' WHERE EXISTS (SELECT 1 FROM tasks WHERE id=?) AND EXISTS (SELECT 1 FROM tasks WHERE id=?)").bind(uuid(),item.id,predecessor.id,item.id,predecessor.id));
+     }
+     const results=await env.DB.batch([
+      env.DB.prepare("UPDATE human_approvals SET status='approved',decided_by=?,decision_note=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending' AND EXISTS (SELECT 1 FROM approval_integrity i WHERE i.approval_id=human_approvals.id AND i.payload_hash=? AND i.consumed_at IS NULL AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(session.actor_id,note,approvalMatch[1],approval.payload_hash),
+      ...taskStatements,
+      env.DB.prepare("UPDATE approval_integrity SET decision_session_hash=?,consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE approval_id=? AND payload_hash=? AND consumed_at IS NULL").bind(session.token_hash,approvalMatch[1],approval.payload_hash)
+     ]);
+     if(Number(results[0]?.meta?.changes||0)!==1)return json({error:"Approval not found or already decided"},404);
+     const inserted=results.slice(1,1+prepared.length).reduce((total,result)=>total+Number(result?.meta?.changes||0),0);
+     if(inserted!==prepared.length)throw new Error("TASK_PLAN_ATOMIC_INSERT_INCOMPLETE");
+     createdTasks=prepared.map(item=>({id:item.id,title:item.title,agent_id:item.agent.id,agent_name:item.agent.name,department:item.agent.department,priority:item.priority,status:"pending",execution_channel:item.executionChannel,depends_on:item.dependencies.map(index=>prepared[index].id),acceptance_criteria:item.criteria}));
+     for(const task of createdTasks)await logEvent(env,{department:task.department,type:"task.delegated",actor_type:"mother",actor_id:"agent-mother",entity_type:"task",entity_id:task.id,message:"Fundador aprovou o plano; IA Mãe criou a tarefa: "+task.title,payload:{approval_id:approvalMatch[1],execution_channel:task.execution_channel,depends_on:task.depends_on}});
+     await logEvent(env,{department:"Direcção",type:"objective.orchestrated",actor_type:"mother",actor_id:"agent-mother",entity_type:"approval",entity_id:approvalMatch[1],message:"O Fundador aprovou o plano e foram criadas "+createdTasks.length+" tarefas pendentes.",payload:{objective:planPayload.objective,tasks:createdTasks.map(task=>task.id),approval_id:approvalMatch[1]}});
+    }else{
+     const results=await env.DB.batch([
+      env.DB.prepare("UPDATE human_approvals SET status=?,decided_by=?,decision_note=?,decided_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending'").bind(status,session.actor_id,note,approvalMatch[1]),
+      env.DB.prepare("UPDATE approval_integrity SET decision_session_hash=?,consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE approval_id=? AND payload_hash=? AND consumed_at IS NULL").bind(session.token_hash,approvalMatch[1],approval.payload_hash)
+     ]);
+     if(Number(results[0]?.meta?.changes||0)!==1)return json({error:"Approval not found or already decided"},404);
+    }
+    await logEvent(env,{type:"approval.decided",actor_type:"founder",entity_type:"approval",entity_id:approvalMatch[1],message:"Fundador "+status+" a aprovação"});
+    await logSecurity(env,{type:"approval.decided",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"approval",resource_id:approvalMatch[1],request_id:request.headers.get("CF-Ray")||null,metadata:{decision:status,payload_hash:approval.payload_hash,created_tasks:createdTasks.length}});
+    return json({ok:true,status,created_tasks:createdTasks.length,tasks:createdTasks});
+   }catch(error){await logEvent(env,{type:"approval.decision_failed",message:"Falha ao registar decisão de aprovação",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{});return json({error:"Unable to record decision",detail:String(error.message||error).slice(0,300)},503)}
+  }
  if(url.pathname==="/api/admin/department-messages"&&request.method==="GET"){
   const department=url.searchParams.get("department")||"";try{const r=department?await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id WHERE m.department=? ORDER BY m.created_at DESC LIMIT 100").bind(department).all():await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id ORDER BY m.created_at DESC LIMIT 100").all();return json({messages:r.results||[]})}catch{return json({error:"Department messaging migration not applied"},503)}
  }
