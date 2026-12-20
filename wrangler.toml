@@ -75,6 +75,9 @@ NANOBANANA_PAID_OVERAGE_DISABLED = "false"
 NANOBANANA_EXECUTION_APPROVED = "false"
 NANOBANANA_OUTPUT_HOSTS = ""
 
+[ai]
+binding = "AI"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "niculeseu-company-crm"
