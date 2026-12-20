@@ -21,12 +21,12 @@ class ExplicitPlanApprovalGovernanceTests(unittest.TestCase):
             "const agentMatch=url.pathname.match",
         )
         self.assertIn("action_type", route)
-        self.assertIn("'task_plan'", route)
+        self.assertIn('kind:"task_plan"', route)
         self.assertIn("INSERT INTO human_approvals", route)
         self.assertIn("INSERT INTO approval_integrity", route)
         self.assertIn("payloadHash", route)
         self.assertIn("pending_approval", route)
-        self.assertIn("Não foram criadas tarefas", route)
+        self.assertIn("Ainda não foram criadas tarefas", route)
         self.assertNotIn("INSERT INTO tasks", route)
         self.assertNotIn("executeTask(", route)
 
@@ -36,7 +36,7 @@ class ExplicitPlanApprovalGovernanceTests(unittest.TestCase):
             "const approvalMatch=url.pathname.match",
             'if(url.pathname==="/api/admin/department-messages"&&request.method==="GET"){',
         )
-        self.assertIn('approval.action_type==="task_plan"&&session.role!=="founder"', route)
+        self.assertIn('isTaskPlanApproval&&session.role!=="founder"', route)
         self.assertIn("currentHash", route)
         self.assertIn("approval.payload_hash", route)
         self.assertIn("approval.expires_at", route)
@@ -50,7 +50,7 @@ class ExplicitPlanApprovalGovernanceTests(unittest.TestCase):
         self.assertIn("env.DB.batch([", route)
         self.assertIn("UPDATE human_approvals SET status='approved'", route)
         self.assertIn("INSERT INTO tasks", route)
-        self.assertIn("h.status='approved'", route)
+        self.assertIn("h.action_type='sensitive' AND json_extract(h.payload_json,'$.kind')='task_plan' AND h.status='approved'", route)
         self.assertIn("i.consumed_at IS NULL", route)
         self.assertIn("UPDATE approval_integrity SET decision_session_hash", route)
         self.assertIn("consumed_at=strftime", route)
@@ -69,7 +69,7 @@ class ExplicitPlanApprovalGovernanceTests(unittest.TestCase):
         self.assertIn("Preparar plano para aprovação", ADMIN)
         self.assertIn("Aguarda aprovação explícita do Fundador", ADMIN)
         self.assertIn("Ainda não há tarefas na fila", ADMIN)
-        self.assertIn('a.action_type==="task_plan"', ADMIN)
+        self.assertIn('a.action_type==="sensitive"&&parsedPayload?.kind==="task_plan"', ADMIN)
         self.assertIn("Ver conteúdo integral da aprovação", ADMIN)
         self.assertIn("não autoriza, por si só, publicação, pagamentos, contratos ou contactos externos", ADMIN)
 
