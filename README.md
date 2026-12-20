@@ -58,9 +58,9 @@ Existem 12 agentes empresariais e um único Especialista Pessoal do Fundador. O 
 
 ### Ordem de fornecedores e canais
 
-A direcção operacional é Gemini como IA Mãe, com Z.AI e OpenRouter como fornecedores alternativos. Groq foi retirado do encaminhamento, dos testes e da configuração versionada; registos antigos de agentes que ainda indiquem Groq passam a usar Gemini. Workers AI permanece apenas como fornecedor de texto de reserva no código, não como motor de geração multimédia. A ordem de fallback só opera quando credencial, modelo exacto, quota gratuita e política de custo estiverem confirmados. Make AI é uma camada de agentes/orquestração accionada por cenário/webhook, não um endpoint de inferência OpenAI-compatível que possa substituir Groq por simples troca de URL.
+A direcção operacional é Gemini como IA Mãe, com Z.AI e OpenRouter como fornecedores alternativos. Groq foi retirado do encaminhamento, dos testes e da configuração versionada; registos antigos de agentes que ainda indiquem Groq passam a usar Gemini. Workers AI está desactivado e não participa no encaminhamento de texto nem na geração multimédia. Groq foi removido da configuração activa. A ordem de fallback só opera quando credencial, modelo exacto, quota gratuita e política de custo estiverem confirmados. Make AI é uma camada de agentes/orquestração accionada por cenário/webhook, não um endpoint de inferência OpenAI-compatível que possa substituir Groq por simples troca de URL.
 
-O botão **Testar ligação** valida o modelo seleccionado: Gemini `gemini-3.8-flash` no canal `standard` e Gemini `gemini-4-hydrogen` no canal `advanced`. Este teste continua bloqueado enquanto a elegibilidade gratuita do fornecedor não estiver confirmada.
+O canal `standard` usa Gemini `gemini-3.8-flash` no Free Tier quando a quota e a política de overage estão activas; o canal `advanced` mantém Gemini `gemini-4-hydrogen` bloqueado e usa Z.AI `glm-4.5-flash` como alternativa gratuita elegível. Gemini 3.5 Flash-Lite fica reservado à transcrição de áudio. Nenhum modelo pago é usado como fallback.
 
 A integração Z.AI usa a API de Chat Completions:
 
@@ -76,14 +76,14 @@ A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas coluna
 
 ### Outros fornecedores
 
-- **Gemini:** Secret presente; billing `free`, quota global e aceitação da política de dados confirmadas na configuração de produção. Os modelos 3.5 Flash-Lite e 4 Hydrogen estão configurados; o 3.8 Flash foi reactivado na configuração versionada. A elegibilidade gratuita não substitui o teste real da API.
-- **Groq:** Secret presente. O modelo foi alinhado para `openai/gpt-oss-20b`, que consta dos limites do plano Free; o plano efectivo da conta ainda não foi confirmado, pelo que as flags de execução permanecem bloqueadas.
-- **Workers AI:** binding `AI` presente e GLM-4.7 Flash seleccionado. A Cloudflare oferece 10.000 Neurons/dia sem custo no plano Free; o plano efectivo da conta e o bloqueio de overage ainda não foram verificados. A rota permanece bloqueada para evitar consumo pago inesperado.
-- **OpenRouter:** Secret presente; rota `openrouter/free`, modo gratuito e bloqueio de overage configurados. Falta prova de uma chamada real.
-- **Tavily:** Secret presente; quota gratuita e bloqueio de overage configurados. Falta prova de uma pesquisa real.
-- **Z.AI:** Secret presente e modelos Flash configurados; falta prova de uma chamada real.
-- Não existe fallback pago. `provider_health` e `provider_usage_daily` estavam vazias na auditoria, pelo que ainda não há evidência persistida de testes recentes.
-- O serviço Z.AI GLM-ASR e a API de geração Higgsfield não são activados automaticamente: a API Higgsfield usa saldo pré-pago em USD. Canva e Adobe permanecem destinos de produção assistida pelos conectores ligados, sem alegar geração automática no Worker.
+- **Gemini:** Secret presente; Gemini 3.8 Flash e 3.5 Flash-Lite estão configurados com Free Tier, política de dados aceite e overage pago bloqueado. Gemini 4 Hydrogen continua desactivado.
+- **Groq:** removido do encaminhamento e da configuração versionada.
+- **Workers AI:** desactivado; não é utilizado como fallback nem para geração multimédia.
+- **OpenRouter:** permanece bloqueado até o modelo e a rota gratuita voltarem a passar testes de estabilidade.
+- **Tavily:** a rota com chave permanece bloqueada enquanto a quota gratuita e o bloqueio de overage não forem confirmados.
+- **Z.AI:** GLM-4.7-Flash e GLM-4.5-Flash para texto; GLM-4.6V-Flash para análise de imagem, vídeo e ficheiros. Os modelos exactos estão configurados em modo gratuito e com overage pago bloqueado.
+- A telemetria `provider_health` e `provider_usage_daily` já contém registos de utilização e falhas anteriores; esses registos não substituem um teste de ponta a ponta depois deste deploy.
+- A geração de imagem, vídeo e voz sintética continua desactivada: os endpoints verificados não têm quota API gratuita confirmada. Canva e Adobe permanecem destinos de produção assistida pelos conectores ligados, sem alegar geração automática no Worker.
 
 ## Biblioteca multimédia e produção editorial
 
@@ -193,3 +193,20 @@ The Pechoty company profile seeded as a draft for Founder review remains governe
 - **24 — Esquema operacional:** migrações `0022`–`0027` aplicadas após restauro isolado.
 
 A plataforma é liderada pelo Fundador. Uma funcionalidade só é considerada operacional quando o seu caminho completo — interface, API, permissões, persistência, auditoria, recuperação e validação — estiver comprovado.
+
+
+## Multimédia — capacidades gratuitas activas
+
+| Capacidade | Fornecedor/modelo | Estado e limite |
+|---|---|---|
+| Análise de imagem, vídeo e documentos | Z.AI `glm-4.6v-flash` | Free Tier; entrada multimodal e saída de texto. Não gera imagens ou vídeos. |
+| Transcrição de áudio para texto | Gemini `gemini-3.5-flash-lite` | Free Tier; entrada de áudio e saída de texto; até 14 MB por pedido inline. |
+| Geração de imagem | Nano Banana / GLM-Image | Desactivada: sem quota gratuita API confirmada. |
+| Geração de vídeo | CogVideoX / Veo | Desactivada: endpoints verificados são pagos ou não estão disponíveis na API gratuita. |
+| Geração de voz/áudio | Gemini TTS | Desactivada: a tabela oficial não apresenta quota gratuita. |
+
+A transcrição só é exposta a SCOUT, RESEARCH, ANALYST e PRODUCER, e apenas para activos privados ligados à tarefa corrente. O ficheiro original não recebe URL público permanente. Ficheiros acima de 14 MB ficam guardados sem chamada ao fornecedor e devem ser divididos. A transcrição não publica conteúdo nem gera áudio.
+
+Controlos de produção: `GEMINI_BILLING_MODE=free`, `GEMINI_PAID_OVERAGE_DISABLED=true` e `GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED=true`; Z.AI usa apenas `glm-4.7-flash`, `glm-4.5-flash` e `glm-4.6v-flash`, com overage pago bloqueado. OpenRouter, Nano Banana externo e endpoints de geração continuam desactivados.
+
+Documentação oficial: [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite), [Gemini audio understanding](https://ai.google.dev/gemini-api/docs/audio), [preços Gemini](https://ai.google.dev/gemini-api/docs/pricing), [Z.AI GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v), [preços Z.AI](https://docs.z.ai/guides/overview/pricing).
