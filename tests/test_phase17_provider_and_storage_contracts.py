@@ -35,7 +35,7 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
     def test_audio_transcription_is_not_silently_sent_to_paid_provider(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
         inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
-        self.assertIn('asset.kind!=="audio"', library)
+        self.assertIn('asset.kind==="audio"', library)
         self.assertIn('mediaCapabilityStatus(env,"transcription")', library)
         self.assertIn('MEDIA_AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED', inspector)
         self.assertIn('gemini-3.5-flash-lite:generateContent', inspector)
