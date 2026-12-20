@@ -26,6 +26,11 @@ function makeEnv() {
   DB: {
    prepare(sql) {
     return {
+     async first() {
+      queries.push({ sql, args: [] });
+      if (sql.includes("AS stored_bytes")) return { stored_bytes: 0 };
+      return null;
+     },
      bind(...args) {
       return {
        async first() {
