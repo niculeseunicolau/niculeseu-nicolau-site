@@ -33,6 +33,7 @@ GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"
 ZAI_STANDARD_MODEL = "glm-4.7-flash"
 ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
+MEDIA_STORAGE_PROVIDER = "backblaze_b2"
 B2_S3_ENDPOINT = "https://s3.eu-central-003.backblazeb2.com"
 B2_REGION = "eu-central-003"
 B2_BUCKET_NAME = "pechoty2"
@@ -87,7 +88,8 @@ database_id = "fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77"
 # wrangler secret put TAVILY_API_KEY
 # wrangler secret put OPENROUTER_API_KEY
 
-# Private media storage: R2 binding takes precedence when configured.
+# Private media storage: production pins Backblaze B2 via MEDIA_STORAGE_PROVIDER=backblaze_b2.
+# An R2 binding, if added later, does not override the explicit B2 choice.
 # Cloudflare R2 remains optional and is not activated without a payment method.
 # [[r2_buckets]]
 # binding = "MEDIA_BUCKET"
@@ -115,6 +117,7 @@ GEMINI_ADVANCED_MODEL = "gemini-4-hydrogen"
 ZAI_STANDARD_MODEL = "glm-4.7-flash"
 ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
+MEDIA_STORAGE_PROVIDER = "unknown"
 ZAI_FREE_QUOTA_CONFIRMED = "false"
 ZAI_BILLING_MODE = "unknown"
 ZAI_PAID_OVERAGE_DISABLED = "false"
