@@ -626,8 +626,15 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    result=await searchTavilyDocs(query);
    return await finish(result);
   }
+   if(toolKey==="audio.transcribe"){
+    if(!["SCOUT","RESEARCH","ANALYST","PRODUCER"].includes(String(agent.code||"").toUpperCase()))throw new Error("AUDIO_TRANSCRIBE_AGENT_NOT_ALLOWED");
+    const assetId=String(args.asset_id||"").trim(),objective=String(args.objective||"Transcrever fielmente o áudio").trim().slice(0,800);
+    if(!/^[0-9a-f-]{36}$/i.test(assetId))throw new Error("AUDIO_TRANSCRIBE_ARGUMENTS_INVALID");
+    result=await inspectLinkedMedia(env,{assetId,taskId:task.id,objective});
+    return await finish(result);
+   }
    if(toolKey==="media.inspect"){
-    if(String(agent.code||"").toUpperCase()!=="PRODUCER")throw new Error("MEDIA_INSPECT_PRODUCER_ONLY");
+    if(!["PRODUCER","FOUNDER_ADVISOR"].includes(String(agent.code||"").toUpperCase()))throw new Error("MEDIA_INSPECT_AGENT_NOT_ALLOWED");
     const assetId=String(args.asset_id||"").trim(),objective=String(args.objective||"").trim().slice(0,800);
     if(!/^[0-9a-f-]{36}$/i.test(assetId)||objective.length<3)throw new Error("MEDIA_INSPECT_ARGUMENTS_INVALID");
     result=await inspectLinkedMedia(env,{assetId,taskId:task.id,objective});
