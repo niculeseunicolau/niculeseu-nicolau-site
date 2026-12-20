@@ -43,6 +43,23 @@ class Phase21CommandIntelligenceTests(unittest.TestCase):
         self.assertNotIn("messaging.send", handler)
         self.assertNotIn("socialhub", handler)
 
+    def test_founder_chat_exposes_grillme_and_plan_modes(self):
+        html = (ROOT / "admin.html").read_text(encoding="utf-8")
+        self.assertIn('data-chat-command="/grillme"', html)
+        self.assertIn('data-chat-command="/plan"', html)
+        self.assertIn("Questionar premissas", html)
+        self.assertIn("Construir plano", html)
+
+        worker = (ROOT / "worker/index.js").read_text(encoding="utf-8")
+        self.assertIn('parseFounderPlanningCommand(message)', worker)
+        self.assertIn('buildFounderPlanningInstruction(planningCommand.mode)', worker)
+        self.assertIn('planning_mode:planningCommand.mode', worker)
+        self.assertIn('MODO DE TRABALHO SOLICITADO:', worker)
+
+    def test_governance_defines_clarify_plan_approve_execute_sequence(self):
+        governance = (ROOT / "docs/AGENT_GOVERNANCE.md").read_text(encoding="utf-8")
+        for marker in ("Protocolo de planeamento crítico", "/grillme", "/plan", "aprovação explícita do Fundador", "Um plano nunca é prova de execução"):
+            self.assertIn(marker, governance)
 
 if __name__ == "__main__":
     unittest.main()
