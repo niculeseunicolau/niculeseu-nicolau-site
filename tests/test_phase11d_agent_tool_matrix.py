@@ -28,7 +28,7 @@ assert(AGENT_TOOL_CAPABILITY_MATRIX.FOUNDER_ADVISOR.includes("media.prepare_vide
 assert(!AGENT_TOOL_CAPABILITY_MATRIX.FOUNDER_ADVISOR.includes("crm.lead.read"), "Founder Advisor must not read customer contact records");
 for (const code of agents) {
   assert(!AGENT_TOOL_CAPABILITY_MATRIX[code].includes("image.generate"), "unimplemented image generation must not be advertised");
-  assert(!AGENT_TOOL_CAPABILITY_MATRIX[code].includes("audio.transcribe"), "unimplemented audio transcription must not be advertised");
+  assert(["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"].includes(code) === AGENT_TOOL_CAPABILITY_MATRIX[code].includes("audio.transcribe"), "only the approved research and production agents may transcribe audio");
 }
 """
         result = subprocess.run(
