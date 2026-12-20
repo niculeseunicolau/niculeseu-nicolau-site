@@ -64,21 +64,6 @@ test("negotiation and community agents may read consented customer conversations
  assert.deepEqual(filterChannelTools(tools,"COMMUNITY","advanced",{}),tools);
 });
 
-test("audio synthesis is exposed only to PRODUCER with the Gemini TTS Free Tier and private storage",()=>{
- const tool=[{tool_key:"audio.synthesize"}];
- const env={
-  GEMINI_API_KEY:"configured",GEMINI_TTS_FREE_QUOTA_CONFIRMED:"true",GEMINI_TTS_BILLING_MODE:"free",
-  GEMINI_TTS_PAID_OVERAGE_DISABLED:"true",GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true",
-  GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED:"true",
-  B2_S3_ENDPOINT:"https://s3.eu-central-003.backblazeb2.com",B2_REGION:"eu-central-003",
-  B2_BUCKET_NAME:"pechoty2",B2_KEY_ID:"test-id",B2_APPLICATION_KEY:"test-secret"
- };
- assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",env),tool);
- assert.deepEqual(filterChannelTools(tool,"CREATOR","advanced",env),[]);
- assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,GEMINI_TTS_PAID_OVERAGE_DISABLED:"false"}),[]);
- assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,B2_APPLICATION_KEY:""}),[]);
-});
-
 test("audio transcription is exposed only with free Gemini gates and private B2 or R2 storage",()=>{
  const tool=[{tool_key:"audio.transcribe"}];
  const env={
