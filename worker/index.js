@@ -2041,9 +2041,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    }
    const payload={kind:"task_plan",plan_version:1,objective,tasks:normalizedTasks.map(({agent_name,department,...task})=>task)},payloadJson=JSON.stringify(payload);
    if(payloadJson.length>24000)throw new Error("O plano excede o limite de segurança para revisão. Reduza o âmbito.");
-   const approvalId=uuid(),approvalTitle=("Plano de tarefas: "+objective).slice(0,180),payloadHash=await tokenHash("sensitive
-"+approvalTitle+"
-"+payloadJson),expires=new Date(Date.now()+24*60*60*1000).toISOString();
+   const approvalId=uuid(),approvalTitle=("Plano de tarefas: "+objective).slice(0,180),payloadHash=await tokenHash("sensitive\n"+approvalTitle+"\n"+payloadJson),expires=new Date(Date.now()+24*60*60*1000).toISOString();
    await env.DB.batch([
     env.DB.prepare("INSERT INTO human_approvals(id,action_type,title,payload_json,requested_by) VALUES(?,'sensitive',?,?,?)").bind(approvalId,approvalTitle,payloadJson,session.actor_id),
     env.DB.prepare("INSERT INTO approval_integrity(approval_id,payload_hash,expires_at) VALUES(?,?,?)").bind(approvalId,payloadHash,expires)
