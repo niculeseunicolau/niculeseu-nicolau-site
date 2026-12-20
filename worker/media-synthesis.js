@@ -1,5 +1,5 @@
 import { MEDIA_LIMITS, mediaCapabilityStatus, validateMediaAsset } from "./media.js";
-import { resolveMediaBucket } from "./media-storage.js";
+import { checkB2StorageHeadroom, isBackblazeB2Active, resolveMediaBucket } from "./media-storage.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 
@@ -106,6 +106,8 @@ export async function synthesizeAudioForTask(env, { taskId, text, voice = "Kore"
   const filename = "voiceover-" + assetId + ".wav";
   const objectKey = "library/audio/" + assetId + "/" + filename;
   const sha256 = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", audioBytes)));
+  const headroom = await checkB2StorageHeadroom(env, env.DB, audioBytes.byteLength);
+  if (!headroom.allowed) throw new Error("B2_FREE_STORAGE_QUOTA_GUARD_BLOCKED:" + String(headroom.reason || "LIMIT_REACHED"));
   const metadata = {
     generation: {
       provider: "gemini", model: TTS_MODEL, voice: selectedVoice,
@@ -113,7 +115,7 @@ export async function synthesizeAudioForTask(env, { taskId, text, voice = "Kore"
       source_task_id: id, source_asset_id: source.id,
       source_text_sha256: requestHash, generated_at: new Date().toISOString()
     },
-    storage: { provider: env.MEDIA_BUCKET ? "cloudflare_r2" : "backblaze_b2", visibility: "private" }
+    storage: { provider: isBackblazeB2Active(env) ? "backblaze_b2" : "cloudflare_r2", visibility: "private" }
   };
 
   await mediaBucket.put(objectKey, audioBytes, {
