@@ -957,6 +957,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.execution_channel,t.status,t.created_by,t.archived_at,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
   if(!task)return json({error:"Task not found"},404);
   if(task.archived_at)return json({error:"TASK_ARCHIVED"},409);
+  if(task.created_by==="ia_mother")return json({error:"LEGACY_TASK_REQUIRES_FOUNDER_PLAN_APPROVAL",detail:"Esta tarefa foi criada antes do controlo de aprovação explícita. Recrie-a através de um plano revisto e aprovado pelo Fundador."},409);
   if(task.created_by==="founder_approved_plan"){
    const planApproval=await env.DB.prepare("SELECT h.status,i.consumed_at FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=? AND h.action_type='task_plan'").bind(task.correlation_id||"").first();
    if(!planApproval||planApproval.status!=="approved"||!planApproval.consumed_at)return json({error:"TASK_PLAN_APPROVAL_REQUIRED",detail:"O Fundador ainda não aprovou o plano que originou esta tarefa."},403);
