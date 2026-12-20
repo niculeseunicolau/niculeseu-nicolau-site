@@ -61,7 +61,6 @@ const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "document.create": ["MOTHER", "FOUNDER_ADVISOR", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN", "COMMUNITY", "SUPPORT"],
   "image.generate": ["CREATOR", "MARKETING", "PRODUCER"],
   "audio.transcribe": ["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"],
-  "audio.synthesize": ["PRODUCER"],
   "media.prepare_video": ["FOUNDER_ADVISOR", "CREATOR", "PRODUCER"],
   "media.inspect": ["FOUNDER_ADVISOR", "PRODUCER"],
   "repo.read_file": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "OPERATIONS", "ADMIN"]
@@ -227,7 +226,6 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
     if (["image.generate", "audio.transcribe", "audio.synthesize", "media.inspect"].includes(key) && !isBackblazeB2Active(env)) return false;
     if (key === "audio.transcribe" && !mediaCapabilityStatus(env, "transcription").enabled) return false;
-    if (key === "audio.synthesize" && !mediaCapabilityStatus(env, "synthesis").enabled) return false;
     return true;
   });
 }
