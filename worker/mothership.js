@@ -61,6 +61,7 @@ const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "document.create": ["MOTHER", "FOUNDER_ADVISOR", "RESEARCH", "ANALYST", "CREATOR", "MARKETING", "SALES", "PRODUCER", "OPERATIONS", "ADMIN", "COMMUNITY", "SUPPORT"],
   "image.generate": ["CREATOR", "MARKETING", "PRODUCER"],
   "audio.transcribe": ["SCOUT", "RESEARCH", "ANALYST", "PRODUCER"],
+  "audio.synthesize": ["PRODUCER"],
   "media.prepare_video": ["FOUNDER_ADVISOR", "CREATOR", "PRODUCER"],
   "media.inspect": ["FOUNDER_ADVISOR", "PRODUCER"],
   "repo.read_file": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "OPERATIONS", "ADMIN"]
@@ -91,12 +92,13 @@ const TOOL_CHANNEL_ALLOWLIST = Object.freeze({
   "document.create": ["standard", "advanced"],
   "image.generate": ["advanced"],
   "audio.transcribe": ["advanced"],
+  "audio.synthesize": ["advanced"],
   "media.prepare_video": ["advanced"],
   "media.inspect": ["standard", "advanced"],
   "repo.read_file": ["standard", "advanced"]
 });
 
-const HIGH_COMPLEXITY_PATTERN = /\b(arquitectura|arquitectar|implementar|integra[cç][aã]o|pipeline|sistema|backend|frontend|c[oó]digo|programa[cç][aã]o|depura[cç][aã]o|auditoria t[eé]cnica|an[aá]lise avan[cç]ada|modelo financeiro|produ[cç][aã]o audiovisual|gerar imagem|transcrever [aá]udio|storyboard|v[ií]deo|multi.?etapa|orquestra[cç][aã]o)\b/i;
+const HIGH_COMPLEXITY_PATTERN = /\b(arquitectura|arquitectar|implementar|integra[cç][aã]o|pipeline|sistema|backend|frontend|c[oó]digo|programa[cç][aã]o|depura[cç][aã]o|auditoria t[eé]cnica|an[aá]lise avan[cç]ada|modelo financeiro|produ[cç][aã]o audiovisual|gerar imagem|transcrever [aá]udio|gerar [aá]udio|sintetizar [aá]udio|locu[cç][aã]o|voz off|storyboard|v[ií]deo|multi.?etapa|orquestra[cç][aã]o)\b/i;
 
 export function normalizeExecutionChannel(value) {
   const channel = String(value || "").trim().toLowerCase();
@@ -223,8 +225,9 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (UNIMPLEMENTED_TOOLS.has(key)) return false; // Not exposed until a real handler and storage path exist.
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
-    if (["image.generate", "audio.transcribe", "media.inspect"].includes(key) && !mediaStorageConfigured(env)) return false;
+    if (["image.generate", "audio.transcribe", "audio.synthesize", "media.inspect"].includes(key) && !mediaStorageConfigured(env)) return false;
     if (key === "audio.transcribe" && !mediaCapabilityStatus(env, "transcription").enabled) return false;
+    if (key === "audio.synthesize" && !mediaCapabilityStatus(env, "synthesis").enabled) return false;
     return true;
   });
 }
