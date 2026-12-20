@@ -66,7 +66,7 @@ const TOOL_AGENT_ALLOWLIST = Object.freeze({
   "repo.read_file": ["MOTHER", "SCOUT", "RESEARCH", "ANALYST", "OPERATIONS", "ADMIN"]
 });
 
-const UNIMPLEMENTED_TOOLS = new Set(["image.generate", "audio.transcribe"]);
+const UNIMPLEMENTED_TOOLS = new Set(["image.generate"]);
 
 // Role-level capability map. Runtime configuration, DB grants and provider readiness
 // are still enforced separately by filterChannelTools and executeAgentTool.
@@ -223,7 +223,8 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (UNIMPLEMENTED_TOOLS.has(key)) return false; // Not exposed until a real handler and storage path exist.
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
-    if (["image.generate", "audio.transcribe"].includes(key) && !env.MEDIA_BUCKET) return false;
+    if (["image.generate", "audio.transcribe", "media.inspect"].includes(key) && !mediaStorageConfigured(env)) return false;
+    if (key === "audio.transcribe" && !mediaCapabilityStatus(env, "transcription").enabled) return false;
     return true;
   });
 }
