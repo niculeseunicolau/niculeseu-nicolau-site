@@ -57,6 +57,13 @@ class ExplicitPlanApprovalGovernanceTests(unittest.TestCase):
         self.assertIn("created_by", route)
         self.assertIn("'founder_approved_plan'", route)
 
+    def test_scheduler_cannot_bypass_plan_approval_or_run_legacy_mother_tasks(self):
+        scheduler = section(WORKER, "const candidates=await env.DB.prepare(", "const candidate=(candidates.results||[])")
+        self.assertIn("t.created_by<>'ia_mother'", scheduler)
+        self.assertIn("t.created_by<>'founder_approved_plan' OR EXISTS", scheduler)
+        self.assertIn("h.status='approved'", scheduler)
+        self.assertIn("i.consumed_at IS NOT NULL", scheduler)
+
     def test_task_execution_rechecks_plan_approval_before_claiming(self):
         self.assertIn('if(task.created_by==="founder_approved_plan")', WORKER)
         self.assertIn("TASK_PLAN_APPROVAL_REQUIRED", WORKER)
