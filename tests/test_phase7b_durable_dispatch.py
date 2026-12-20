@@ -68,7 +68,7 @@ class Phase7BDurableDispatchTests(unittest.TestCase):
         self.assertIn('if(url.pathname==="/api/admin/orchestrate"&&request.method==="POST")', worker)
         self.assertIn('status:"pending_approval"', worker)
         self.assertIn("'founder_approved_plan'", worker)
-        self.assertIn("INSERT INTO task_dependencies", worker)
+        self.assertIn("INSERT OR IGNORE INTO task_dependencies", worker)
         self.assertNotIn("VALUES(?,?,?,?,?,'pending','ia_mother',?,?,?,?,?)", worker)
         self.assertIn("async scheduled", worker)
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
