@@ -5,7 +5,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class Phase17ProviderAndStorageContracts(unittest.TestCase):
-    def test_unverified_free_models_and_paid_paths_fail_closed(self):
+    def test_only_documented_free_models_are_enabled_and_paid_paths_fail_closed(self):
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
         for flag in (
             'ZAI_FREE_QUOTA_CONFIRMED = "true"',
@@ -31,6 +31,11 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
             self.assertIn(flag, wrangler)
         self.assertNotIn("GROQ_", wrangler)
         self.assertNotIn("WORKERS_AI_", wrangler)
+        production, preview = wrangler.split("[previews.vars]", 1)
+        self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "true"', production)
+        self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "false"', preview)
+        self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "true"', production)
+        self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "false"', preview)
 
     def test_audio_transcription_is_not_silently_sent_to_paid_provider(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
