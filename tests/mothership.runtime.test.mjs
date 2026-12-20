@@ -59,6 +59,24 @@ test("negotiation and community agents may read consented customer conversations
  assert.deepEqual(filterChannelTools(tools,"COMMUNITY","advanced",{}),tools);
 });
 
+test("audio transcription is exposed only with free Gemini gates and private B2 or R2 storage",()=>{
+ const tool=[{tool_key:"audio.transcribe"}];
+ const env={
+  GEMINI_API_KEY:"configured",GEMINI_FREE_QUOTA_CONFIRMED:"true",GEMINI_BILLING_MODE:"free",
+  GEMINI_PAID_OVERAGE_DISABLED:"true",GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true",
+  GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED:"true",GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED:"true",
+  B2_S3_ENDPOINT:"https://s3.eu-central-003.backblazeb2.com",B2_REGION:"eu-central-003",
+  B2_BUCKET_NAME:"pechoty2",B2_KEY_ID:"test-id",B2_APPLICATION_KEY:"test-secret"
+ };
+ assert.deepEqual(filterChannelTools(tool,"SCOUT","advanced",env),tool);
+ assert.deepEqual(filterChannelTools(tool,"RESEARCH","advanced",env),tool);
+ assert.deepEqual(filterChannelTools(tool,"ANALYST","advanced",env),tool);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",env),tool);
+ assert.deepEqual(filterChannelTools(tool,"COMMUNITY","advanced",env),[]);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,GEMINI_PAID_OVERAGE_DISABLED:"false"}),[]);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,B2_APPLICATION_KEY:""}),[]);
+});
+
 test("unimplemented external messaging remains unavailable to all agents",()=>{
  const tools=[{tool_key:"messaging.send"}];
  assert.deepEqual(filterChannelTools(tools,"SALES","standard",{}),[]);
