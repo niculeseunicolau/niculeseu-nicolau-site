@@ -203,10 +203,10 @@ A plataforma é liderada pelo Fundador. Uma funcionalidade só é considerada op
 | Transcrição de áudio para texto | Gemini `gemini-3.5-flash-lite` | Free Tier; entrada de áudio e saída de texto; até 14 MB por pedido inline. |
 | Geração de imagem | Nano Banana / GLM-Image | Desactivada: sem quota gratuita API confirmada. |
 | Geração de vídeo | CogVideoX / Veo | Desactivada: endpoints verificados são pagos ou não estão disponíveis na API gratuita. |
-| Geração de voz/áudio | Gemini TTS | Desactivada: a tabela oficial não apresenta quota gratuita. |
+| Geração de voz/áudio | Gemini `gemini-3.8-flash-lite-tts` | Free Tier Standard; WAV privado, texto até 4.000 caracteres, disponível ao PRODUCER. Batch/Flex/Priority continuam bloqueados. |
 
-A transcrição só é exposta a SCOUT, RESEARCH, ANALYST e PRODUCER, e apenas para activos privados ligados à tarefa corrente. O ficheiro original não recebe URL público permanente. Ficheiros acima de 14 MB ficam guardados sem chamada ao fornecedor e devem ser divididos. A transcrição não publica conteúdo nem gera áudio.
+A transcrição só é exposta a SCOUT, RESEARCH, ANALYST e PRODUCER, e apenas para activos privados ligados à tarefa corrente. O ficheiro original não recebe URL público permanente. Ficheiros acima de 14 MB ficam guardados sem chamada ao fornecedor e devem ser divididos. A transcrição não publica conteúdo. A síntese de voz gera um WAV privado, ligado ao activo da tarefa e visível na biblioteca; não publica nem envia conteúdo.
 
 Controlos de produção: `GEMINI_BILLING_MODE=free`, `GEMINI_PAID_OVERAGE_DISABLED=true` e `GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED=true`; Z.AI usa apenas `glm-4.7-flash`, `glm-4.5-flash` e `glm-4.6v-flash`, com overage pago bloqueado. OpenRouter, Nano Banana externo e endpoints de geração continuam desactivados.
 
-Documentação oficial: [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite), [Gemini audio understanding](https://ai.google.dev/gemini-api/docs/audio), [preços Gemini](https://ai.google.dev/gemini-api/docs/pricing), [Z.AI GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v), [preços Z.AI](https://docs.z.ai/guides/overview/pricing).
+Documentação oficial: [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite), [Gemini audio understanding](https://ai.google.dev/gemini-api/docs/audio), [Gemini speech generation](https://ai.google.dev/gemini-api/docs/speech-generation), [preços Gemini](https://ai.google.dev/gemini-api/docs/pricing), [Z.AI GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v), [preços Z.AI](https://docs.z.ai/guides/overview/pricing).
