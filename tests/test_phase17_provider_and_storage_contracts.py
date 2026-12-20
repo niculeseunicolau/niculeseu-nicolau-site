@@ -20,9 +20,10 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
             'GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "true"',
             'GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED = "true"',
             'GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED = "true"',
-            'OPENROUTER_FREE_QUOTA_CONFIRMED = "false"',
-            'OPENROUTER_BILLING_MODE = "unknown"',
-            'OPENROUTER_PAID_OVERAGE_DISABLED = "false"',
+            'OPENROUTER_FREE_QUOTA_CONFIRMED = "true"',
+            'OPENROUTER_BILLING_MODE = "free"',
+            'OPENROUTER_PAID_OVERAGE_DISABLED = "true"',
+            'OPENROUTER_MODEL_FREE_ROUTER_CONFIRMED = "true"',
             'TAVILY_FREE_QUOTA_CONFIRMED = "false"',
             'TAVILY_PAID_OVERAGE_DISABLED = "false"',
             'NANOBANANA_IMAGE_ENABLED = "false"',
@@ -34,6 +35,8 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         production, preview = wrangler.split("[previews.vars]", 1)
         self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "true"', production)
         self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "false"', preview)
+        self.assertIn('OPENROUTER_FREE_QUOTA_CONFIRMED = "false"', preview)
+        self.assertIn('OPENROUTER_PAID_OVERAGE_DISABLED = "false"', preview)
         self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "true"', production)
         self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "false"', preview)
 
