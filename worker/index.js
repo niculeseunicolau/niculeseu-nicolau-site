@@ -8,6 +8,7 @@ import { inspectLinkedMedia } from "./media-inspect.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { parseAgentActionPlan, buildToolResultSynthesisPrompt } from "./agent-output.js";
+import { parseFounderPlanningCommand, buildFounderPlanningInstruction } from "./planning-modes.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText  } from "./usage.js";
@@ -1976,6 +1977,10 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/ai/chat"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const message=String(body.message||"").trim().slice(0,6000);if(message.length<1)return json({error:"Message is required"},422);
+  const planningCommand=parseFounderPlanningCommand(message);
+  const taskMessage=planningCommand.content||message;
+  if(!taskMessage.trim())return json({error:"Planning command requires a task description"},422);
+  const planningInstruction=buildFounderPlanningInstruction(planningCommand.mode);
   const requestedChannel=String(body.execution_channel||"auto").trim().toLowerCase();
   const requestedProvider=String(body.provider||"gemini").trim().toLowerCase();
   if(!["auto","standard","advanced"].includes(requestedChannel))return json({error:"Invalid execution channel"},422);
@@ -1986,13 +1991,13 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,'user',?)").bind(uuid(),conversationId,message).run();
    const rows=await env.DB.prepare("SELECT role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 16").bind(conversationId).all();
    const history=(rows.results||[]).reverse();
-   const context=await loadApprovedContext(env,"*",message);
-   const chatChannel=requestedChannel==="auto"?resolveExecutionChannel({agentCode:"MOTHER",title:message}):resolveExecutionChannel({requestedChannel,agentCode:"MOTHER"});
-   const prompt=buildChannelContract(chatChannel,"MOTHER")+"\n\n"+[SYSTEM_PROMPT,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+message].join("\n\n");
+   const context=await loadApprovedContext(env,"*",taskMessage);
+   const chatChannel=requestedChannel==="auto"?resolveExecutionChannel({agentCode:"MOTHER",title:taskMessage}):resolveExecutionChannel({requestedChannel,agentCode:"MOTHER"});
+   const prompt=buildChannelContract(chatChannel,"MOTHER")+"\n\n"+[SYSTEM_PROMPT,"MODO DE TRABALHO SOLICITADO:\n"+planningInstruction,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+taskMessage].join("\n\n");
    validateChannelInput(chatChannel,prompt);
    const result=await runModel(env,requestedProvider,getProviderModel(env,requestedProvider,chatChannel==="advanced"?"complex":"fast",chatChannel),prompt,{allowFallback:requestedProvider==="gemini",channel:chatChannel,maxOutputTokens:channelPolicy(chatChannel).maxOutputTokens});
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content,model) VALUES(?,?,'model',?,?)").bind(uuid(),conversationId,result.answer,result.model).run();
-   return json({conversation_id:conversationId,answer:result.answer,execution_channel:chatChannel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null});
+   return json({conversation_id:conversationId,answer:result.answer,planning_mode:planningCommand.mode,next_command:planningCommand.mode==="grillme"?"/plan":planningCommand.mode==="plan"?"Aprovação explícita do Fundador":null,execution_channel:chatChannel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null});
   }catch(error){return json({error:"Não foi possível processar a conversa com os fornecedores disponíveis.",detail:String(error.message||error).slice(0,400)},503)}
  }
  if(url.pathname==="/api/admin/orchestrate"&&request.method==="POST"){
