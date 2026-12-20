@@ -23,6 +23,10 @@ function makeEnv() {
   B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
   B2_REGION: "eu-central-003", B2_BUCKET_NAME: "pechoty2",
   B2_KEY_ID: "test-id", B2_APPLICATION_KEY: "test-secret",
+  B2_FETCH: async (url, init) => {
+   writes.push({ url: String(url), method: init.method, body: init.body, headers: init.headers });
+   return new Response("", { status: 200, headers: { etag: '"test-etag"' } });
+  },
   DB: {
    prepare(sql) {
     return {
@@ -54,10 +58,6 @@ test("Gemini Flash-Lite TTS creates a private WAV asset from a task-linked sourc
  const originalFetch = globalThis.fetch;
  let requestUrl = "", request = null;
  globalThis.fetch = async (url, init) => {
-  if (String(url).includes("s3.eu-central-003.backblazeb2.com")) {
-   writes.push({ url: String(url), method: init.method, body: init.body, headers: init.headers });
-   return new Response("", { status: 200, headers: { etag: '"test-etag"' } });
-  }
   requestUrl = String(url);
   request = { headers: init.headers, body: JSON.parse(init.body) };
   return new Response(JSON.stringify({
