@@ -8,22 +8,25 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
     def test_unverified_free_models_and_paid_paths_fail_closed(self):
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
         for flag in (
-            'ZAI_FREE_QUOTA_CONFIRMED = "false"',
-            'ZAI_BILLING_MODE = "unknown"',
-            'ZAI_PAID_OVERAGE_DISABLED = "false"',
-            'ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "false"',
-            'ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "false"',
-            'ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED = "false"',
-            'GEMINI_FREE_QUOTA_CONFIRMED = "false"',
-            'GEMINI_BILLING_MODE = "unknown"',
-            'GEMINI_PAID_OVERAGE_DISABLED = "false"',
+            'ZAI_FREE_QUOTA_CONFIRMED = "true"',
+            'ZAI_BILLING_MODE = "free"',
+            'ZAI_PAID_OVERAGE_DISABLED = "true"',
+            'ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "true"',
+            'ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "true"',
+            'ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED = "true"',
+            'GEMINI_FREE_QUOTA_CONFIRMED = "true"',
+            'GEMINI_BILLING_MODE = "free"',
+            'GEMINI_PAID_OVERAGE_DISABLED = "true"',
+            'GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "true"',
+            'GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED = "true"',
+            'GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED = "true"',
             'OPENROUTER_FREE_QUOTA_CONFIRMED = "false"',
             'OPENROUTER_BILLING_MODE = "unknown"',
             'OPENROUTER_PAID_OVERAGE_DISABLED = "false"',
-            'OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "false"',
-            'OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "false"',
             'TAVILY_FREE_QUOTA_CONFIRMED = "false"',
             'TAVILY_PAID_OVERAGE_DISABLED = "false"',
+            'NANOBANANA_IMAGE_ENABLED = "false"',
+            'NANOBANANA_FREE_CREDITS_CONFIRMED = "false"',
         ):
             self.assertIn(flag, wrangler)
         self.assertNotIn("GROQ_", wrangler)
@@ -33,8 +36,9 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
         inspector = (ROOT / "worker/media-inspect.js").read_text(encoding="utf-8")
         self.assertIn('asset.kind!=="audio"', library)
-        self.assertIn('AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED', library)
-        self.assertIn('MEDIA_AUDIO_ANALYSIS_PROVIDER_NOT_ENABLED', inspector)
+        self.assertIn('mediaCapabilityStatus(env,"transcription")', library)
+        self.assertIn('MEDIA_AUDIO_TRANSCRIPTION_PROVIDER_NOT_ENABLED', inspector)
+        self.assertIn('gemini-3.5-flash-lite:generateContent', inspector)
         self.assertNotIn('whisper-large-v3-turbo', library + inspector)
 
     def test_media_storage_is_private_and_not_enabled_without_binding(self):
