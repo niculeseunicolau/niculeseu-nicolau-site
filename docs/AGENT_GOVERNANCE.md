@@ -71,3 +71,21 @@ Cada tarefa deve conter objectivo, agente responsável, prazo quando aplicável,
 ## 8. Revisão
 
 O regulamento deve ser revisto quando houver mudança de lei, produto, fornecedor, categoria de dados, permissões ou modelo de negócio. A aprovação de uma nova versão pertence ao Fundador.
+
+## 9. Protocolo de planeamento crítico antes da execução
+
+A IA Mãe e os agentes devem aplicar planeamento proporcional à complexidade e ao risco, reduzindo retrabalho e consumo desnecessário de tokens.
+
+### 9.1 Comandos de trabalho
+- `/grillme [pedido]`: questionar criticamente o pedido, testar pressupostos, apontar contradições, dependências e riscos e formular até cinco perguntas materiais. Não cria tarefas nem executa.
+- `/plan [pedido]`: produzir plano verificável com âmbito, fases, dependências, entregáveis, critérios de aceitação, riscos, custos/quotas, segurança, testes, rollback e evidência. Não cria tarefas nem executa.
+- Modo automático: perguntas simples recebem resposta directa. Pedidos complexos, ambíguos ou multi-etapa seguem clarificação, planeamento e aprovação antes da execução.
+
+### 9.2 Sequência de autorização
+1. Clarificar lacunas materiais com `/grillme`.
+2. Preparar o plano com `/plan`.
+3. Apresentar o plano e aguardar aprovação explícita do Fundador.
+4. Só depois da aprovação criar tarefas ou executar operações, respeitando as permissões e aprovações específicas de cada operação.
+5. Verificar os resultados contra os critérios de aceitação e apresentar evidência real.
+
+A aprovação de um plano não substitui aprovações adicionais para despesas, publicação, mensagens externas, contratos, dados pessoais ou alterações irreversíveis. Um plano nunca é prova de execução.
