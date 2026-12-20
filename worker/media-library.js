@@ -1,4 +1,4 @@
-import { resolveMediaBucket, checkB2StorageHeadroom } from "./media-storage.js";
+import { resolveMediaBucket, checkB2StorageHeadroom, isBackblazeB2Active } from "./media-storage.js";
 import { createMediaProvenanceManifest, MEDIA_PROVENANCE_MAX_HASH_BYTES } from "./media-provenance.js";
 import { MEDIA_LIMITS, mediaCapabilityStatus } from "./media.js";
 const LIMITS=Object.freeze({image:50*1024*1024,audio:250*1024*1024,video:200*1024*1024,document:100*1024*1024});
