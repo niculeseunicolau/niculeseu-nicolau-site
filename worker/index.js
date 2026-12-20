@@ -376,7 +376,7 @@ function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
 const MODEL_REGISTRY = Object.freeze({
  gemini:Object.freeze({credential:"GEMINI_API_KEY",freeQuotaFlag:"GEMINI_FREE_QUOTA_CONFIRMED",defaultModel:"gemini-3.5-flash-lite",taskModels:Object.freeze({fast:"gemini-3.5-flash-lite",complex:"gemini-3.8-flash",evaluator:"gemini-3.5-flash-lite"}),fallbackModels:Object.freeze(["gemini-3.5-flash-lite","gemini-3.8-flash"])}),
  zai:Object.freeze({credential:"ZAI_API_KEY",freeQuotaFlag:"ZAI_FREE_QUOTA_CONFIRMED",defaultModel:"glm-4.7-flash",taskModels:Object.freeze({fast:"glm-4.7-flash",complex:"glm-4.5-flash",evaluator:"glm-4.7-flash",vision:"glm-4.6v-flash"}),fallbackModels:Object.freeze([])}),
-  openrouter:Object.freeze({credential:"OPENROUTER_API_KEY",freeQuotaFlag:"OPENROUTER_FREE_QUOTA_CONFIRMED",defaultModel:"z-ai/glm-5.3:free",fallbackModels:Object.freeze([])})
+  openrouter:Object.freeze({credential:"OPENROUTER_API_KEY",freeQuotaFlag:"OPENROUTER_FREE_QUOTA_CONFIRMED",defaultModel:"openrouter/free",fallbackModels:Object.freeze([])})
 });
 function getProviderModel(env,provider,taskClass="default",channel="standard"){
  const config=MODEL_REGISTRY[provider];if(!config)return null;
