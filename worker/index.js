@@ -5,6 +5,7 @@ import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-libr
 import { handleMediaJobsRequest } from "./media-jobs.js";
 import { mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
+import { synthesizeAudioForTask } from "./media-synthesis.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { parseAgentActionPlan, buildToolResultSynthesisPrompt } from "./agent-output.js";
@@ -633,6 +634,14 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
     result=await inspectLinkedMedia(env,{assetId,taskId:task.id,objective});
     return await finish(result);
    }
+   if(toolKey==="audio.synthesize"){
+    if(String(agent.code||"").toUpperCase()!=="PRODUCER")throw new Error("AUDIO_SYNTHESIZE_PRODUCER_ONLY");
+    result=await synthesizeAudioForTask(env,{
+     taskId:task.id,text:args.text,voice:args.voice||"Kore",
+     style:args.style||"",language:args.language||"Português de Angola"
+    });
+    return await finish(result);
+   }
    if(toolKey==="media.inspect"){
     if(!["PRODUCER","FOUNDER_ADVISOR"].includes(String(agent.code||"").toUpperCase()))throw new Error("MEDIA_INSPECT_AGENT_NOT_ALLOWED");
     const assetId=String(args.asset_id||"").trim(),objective=String(args.objective||"").trim().slice(0,800);
@@ -884,7 +893,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId,executorP
 async function persistMediaTaskOutcome(env,taskId,agent,plan,toolResults,verification,provider,model){
  const link=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
  if(!link)return;
- const inspection=toolResults.find(item=>item.tool==="media.inspect")?.result||null;
+ const inspection=toolResults.find(item=>["media.inspect","audio.transcribe","audio.synthesize"].includes(item.tool))?.result||null;
  const sourceAsset=await env.DB.prepare("SELECT sha256,metadata_json FROM media_library_assets WHERE id=?").bind(link.asset_id).first().catch(()=>null);
  let sourceMetadata={};try{sourceMetadata=JSON.parse(sourceAsset?.metadata_json||"{}")}catch{}
  const sourceProvenance=sourceMetadata.provenance||null;
