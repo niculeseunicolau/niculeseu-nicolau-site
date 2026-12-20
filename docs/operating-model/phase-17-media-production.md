@@ -47,3 +47,5 @@ O teste de integração do B2 instancia directamente o adaptador S3 do Backblaze
 A Application Key do B2 precisa de permissões de leitura, escrita e remoção no bucket/prefixo. O diagnóstico só pode ser executado por uma sessão administrativa autorizada; se não existir um registo de media para determinar o prefixo, a API devolve `B2_TEST_ASSET_REQUIRED` sem criar objectos.
 
 - Voz sintética: desactivada. A tarifa oficial do Gemini 3.8 Flash-Lite TTS não oferece Free Tier; não existe autorização para custos. A API só poderá ser activada após uma alternativa oficialmente gratuita ser integrada e testada.
+
+- Fallback de inferência: OpenRouter `openrouter/free` fica disponível nos canais STANDARD e ADVANCED apenas com chave configurada, quota Free Tier confirmada, `OPENROUTER_BILLING_MODE=free` e overage pago bloqueado. O router só selecciona modelos gratuitos; o plano Free tem limites publicados de 50 pedidos/dia e 20/minuto. Não se activa compra de créditos nem fallback pago.
