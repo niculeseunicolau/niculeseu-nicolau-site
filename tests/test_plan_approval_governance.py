@@ -62,6 +62,8 @@ class ExplicitPlanApprovalGovernanceTests(unittest.TestCase):
         self.assertIn("TASK_PLAN_APPROVAL_REQUIRED", WORKER)
         self.assertIn('planApproval.status!=="approved"', WORKER)
         self.assertIn("!planApproval.consumed_at", WORKER)
+        self.assertIn('if(task.created_by==="ia_mother")', WORKER)
+        self.assertIn("LEGACY_TASK_REQUIRES_FOUNDER_PLAN_APPROVAL", WORKER)
 
     def test_interface_describes_proposal_and_not_immediate_distribution(self):
         self.assertIn("Preparar plano para aprovação", ADMIN)
