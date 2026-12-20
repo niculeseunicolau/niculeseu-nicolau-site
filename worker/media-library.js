@@ -264,7 +264,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    const provenance=await createMediaProvenanceManifest({
     asset,
     bytes:fullBytes,
-    storageProvider:env.MEDIA_BUCKET?"cloudflare_r2":"backblaze_b2",
+    storageProvider:isBackblazeB2Active(env)?"backblaze_b2":"cloudflare_r2",
     verifiedAt:new Date().toISOString()
    });
    const metadata=parse(asset.metadata_json,{});
