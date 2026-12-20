@@ -55,7 +55,7 @@ test("Gemini Flash-Lite TTS creates a private WAV asset from a task-linked sourc
  let requestUrl = "", request = null;
  globalThis.fetch = async (url, init) => {
   if (String(url).includes("s3.eu-central-003.backblazeb2.com")) {
-   writes.push({ url: String(url), method: init.method, body: new Uint8Array(init.body), headers: init.headers });
+   writes.push({ url: String(url), method: init.method, body: init.body, headers: init.headers });
    return new Response("", { status: 200, headers: { etag: '"test-etag"' } });
   }
   requestUrl = String(url);
