@@ -13,7 +13,7 @@ Unificar a entrada privada de ficheiros, a análise por agentes e a preparação
 ## Fluxo de produção
 1. O Fundador carrega o ficheiro.
 2. O Worker valida MIME, assinatura, tamanho, identidade, propriedade e idempotência.
-3. Quando as credenciais Backblaze B2 estiverem configuradas, o objecto será guardado no bucket privado `pechoty2`. O adaptador usa o endpoint S3 `https://s3.eu-central-003.backblazeb2.com`, região `eu-central-003`, Signature V4 e multipart.
+3. A produção usa o bucket privado Backblaze B2 `pechoty2`, com `MEDIA_STORAGE_PROVIDER=backblaze_b2`. O adaptador usa o endpoint S3 `https://s3.eu-central-003.backblazeb2.com`, região `eu-central-003`, Signature V4 e multipart; a guarda de armazenamento bloqueia novas escritas antes do limite conservador de 8 GiB.
 4. PRODUCER recebe uma tarefa com acesso limitado ao asset: usa media.inspect com GLM-4.6V-Flash para imagem, vídeo, PDF ou texto; usa audio.transcribe com Gemini 3.5 Flash-Lite para áudio.
 5. Após a análise, são encaminhadas tarefas dependentes para CREATOR, PRODUCER, MARKETING e COMMUNITY, com rascunhos separados para TikTok, YouTube, Instagram, Facebook e WhatsApp.
 6. O Fundador edita, aprova ou rejeita cada rascunho. Aprovação interna não publica nem envia conteúdo.
@@ -42,8 +42,8 @@ Unificar a entrada privada de ficheiros, a análise por agentes e a preparação
 
 ## Diagnóstico Backblaze B2 independente do R2
 
-O teste de integração do B2 instancia directamente o adaptador S3 do Backblaze, mesmo quando a binding R2 `MEDIA_BUCKET` continua como armazenamento primário. O diagnóstico cria dois objectos temporários com nomes aleatórios no prefixo derivado de um registo de media existente, valida PutObject/HeadObject/GetObject/DeleteObject e o fluxo multipart, e tenta remover ambos os objectos e abortar sessões incompletas em caso de falha. O armazenamento primário não é alterado e nenhum ficheiro de utilizador é substituído.
+O teste de integração do B2 instancia directamente o adaptador S3 do Backblaze. A produção fixa `MEDIA_STORAGE_PROVIDER=backblaze_b2`; se uma binding R2 `MEDIA_BUCKET` for adicionada futuramente, não substitui a escolha explícita de B2. O diagnóstico cria dois objectos temporários com nomes aleatórios no prefixo derivado de um registo de media existente, valida PutObject/HeadObject/GetObject/DeleteObject e o fluxo multipart, e tenta remover ambos os objectos e abortar sessões incompletas em caso de falha. O armazenamento primário não é alterado e nenhum ficheiro de utilizador é substituído.
 
 A Application Key do B2 precisa de permissões de leitura, escrita e remoção no bucket/prefixo. O diagnóstico só pode ser executado por uma sessão administrativa autorizada; se não existir um registo de media para determinar o prefixo, a API devolve `B2_TEST_ASSET_REQUIRED` sem criar objectos.
 
-- Voz sintética: Gemini 3.8 Flash-Lite TTS no Free Tier Standard, através de `v1beta/interactions`. Apenas PRODUCER recebe `audio.synthesize`; o resultado WAV é guardado como activo privado derivado do ficheiro ligado à tarefa. Texto até 4.000 caracteres, vozes predefinidas aprovadas e nenhum envio/publicação. Batch, Flex e Priority ficam bloqueados.
+- Voz sintética: Gemini 3.8 Flash-Lite TTS no Free Tier Standard, através de `v1beta/interactions`. Apenas PRODUCER recebe `audio.synthesize`; o resultado WAV é guardado como activo privado derivado do ficheiro ligado à tarefa. Texto até 4.000 caracteres, vozes predefinidas aprovadas e nenhum envio/publicação. Batch, Flex e Priority ficam bloqueados. A quota B2 é verificada antes de cada gravação.
