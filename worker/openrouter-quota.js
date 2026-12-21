@@ -68,8 +68,25 @@ export async function reserveOpenRouterRequest(env = {}, { model, channel } = {}
   if (!env.DB || typeof env.DB.prepare !== "function") {
     return { status: "blocked", reason: "OPENROUTER_QUOTA_LEDGER_UNAVAILABLE", quota };
   }
+  let appRequestsRecorded = 0;
+  try {
+    const ledgerUsage = await env.DB.prepare(
+      "SELECT COUNT(*) AS request_count FROM openrouter_request_reservations WHERE provider='openrouter' AND usage_date=date('now')"
+    ).first();
+    const count = Number(ledgerUsage?.request_count);
+    if (!Number.isSafeInteger(count) || count < 0) {
+      return { status: "blocked", reason: "OPENROUTER_QUOTA_LEDGER_UNAVAILABLE", quota };
+    }
+    appRequestsRecorded = count;
+  } catch {
+    return { status: "blocked", reason: "OPENROUTER_QUOTA_LEDGER_UNAVAILABLE", quota };
+  }
+  // The provider usage counter already includes completed Pechoty requests.
+  // Subtract this app's own ledger count before applying the platform ceiling,
+  // otherwise the same requests would be counted twice.
+  const externalRequestsUsed = Math.max(0, quota.used - appRequestsRecorded);
   const platformDailyCeiling = boundedLimit(openRouterPolicyValue(env, "OPENROUTER_DAILY_LIMIT"), DEFAULT_PLATFORM_DAILY_LIMIT, 40);
-  const dailyLimit = Math.min(quota.remaining, Math.max(0, platformDailyCeiling - quota.used));
+  const dailyLimit = Math.min(quota.remaining, Math.max(0, platformDailyCeiling - externalRequestsUsed));
   const perMinuteLimit = boundedLimit(openRouterPolicyValue(env, "OPENROUTER_RPM_LIMIT"), DEFAULT_PLATFORM_PER_MINUTE_LIMIT, 15);
   if (dailyLimit < 1 || perMinuteLimit < 1) {
     return { status: "blocked", reason: "OPENROUTER_FREE_QUOTA_EXHAUSTED", quota };
