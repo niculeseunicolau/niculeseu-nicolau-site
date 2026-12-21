@@ -42,6 +42,10 @@ class ProviderE2EAndCommercialTrainingGuardrails(unittest.TestCase):
         self.assertIn("getCommercialGrowthCurriculum(code)", WORKER)
         self.assertIn("getCommercialGrowthPracticeCase(code)", WORKER)
         self.assertIn("commercial_growth:getCommercialGrowthCurriculum(code)", WORKER)
+        self.assertIn("const effectiveCurriculum=getAgentTrainingCurriculum(code)", WORKER)
+        self.assertIn("JSON.stringify(effectiveCurriculum)", WORKER)
+        self.assertIn("data-training-case-select", ADMIN)
+        self.assertIn("JSON.stringify({case_index:caseIndex})", ADMIN)
 
     def test_personal_adviser_and_company_mothership_have_separate_authority(self):
         self.assertIn('FOUNDER_ADVISOR:', CURRICULUM)
