@@ -34,7 +34,13 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         ):
             self.assertIn(flag, wrangler)
         self.assertNotIn("GROQ_", wrangler)
-        self.assertNotIn("WORKERS_AI_", wrangler)
+        for flag in (
+            'WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"',
+            'WORKERS_AI_BILLING_MODE = "unknown"',
+            'WORKERS_AI_PAID_OVERAGE_DISABLED = "false"',
+        ):
+            self.assertIn(flag, wrangler)
+        self.assertNotIn("WORKERS_AI_", (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8"))
         production, preview = wrangler.split("[previews.vars]", 1)
         self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "true"', production)
         self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "false"', preview)
