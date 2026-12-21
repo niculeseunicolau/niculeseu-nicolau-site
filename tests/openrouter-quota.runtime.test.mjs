@@ -184,7 +184,15 @@ test("OpenRouter reservation fails closed when the quota ledger is missing or th
   });
   try {
     const exhausted = await reserveOpenRouterRequest(
-      { OPENROUTER_API_KEY: "test-openrouter-key", DB: { prepare() { throw new Error("must not write"); } } },
+      {
+        OPENROUTER_API_KEY: "test-openrouter-key",
+        DB: {
+          prepare(sql) {
+            if (sql.startsWith("SELECT COUNT(*)")) return { first: async () => ({ request_count: 0 }) };
+            throw new Error("must not write");
+          }
+        }
+      },
       { model: "z-ai/glm-5.3:free", channel: "standard" }
     );
     assert.equal(exhausted.status, "blocked");
