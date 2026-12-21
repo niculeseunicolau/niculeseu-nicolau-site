@@ -132,6 +132,52 @@ export function channelModel(channel, provider) {
   return model || null;
 }
 
+const OPENROUTER_POLICY_FIELD_MAP = Object.freeze({
+  OPENROUTER_BILLING_MODE: "billing_mode",
+  OPENROUTER_FREE_QUOTA_CONFIRMED: "free_quota_confirmed",
+  OPENROUTER_PAID_OVERAGE_DISABLED: "paid_overage_disabled",
+  OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED: "standard_model_free_confirmed",
+  OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED: "advanced_model_free_confirmed",
+  OPENROUTER_STANDARD_ZDR_CONFIRMED: "standard_zdr_confirmed",
+  OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED: "nemotron_data_policy_accepted",
+  OPENROUTER_DAILY_LIMIT: "daily_limit",
+  OPENROUTER_RPM_LIMIT: "rpm_limit"
+});
+
+const OPENROUTER_POLICY_DEFAULTS = Object.freeze({
+  billing_mode: "unknown",
+  free_quota_confirmed: false,
+  paid_overage_disabled: false,
+  standard_model_free_confirmed: false,
+  advanced_model_free_confirmed: false,
+  standard_zdr_confirmed: false,
+  nemotron_data_policy_accepted: false,
+  daily_limit: 40,
+  rpm_limit: 15
+});
+
+export function openRouterPolicyValue(env, setting) {
+  const field = OPENROUTER_POLICY_FIELD_MAP[String(setting || "")];
+  if (!field) return undefined;
+  const raw = env?.OPENROUTER_POLICY_JSON;
+  if (raw !== undefined) {
+    try {
+      const policy = JSON.parse(String(raw));
+      if (!policy || typeof policy !== "object" || Array.isArray(policy)) return undefined;
+      const value = Object.prototype.hasOwnProperty.call(policy, field)
+        ? policy[field]
+        : OPENROUTER_POLICY_DEFAULTS[field];
+      return typeof value === "boolean" ? String(value) : String(value);
+    } catch {
+      return undefined;
+    }
+  }
+  // Compatibility for tests and workers that have not yet received the grouped setting.
+  if (env && Object.prototype.hasOwnProperty.call(env, setting)) return env[setting];
+  const fallback = OPENROUTER_POLICY_DEFAULTS[field];
+  return typeof fallback === "boolean" ? String(fallback) : String(fallback);
+}
+
 export function providerBillingIsFree(env, provider) {
   const key = String(provider || "").toLowerCase();
   const flagByProvider = {
@@ -140,7 +186,9 @@ export function providerBillingIsFree(env, provider) {
      openrouter: ["OPENROUTER_FREE_QUOTA_CONFIRMED", "OPENROUTER_BILLING_MODE"]
   };
   const flags = flagByProvider[key];
-  if (!flags || env[flags[0]] !== "true" || env[flags[1]] !== "free") return false;
+  if (!flags) return false;
+  const configuredValue = name => key === "openrouter" ? openRouterPolicyValue(env, name) : env[name];
+  if (configuredValue(flags[0]) !== "true" || configuredValue(flags[1]) !== "free") return false;
   // A free model label is not a billing safeguard. Routing remains blocked
   // unless the account's no-paid-overage policy is explicitly confirmed.
   const paidOverageDisabled = {
@@ -148,7 +196,7 @@ export function providerBillingIsFree(env, provider) {
     zai: "ZAI_PAID_OVERAGE_DISABLED",
     openrouter: "OPENROUTER_PAID_OVERAGE_DISABLED"
   };
-  if (env[paidOverageDisabled[key]] !== "true") return false;
+  if (configuredValue(paidOverageDisabled[key]) !== "true") return false;
   if (key === "gemini" && env.GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED !== "true") return false;
   return true;
 }
@@ -160,10 +208,10 @@ export function modelDataPolicyIsAllowed(env, provider, channel, model, dataScop
   if (key !== "openrouter") return true;
   if (!lane || !modelAllowedForChannel(lane, key, selectedModel)) return false;
   if (lane === "standard" && selectedModel === "z-ai/glm-5.3:free") {
-    return env.OPENROUTER_STANDARD_ZDR_CONFIRMED === "true";
+    return openRouterPolicyValue(env, "OPENROUTER_STANDARD_ZDR_CONFIRMED") === "true";
   }
   if (lane === "advanced" && selectedModel === "nvidia/nemotron-3-ultra-550b-a55b:free") {
-    return dataScope === "public_only" || env.OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED === "true";
+    return dataScope === "public_only" || openRouterPolicyValue(env, "OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED") === "true";
   }
   return false;
 }
@@ -186,7 +234,8 @@ export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
     openrouter: { "z-ai/glm-5.3:free": "OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED", "nvidia/nemotron-3-ultra-550b-a55b:free": "OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED" }
   };
   const flag = modelFlags[key]?.[String(model || "")];
-  return Boolean(flag && env[flag] === "true");
+  const confirmed = key === "openrouter" ? openRouterPolicyValue(env, flag) : env[flag];
+  return Boolean(flag && confirmed === "true");
 }
 
 export function modelAllowedForChannel(channel, provider, model) {
