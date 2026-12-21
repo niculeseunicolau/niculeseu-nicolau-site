@@ -39,6 +39,18 @@ test("OpenRouter live quota reader exposes the real account daily free-model quo
   } finally { stub.restore(); }
 });
 
+test("OpenRouter quota reader blocks accounts that have bought credits", async () => {
+  const stub = installQuotaResponse({
+    is_free_tier: false,
+    free_model_daily_requests: { used: 0, limit: 1000, remaining: 1000 }
+  });
+  try {
+    const result = await readOpenRouterFreeQuota({ OPENROUTER_API_KEY: "test-openrouter-key" });
+    assert.equal(result.status, "blocked");
+    assert.equal(result.reason, "OPENROUTER_ACCOUNT_NOT_ON_UNPURCHASED_FREE_TIER");
+  } finally { stub.restore(); }
+});
+
 test("OpenRouter quota reader fails closed on unknown or over-free-tier limits", async () => {
   for (const daily of [
     { used: 0, limit: 1000, remaining: 1000 },
