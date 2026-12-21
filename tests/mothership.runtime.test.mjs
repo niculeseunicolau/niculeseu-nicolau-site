@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { modelAllowedForChannel, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, eligibleProviders } from "../worker/mothership.js";
+import { modelAllowedForChannel, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, eligibleProviders, describeMothershipStatus } from "../worker/mothership.js";
 
 test("Groq and Workers AI are no longer eligible for runtime routing",()=>{
  const env={GROQ_API_KEY:"configured",WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",WORKERS_AI_BILLING_MODE:"free",WORKERS_AI_PLAN_FREE_CONFIRMED:"true",WORKERS_AI_PAID_OVERAGE_DISABLED:"true"};
@@ -158,4 +158,37 @@ test("OpenRouter NVIDIA Advanced free price is distinct from permission to proce
  assert.equal(modelDataPolicyIsAllowed(env,"openrouter","advanced","nvidia/nemotron-3-ultra-550b-a55b:free","public_only"),true);
  assert.equal(modelDataPolicyIsAllowed({...env,OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED:"true"},"openrouter","advanced","nvidia/nemotron-3-ultra-550b-a55b:free"),true);
  assert.deepEqual(eligibleProviders(env,"advanced",{openrouter:{}},()=> "nvidia/nemotron-3-ultra-550b-a55b:free"),[]);
+});
+
+
+test("Mothership status uses live OpenRouter account quota, not only static policy",()=>{
+ const env={
+  OPENROUTER_API_KEY:"configured",
+  OPENROUTER_FREE_QUOTA_CONFIRMED:"true",
+  OPENROUTER_BILLING_MODE:"free",
+  OPENROUTER_PAID_OVERAGE_DISABLED:"true",
+  OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED:"true",
+  OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED:"true",
+  OPENROUTER_STANDARD_ZDR_CONFIRMED:"true",
+  OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED:"false"
+ };
+ const registry={openrouter:{}};
+ const resolver=(_provider,lane)=>lane==="advanced"?"nvidia/nemotron-3-ultra-550b-a55b:free":"z-ai/glm-5.3:free";
+ const available=describeMothershipStatus(env,registry,resolver,{status:"available",used:12,limit:50,remaining:38});
+ const channels=Object.fromEntries(available.channels.map(channel=>[channel.id,channel]));
+ const standard=channels.standard.models[0];
+ const advanced=channels.advanced.models[0];
+ assert.equal(standard.eligible,true);
+ assert.equal(standard.account_requests_remaining,38);
+ assert.equal(standard.free_price_confirmed,true);
+ assert.equal(standard.data_policy_allowed,true);
+ assert.equal(advanced.free_price_confirmed,true);
+ assert.equal(advanced.data_policy_allowed,false);
+ assert.equal(advanced.eligible,false);
+ assert.equal(advanced.blocked_reason,"MODEL_DATA_POLICY_NOT_ACCEPTED");
+
+ const unconfirmed=describeMothershipStatus(env,registry,resolver,{status:"unavailable",reason:"quota api unavailable"});
+ const blocked=unconfirmed.channels.find(channel=>channel.id==="standard").models[0];
+ assert.equal(blocked.eligible,false);
+ assert.equal(blocked.blocked_reason,"OPENROUTER_ACCOUNT_QUOTA_NOT_CONFIRMED");
 });
