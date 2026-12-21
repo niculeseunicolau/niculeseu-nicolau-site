@@ -15,6 +15,7 @@ import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText  } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
 import { testNotionConnection, searchNotion } from "./notion.js";
+import { listPlatformServiceCatalog } from "./platform-service-catalog.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 import { requestTavily, buildTavilySearchResult, buildTavilyExtractResult, normalizeTavilyUrls, validateTavilySearchQuery, validateTavilyExtractQuery, searchTavilyDocs } from "./tavily.js";
@@ -168,6 +169,7 @@ function permissionFor(method,path){
  if(m==="PATCH"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}$/i.test(path))return "knowledge.write";
  if(m==="POST"&&/^\/api\/admin\/memory\/[0-9a-f-]{36}\/review$/i.test(path))return "knowledge.approve";
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
+ if(m==="GET"&&path==="/api/admin/integrations/catalog")return "integrations.read";
  if(m==="GET"&&path==="/api/admin/integrations/notion/search")return "integrations.read";
  if(m==="POST"&&path==="/api/admin/integrations/notion/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/mothership")return "integrations.read";
@@ -1840,7 +1842,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
     const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));
-    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
+    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs","0037_free_audio_transcription","0038_free_audio_synthesis","0039_disable_paid_gemini_tts","0040_restore_free_gemini_tts","0041_platform_service_catalog"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
@@ -2596,6 +2598,16 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch(error){
    const detail=String(error?.message||error).slice(0,180);
    return json({error:detail==="NOTION_NOT_CONFIGURED"?detail:"NOTION_SEARCH_FAILED",detail},503);
+  }
+ }
+ if(url.pathname==="/api/admin/integrations/catalog"&&request.method==="GET"){
+  try{
+   const result=await listPlatformServiceCatalog(env,url.searchParams);
+   return json(result);
+  }catch(error){
+   const detail=String(error?.message||error);
+   if(detail==="PLATFORM_CATALOG_KIND_INVALID")return json({error:detail},422);
+   return json({error:"PLATFORM_CATALOG_UNAVAILABLE"},503);
   }
  }
  if(url.pathname==="/api/admin/integrations"&&request.method==="GET"){
