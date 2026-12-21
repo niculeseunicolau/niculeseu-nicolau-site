@@ -15,6 +15,7 @@ import { readPublicRepositoryFile } from "./repository.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText  } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
 import { testNotionConnection, searchNotion } from "./notion.js";
+import { cloudinaryConfigured, syncPrivateMediaToCloudinary } from "./cloudinary.js";
 import { listPlatformServiceCatalog } from "./platform-service-catalog.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
@@ -2194,11 +2195,11 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/integrations/test"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const provider=String(body.provider||"gemini");
-  if(!["gemini","zai","openrouter","tavily","backblaze_b2"].includes(provider))return json({error:"Invalid provider"},422);
+  if(!["gemini","zai","openrouter","tavily","backblaze_b2","cloudinary","workers_ai"].includes(provider))return json({error:"Invalid provider"},422);
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="zai"&&!env.ZAI_API_KEY)return json({error:"ZAI_API_KEY not configured"},503);
   if(provider==="openrouter"&&!env.OPENROUTER_API_KEY)return json({error:"OPENROUTER_API_KEY not configured"},503);
-  const channel=provider==="tavily"?"standard":(body.channel===undefined?"advanced":normalizeExecutionChannel(body.channel));
+  const channel=["tavily","cloudinary","workers_ai"].includes(provider)?"standard":(body.channel===undefined?"advanced":normalizeExecutionChannel(body.channel));
   if(!channel)return json({error:"Invalid execution channel"},422);
   const testStartedAt=Date.now();
   let providerTestAccessMode=null;
@@ -2261,6 +2262,49 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis,prefix,cleanup_errors:cleanupErrors,temporary_objects_removed:temporaryObjectsRemoved,multipart_sessions_closed:!upload&&!abortUpload}}).catch(()=>{});
      return json({ok:false,provider:"backblaze_b2",error:"B2 diagnostic failed",detail,diagnosis,temporary_objects_removed:temporaryObjectsRemoved,multipart_sessions_closed:!upload&&!abortUpload,cleanup_errors:cleanupErrors},502);
     }
+   }
+   if(provider==="cloudinary"){
+    if(!cloudinaryConfigured(env))return json({error:"CLOUDINARY_NOT_CONFIGURED"},503);
+    const requestedAssetId=String(body.asset_id||"").trim();
+    if(requestedAssetId&&!/^[0-9a-f-]{36}$/i.test(requestedAssetId))return json({error:"CLOUDINARY_TEST_ASSET_ID_INVALID"},422);
+    const asset=requestedAssetId
+     ?await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,object_key,status,metadata_json FROM media_library_assets WHERE id=? AND status='stored' AND kind='image' AND size_bytes<=2097152").bind(requestedAssetId).first()
+     :await env.DB.prepare("SELECT id,kind,content_type,original_filename,size_bytes,object_key,status,metadata_json FROM media_library_assets WHERE status='stored' AND kind='image' AND size_bytes<=2097152 ORDER BY created_at DESC LIMIT 1").first();
+    if(!asset)return json({error:"CLOUDINARY_TEST_IMAGE_REQUIRED",detail:"Não existe imagem armazenada e verificada até 2 MB para o teste controlado."},409);
+    let metadata={};try{metadata=JSON.parse(asset.metadata_json||"{}")}catch{}
+    if(metadata.cloudinary?.status==="synced_private"){
+     return json({ok:true,provider:"cloudinary",asset_id:asset.id,test_status:"already_synced",delivery_type:"authenticated",source:"backblaze_b2",message:"Este activo já tem sincronização privada registada. Não foi feito novo upload."});
+    }
+    const mediaBucket=resolveMediaBucket(env);
+    if(!mediaBucket||typeof mediaBucket.presignGet!=="function")return json({error:"CLOUDINARY_PRIVATE_B2_SOURCE_UNAVAILABLE"},503);
+    const sync=await syncPrivateMediaToCloudinary(env,mediaBucket,{...asset,status:"stored"});
+    if(sync.status!=="synced_private"){
+     const detail=String(sync.reason||sync.status||"CLOUDINARY_SYNC_FAILED").slice(0,180);
+     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Cloudinary: sincronização privada controlada falhou",payload:{provider:"cloudinary",asset_id:asset.id,reason:detail,private_delivery_required:true}}).catch(()=>{});
+     return json({ok:false,provider:"cloudinary",error:"CLOUDINARY_SYNC_BLOCKED_OR_FAILED",detail},sync.status==="blocked"?409:502);
+    }
+    metadata.cloudinary=sync;
+    const saved=await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='stored'").bind(JSON.stringify(metadata),asset.id).run();
+    if(Number(saved.meta?.changes)!==1)throw new Error("CLOUDINARY_SYNC_STATE_NOT_PERSISTED");
+    const diagnostic="Imagem privada existente copiada de B2 para Cloudinary; plano e saldo Free verificados antes do upload; entrega autenticada; nenhuma URL pública devolvida.";
+    await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Cloudinary: sincronização privada controlada concluída",payload:{provider:"cloudinary",asset_id:asset.id,public_id:sync.public_id,delivery_type:"authenticated",source:"backblaze_b2",quota_check:sync.quota_check,diagnostic}});
+    return json({ok:true,provider:"cloudinary",asset_id:asset.id,cloudinary_asset_id:sync.asset_id,public_id:sync.public_id,resource_type:sync.resource_type,delivery_type:"authenticated",source:"backblaze_b2",quota_check:sync.quota_check,diagnostic});
+   }
+   if(provider==="workers_ai"){
+    if(!env.AI||typeof env.AI.run!=="function")return json({error:"WORKERS_AI_BINDING_MISSING"},503);
+    const freeConfirmed=String(env.WORKERS_AI_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true";
+    const freePlan=String(env.WORKERS_AI_BILLING_MODE||"").toLowerCase()==="free";
+    const noPaidOverage=String(env.WORKERS_AI_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true";
+    if(!freeConfirmed||!freePlan||!noPaidOverage)return json({error:"WORKERS_AI_FREE_ONLY_POLICY_NOT_CONFIRMED",model:"@cf/meta/llama-3.1-8b-fast-v2",binding_present:true,execution_enabled:false},409);
+    const model="@cf/meta/llama-3.1-8b-fast-v2";
+    const started=Date.now();
+    const result=await env.AI.run(model,{prompt:"Responde apenas com o texto PECHOTY_WORKERS_AI_OK.",max_tokens:24});
+    const answer=typeof result==="string"?result:String(result?.response||result?.output||result?.text||"");
+    if(!answer.trim())throw new Error("WORKERS_AI_EMPTY_RESPONSE");
+    const latency=Date.now()-started;
+    const diagnostic="Inferência real executada através do binding env.AI.run(), sem fallback para outro fornecedor.";
+    await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Workers AI: binding env.AI.run() validado",payload:{provider:"workers_ai",model,latency_ms:latency,binding:"AI",fallback:false,diagnostic}});
+    return json({ok:true,provider:"workers_ai",model,binding:"AI",latency_ms:latency,response:"Binding env.AI.run() executado com resposta não vazia.",fallback:false,diagnostic});
    }
    if(provider==="tavily"){
     if(await providerCircuitIsOpen(env,"tavily","standard"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: tavily:standard");
@@ -2659,6 +2703,8 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    tavily:{...tavilyStatus,keyless_tested:tavilyStatus.keyless_tested,mode:"Tavily Search/Extract keyless; chave de conta apenas com quota gratuita e bloqueio de cobrança confirmados",keyless_available:true,account_key_configured:Boolean(env.TAVILY_API_KEY),free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:true},
    openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"},
    backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=hasBackblazeB2Config(env),active=!env.MEDIA_BUCKET&&configured;return {provider:"backblaze_b2",configured,active,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · ESCRITA/LEITURA/REMOÇÃO":last?.status==="failed"?"TESTADO · INDISPONÍVEL":last?.status==="partial"?"TESTE PARCIAL · VALIDAÇÃO COMPLETA PENDENTE":active?"B2 PRIMÁRIO · TESTE PENDENTE":"R2 PRIMÁRIO · B2 DISPONÍVEL PARA DIAGNÓSTICO",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Diagnóstico B2 independente ainda não executado."};})(),
+   cloudinary:(()=>{const last=latest.cloudinary||null,configured=cloudinaryConfigured(env);return {provider:"cloudinary",configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · SINCRONIZAÇÃO PRIVADA":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · QUOTA LIVE CHECK ANTES DO UPLOAD",mode:"B2 → Cloudinary · authenticated delivery · sem URL pública",usage_check_required:true,free_plan_only:true};})(),
+   workers_ai:(()=>{const last=latest.workers_ai||null,configured=Boolean(env.AI&&typeof env.AI.run==="function"),freeConfirmed=String(env.WORKERS_AI_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",freePlan=String(env.WORKERS_AI_BILLING_MODE||"").toLowerCase()==="free",noPaidOverage=String(env.WORKERS_AI_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",policyConfirmed=freeConfirmed&&freePlan&&noPaidOverage;return {provider:"workers_ai",configured,execution_enabled:configured&&policyConfirmed,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,policy_confirmed:policyConfirmed,state:!configured?"BINDING AI NÃO CONFIGURADO":!policyConfirmed?"BINDING PRESENTE · BLOQUEADO ATÉ CONFIRMAR PLANO FREE E LIMITE SEM CUSTOS":"PRONTO PARA TESTE REAL · SEM FALLBACK",model:"@cf/meta/llama-3.1-8b-fast-v2",daily_free_allocation_neurons:10000};})(),
    whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
    notion:(()=>{const last=latest.notion||null,configured=Boolean(env.NOTION_API_KEY);return {configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · TESTE PENDENTE",mode:"Pesquisa de páginas autorizadas; modo somente leitura",writes_enabled:false,api_version:"2022-06-28"};})()
   }});
