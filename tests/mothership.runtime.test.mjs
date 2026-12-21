@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { modelAllowedForChannel, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed } from "../worker/mothership.js";
+import { modelAllowedForChannel, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, eligibleProviders } from "../worker/mothership.js";
 
 test("Groq and Workers AI are no longer eligible for runtime routing",()=>{
  const env={GROQ_API_KEY:"configured",WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",WORKERS_AI_BILLING_MODE:"free",WORKERS_AI_PLAN_FREE_CONFIRMED:"true",WORKERS_AI_PAID_OVERAGE_DISABLED:"true"};
@@ -123,4 +123,39 @@ test("provider routing fails closed unless paid overage is explicitly disabled",
  assert.equal(providerBillingIsFree({...common,GEMINI_PAID_OVERAGE_DISABLED:"true"},"gemini"),true);
  assert.equal(providerBillingIsFree({...common,ZAI_PAID_OVERAGE_DISABLED:"true"},"zai"),true);
  assert.equal(providerBillingIsFree({...common,OPENROUTER_PAID_OVERAGE_DISABLED:"false"},"openrouter"),false);
+});
+
+
+test("OpenRouter Standard free route requires ZDR data-policy confirmation",()=>{
+ const env={
+  OPENROUTER_API_KEY:"configured",
+  OPENROUTER_FREE_QUOTA_CONFIRMED:"true",
+  OPENROUTER_BILLING_MODE:"free",
+  OPENROUTER_PAID_OVERAGE_DISABLED:"true",
+  OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED:"true",
+  OPENROUTER_STANDARD_ZDR_CONFIRMED:"true",
+  OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED:"true",
+  OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED:"false"
+ };
+ assert.equal(providerBillingIsFree(env,"openrouter"),true);
+ assert.equal(modelFreeQuotaIsConfirmed(env,"openrouter","standard","z-ai/glm-5.3:free"),true);
+ assert.equal(modelDataPolicyIsAllowed(env,"openrouter","standard","z-ai/glm-5.3:free"),true);
+ assert.deepEqual(eligibleProviders(env,"standard",{openrouter:{}},()=> "z-ai/glm-5.3:free"),["openrouter"]);
+});
+
+test("OpenRouter NVIDIA Advanced free price is distinct from permission to process private data",()=>{
+ const env={
+  OPENROUTER_API_KEY:"configured",
+  OPENROUTER_FREE_QUOTA_CONFIRMED:"true",
+  OPENROUTER_BILLING_MODE:"free",
+  OPENROUTER_PAID_OVERAGE_DISABLED:"true",
+  OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED:"true",
+  OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED:"false"
+ };
+ assert.equal(modelAllowedForChannel("advanced","openrouter","nvidia/nemotron-3-ultra-550b-a55b:free"),true);
+ assert.equal(modelFreeQuotaIsConfirmed(env,"openrouter","advanced","nvidia/nemotron-3-ultra-550b-a55b:free"),true);
+ assert.equal(modelDataPolicyIsAllowed(env,"openrouter","advanced","nvidia/nemotron-3-ultra-550b-a55b:free"),false);
+ assert.equal(modelDataPolicyIsAllowed(env,"openrouter","advanced","nvidia/nemotron-3-ultra-550b-a55b:free","public_only"),true);
+ assert.equal(modelDataPolicyIsAllowed({...env,OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED:"true"},"openrouter","advanced","nvidia/nemotron-3-ultra-550b-a55b:free"),true);
+ assert.deepEqual(eligibleProviders(env,"advanced",{openrouter:{}},()=> "nvidia/nemotron-3-ultra-550b-a55b:free"),[]);
 });
