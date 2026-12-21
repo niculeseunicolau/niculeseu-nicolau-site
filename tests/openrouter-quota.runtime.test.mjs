@@ -78,6 +78,7 @@ test("OpenRouter reservation clamps platform limits below provider limits and re
     prepare(sql) {
       statement = sql;
       return {
+        first: async () => ({ request_count: 0 }),
         bind(...values) {
           bound = values;
           return { run: async () => ({ meta: { changes: 1 } }) };
@@ -107,6 +108,72 @@ test("OpenRouter reservation clamps platform limits below provider limits and re
     assert.match(statement, /date\('now'\)/);
     assert.match(statement, /-60 seconds/);
     assert.equal(statement.includes("prompt"), false);
+  } finally { stub.restore(); }
+});
+
+test("OpenRouter daily cap subtracts external usage, not Pechoty requests already in its ledger", async () => {
+  const stub = installQuotaResponse({
+    is_free_tier: true,
+    free_model_daily_requests: { used: 12, limit: 50, remaining: 38 }
+  });
+  const bound = [];
+  let insertSql = "";
+  let selectSql = "";
+  const db = {
+    prepare(sql) {
+      if (sql.startsWith("SELECT COUNT(*)")) {
+        selectSql = sql;
+        return { first: async () => ({ request_count: 5 }) };
+      }
+      insertSql = sql;
+      return {
+        bind(...values) {
+          bound.push(...values);
+          return { run: async () => ({ meta: { changes: 1 } }) };
+        }
+      };
+    }
+  };
+  try {
+    const result = await reserveOpenRouterRequest(
+      {
+        OPENROUTER_API_KEY: "test-openrouter-key",
+        OPENROUTER_POLICY_JSON: JSON.stringify({ daily_limit: 40, rpm_limit: 15 }),
+        DB: db
+      },
+      { model: "z-ai/glm-5.3:free", channel: "standard" }
+    );
+    // OpenRouter used=12 includes five Pechoty requests, so only seven are external.
+    // The app may therefore reserve up to 33 Pechoty requests in total, not 28.
+    assert.equal(result.status, "reserved");
+    assert.equal(result.platform_daily_limit, 33);
+    assert.equal(bound[3], 33);
+    assert.equal(bound[4], 15);
+    assert.match(selectSql, /COUNT\(\*\)/);
+    assert.match(selectSql, /usage_date=date\('now'\)/);
+    assert.match(insertSql, /COUNT\(\*\)/);
+  } finally { stub.restore(); }
+});
+
+test("OpenRouter reservation blocks if the daily ledger cannot be read", async () => {
+  const stub = installQuotaResponse({
+    is_free_tier: true,
+    free_model_daily_requests: { used: 1, limit: 50, remaining: 49 }
+  });
+  const db = {
+    prepare() {
+      return {
+        first: async () => { throw new Error("read failed"); }
+      };
+    }
+  };
+  try {
+    const result = await reserveOpenRouterRequest(
+      { OPENROUTER_API_KEY: "test-openrouter-key", DB: db },
+      { model: "z-ai/glm-5.3:free", channel: "standard" }
+    );
+    assert.equal(result.status, "blocked");
+    assert.equal(result.reason, "OPENROUTER_QUOTA_LEDGER_UNAVAILABLE");
   } finally { stub.restore(); }
 });
 
