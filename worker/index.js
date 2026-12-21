@@ -17,6 +17,7 @@ import { handlePipelineRequest } from "./pipelines.js";
 import { testNotionConnection, searchNotion } from "./notion.js";
 import { cloudinaryConfigured, syncPrivateMediaToCloudinary } from "./cloudinary.js";
 import { listPlatformServiceCatalog } from "./platform-service-catalog.js";
+import { getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } from "./commercial-training.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 import { requestTavily, buildTavilySearchResult, buildTavilyExtractResult, normalizeTavilyUrls, validateTavilySearchQuery, validateTavilyExtractQuery, searchTavilyDocs } from "./tavily.js";
@@ -361,13 +362,15 @@ function getAgentTrainingRubric(code,fallback){
  try{return JSON.parse(fallback||"[]")}catch{return []}
 }
 function getAgentTrainingCases(code,fallback){
- const cases=AGENT_TRAINING_CASES[String(code||"").toUpperCase()];
- if(cases)return cases;
- try{return JSON.parse(fallback||"[]")}catch{return []}
+ const base=AGENT_TRAINING_CASES[String(code||"").toUpperCase()];
+ let cases=base||[];
+ if(!base){try{const parsed=JSON.parse(fallback||"[]");cases=Array.isArray(parsed)?parsed:[]}catch{cases=[]}}
+ const commercialCase=getCommercialGrowthPracticeCase(code);
+ return commercialCase?[...cases,commercialCase]:cases;
 }
 function getAgentTrainingCurriculum(code){
  const profile=getAgentOperatingProfile(code);
- return {revision:2,objective:profile.mission,methodology:profile.method,required_deliverable:profile.deliverable,acceptance_criteria:profile.gate,progression:["Fundamentos e terminologia da função","Procedimentos e padrões de qualidade","Estudo de casos documentados","Exercícios progressivos","Simulação integral","Revisão, correcção e nova avaliação"]};
+ return {revision:3,objective:profile.mission,methodology:profile.method,required_deliverable:profile.deliverable,acceptance_criteria:profile.gate,progression:["Fundamentos e terminologia da função","Procedimentos e padrões de qualidade","Estudo de casos documentados","Exercícios progressivos","Simulação integral","Revisão, correcção e nova avaliação"],commercial_growth:getCommercialGrowthCurriculum(code)};
 }
 
 function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
