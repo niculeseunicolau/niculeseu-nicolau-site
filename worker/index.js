@@ -1671,7 +1671,9 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const runtime=getAgentRuntimeConfig(env,trainingAgent);
 if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESEARCH_TOOL_NOT_EXECUTED",message:"O simulador de formação não executa ferramentas externas. SCOUT/RESEARCH devem ser avaliados numa tarefa operacional com pesquisa web real; esta simulação foi bloqueada para não fabricar fontes."},409);
    const context=await loadApprovedContext(env,module.domain,trainingTask);
-   const prompt=buildAgentExecutionPrompt(trainingAgent,trainingTask,context.prompt,"formação controlada")+"\n\nCURRÍCULO DE FORMAÇÃO:\n"+String(module.curriculum_json||"{}")+"\n\nCOMPETÊNCIAS A DEMONSTRAR:\n"+String(module.competencies_json||"[]");
+   const effectiveCurriculum=getAgentTrainingCurriculum(code);
+   const effectiveCompetencies=getAgentOperatingProfile(code).method;
+   const prompt=buildAgentExecutionPrompt(trainingAgent,trainingTask,context.prompt,"formação controlada")+"\n\nCURRÍCULO DE FORMAÇÃO:\n"+JSON.stringify(effectiveCurriculum)+"\n\nCOMPETÊNCIAS A DEMONSTRAR:\n"+JSON.stringify(effectiveCompetencies);
     const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback});
     const deliverable=work.answer;
    const rubric=getAgentTrainingRubric(code,module.evaluation_rubric_json);
