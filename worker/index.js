@@ -18,8 +18,9 @@ import { testNotionConnection, searchNotion } from "./notion.js";
 import { cloudinaryConfigured, syncPrivateMediaToCloudinary } from "./cloudinary.js";
 import { listPlatformServiceCatalog } from "./platform-service-catalog.js";
 import { getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } from "./commercial-training.js";
+import { readOpenRouterFreeQuota, reserveOpenRouterRequest, finishOpenRouterRequest } from "./openrouter-quota.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
-import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
+import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 import { requestTavily, buildTavilySearchResult, buildTavilyExtractResult, normalizeTavilyUrls, validateTavilySearchQuery, validateTavilyExtractQuery, searchTavilyDocs } from "./tavily.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
@@ -407,9 +408,9 @@ function getModelRegistrySnapshot(env){
   const configured=Boolean(env[config.credential]);
   const freeOnly=providerBillingIsFree(env,provider);
   const channelState=(channel,taskClass)=>{
-   const model=getProviderModel(env,provider,taskClass,channel),quota=modelFreeQuotaIsConfirmed(env,provider,channel,model),allowed=modelAllowedForChannel(channel,provider,model);
-   const eligible=configured&&freeOnly&&quota&&allowed;
-   return {model,configured,provider_free_policy_confirmed:freeOnly,model_free_quota_confirmed:quota,eligible,blocked_reason:!configured?"CREDENTIAL_OR_BINDING_MISSING":!freeOnly?"PROVIDER_FREE_PLAN_NOT_CONFIRMED":!allowed?"MODEL_NOT_ALLOWED_FOR_CHANNEL":!quota?"MODEL_FREE_QUOTA_NOT_CONFIRMED":null};
+   const model=getProviderModel(env,provider,taskClass,channel),quota=modelFreeQuotaIsConfirmed(env,provider,channel,model),allowed=modelAllowedForChannel(channel,provider,model),dataPolicyAllowed=modelDataPolicyIsAllowed(env,provider,channel,model);
+   const eligible=configured&&freeOnly&&quota&&allowed&&dataPolicyAllowed;
+   return {model,configured,provider_free_policy_confirmed:freeOnly,model_free_quota_confirmed:quota,model_data_policy_allowed:dataPolicyAllowed,eligible,blocked_reason:!configured?"CREDENTIAL_OR_BINDING_MISSING":!freeOnly?"PROVIDER_FREE_PLAN_NOT_CONFIRMED":!allowed?"MODEL_NOT_ALLOWED_FOR_CHANNEL":!quota?"MODEL_FREE_QUOTA_NOT_CONFIRMED":!dataPolicyAllowed?"MODEL_DATA_POLICY_NOT_ACCEPTED":null};
   };
   const standard=channelState("standard","fast"),advanced=channelState("advanced","complex");
   const standardEligible=standard.eligible,advancedEligible=advanced.eligible;
@@ -505,7 +506,12 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   if(!modelAllowedForChannel(options.channel||"standard","openrouter",model))throw new Error("OPENROUTER_FREE_MODEL_NOT_ALLOWED_FOR_CHANNEL");
   const modelNeedsPromptJson=model==="nvidia/nemotron-3-ultra-550b-a55b:free"&&Boolean(options.jsonMode);
   const systemMessage="És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."+(modelNeedsPromptJson?" Quando o pedido exigir JSON, devolve exclusivamente um objecto JSON válido, sem markdown, comentários ou texto adicional.":"");
-  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model,messages:[{role:"system",content:systemMessage},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,...(options.jsonMode&&!modelNeedsPromptJson?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
+  const routingPolicy={allow_fallbacks:false};
+  if(options.channel==="standard"&&model==="z-ai/glm-5.3:free"){
+   routingPolicy.data_collection="deny";
+   routingPolicy.zdr=true;
+  }
+  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model,provider:routingPolicy,messages:[{role:"system",content:systemMessage},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,usage:{include:true},...(options.jsonMode&&!modelNeedsPromptJson?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("OpenRouter HTTP "+r.status+": "+String(d.error?.message||"request failed").slice(0,260));
   const answer=extractOpenAICompatibleText(d,"openrouter");
   return {provider:"openrouter",model:d.model||model,answer,usage:normalizeProviderUsage("openrouter",d)};
@@ -760,10 +766,17 @@ async function runModel(env,provider,model,prompt,options={}){
  const requestedModel=model||getProviderModel(env,requested,policy.defaultModelClass,channel);
  if(!modelAllowedForChannel(channel,requested,requestedModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+requested+":"+channel);
  const available=configuredModelProviders(env,channel);
- if(!allowFallback&&!available.includes(requested)){
+ const requestedEligible=providerCredentialIsPresent(env,requested)
+  &&providerBillingIsFree(env,requested)
+  &&modelAllowedForChannel(channel,requested,requestedModel)
+  &&modelFreeQuotaIsConfirmed(env,requested,channel,requestedModel)
+  &&modelDataPolicyIsAllowed(env,requested,channel,requestedModel,options.dataScope||"private");
+ if(!allowFallback&&!requestedEligible){
   if(!MODEL_REGISTRY[requested])throw new Error("AI_PROVIDER_UNSUPPORTED");
   if(!providerCredentialIsPresent(env,requested))throw new Error(requested.toUpperCase()+"_NOT_CONFIGURED");
   if(!providerBillingIsFree(env,requested))throw new Error(requested.toUpperCase()+"_FREE_ONLY_POLICY_NOT_CONFIRMED");
+  if(!modelFreeQuotaIsConfirmed(env,requested,channel,requestedModel))throw new Error(requested.toUpperCase()+"_MODEL_FREE_QUOTA_NOT_CONFIRMED");
+  if(!modelDataPolicyIsAllowed(env,requested,channel,requestedModel,options.dataScope||"private"))throw new Error(requested.toUpperCase()+"_MODEL_DATA_POLICY_NOT_ACCEPTED");
   throw new Error(requested.toUpperCase()+"_MODEL_NOT_ELIGIBLE_FOR_CHANNEL");
  }
  const fallbackOrder=providerFallbackOrder(requested);
@@ -773,19 +786,28 @@ async function runModel(env,provider,model,prompt,options={}){
  const channelOptions={...options,channel,maxOutputTokens:Number(options.maxOutputTokens)||policy.maxOutputTokens};
  for(const candidate of order){
   let providerAttempted=false;
+  let openRouterReservationId=null;
   const startedAt=Date.now();
   let candidateModel=null;
   try{
    candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,policy.defaultModelClass,channel);
    if(!modelAllowedForChannel(channel,candidate,candidateModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+candidate+":"+channel);
    if(!modelFreeQuotaIsConfirmed(env,candidate,channel,candidateModel))throw new Error("MODEL_FREE_QUOTA_NOT_CONFIRMED: "+candidate+":"+candidateModel);
+   if(!modelDataPolicyIsAllowed(env,candidate,channel,candidateModel,options.dataScope||"private"))throw new Error("MODEL_DATA_POLICY_NOT_ACCEPTED: "+candidate+":"+candidateModel);
    if(await providerCircuitIsOpen(env,candidate,channel))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: "+candidate+":"+channel);
+   if(candidate==="openrouter"){
+    const reservation=await reserveOpenRouterRequest(env,{model:candidateModel,channel});
+    if(reservation.status!=="reserved")throw new Error(reservation.reason||"OPENROUTER_FREE_QUOTA_BLOCKED");
+    openRouterReservationId=reservation.reservation_id;
+   }
    providerAttempted=true;
    const result=await callModelProvider(env,candidate,candidateModel,prompt,channelOptions);
+   if(openRouterReservationId)await finishOpenRouterRequest(env,openRouterReservationId,"succeeded");
    await recordProviderHealth(env,candidate,channel,true,Date.now()-startedAt);
    const usageRecorded=await recordProviderUsage(env,{provider:candidate,model:result.model||candidateModel,channel,outcome:"success",input_characters:String(prompt||"").length,output_characters:String(result.answer||"").length,usage:result.usage,duration_ms:Date.now()-startedAt}).catch(()=>false);
    return {...result,usage_telemetry:usageRecorded?"recorded":"not_recorded",channel,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
   }catch(error){
+   if(openRouterReservationId)await finishOpenRouterRequest(env,openRouterReservationId,"failed").catch(()=>false);
    if(providerAttempted){
     await recordProviderHealth(env,candidate,channel,false,Date.now()-startedAt,error);
     await recordProviderUsage(env,{provider:candidate,model:candidateModel||"unknown",channel,outcome:"failed",input_characters:String(prompt||"").length,output_characters:0,usage:null,duration_ms:Date.now()-startedAt}).catch(()=>false);
