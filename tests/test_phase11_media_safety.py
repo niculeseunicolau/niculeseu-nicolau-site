@@ -68,7 +68,17 @@ assert.equal(writes,1);
     def test_media_quota_and_overage_flags_default_closed_in_both_environments(self):
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
         normal, preview = wrangler.split("[previews.vars]", 1)
-        self.assertNotIn("WORKERS_AI_", normal + preview)
+        expected = [
+            'WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"',
+            'WORKERS_AI_BILLING_MODE = "unknown"',
+            'WORKERS_AI_PAID_OVERAGE_DISABLED = "false"',
+        ]
+        for flag in expected:
+            self.assertIn(flag, normal)
+            self.assertIn(flag, preview)
+        self.assertIn('binding = "AI"', wrangler)
+        media = (ROOT / "worker" / "media.js").read_text(encoding="utf-8")
+        self.assertIn("provider_calls_enabled: false", media)
 
 
 if __name__ == "__main__":
