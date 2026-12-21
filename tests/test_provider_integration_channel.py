@@ -18,14 +18,15 @@ class ProviderIntegrationChannelTests(unittest.TestCase):
         self.assertIn('payload:{provider:result.provider,channel,model:result.model,data_scope:provider==="openrouter"?dataScope:null,usage_telemetry:result.usage_telemetry}', WORKER)
 
     def test_explicit_model_selection_is_validated_before_the_provider_call(self):
-        self.assertIn('body.model===undefined?defaultModel:String(body.model||"").trim()', WORKER)
+        self.assertIn('const model=String(body.model||"").trim()', WORKER)
         self.assertIn('if(!modelAllowedForChannel(channel,provider,model))', WORKER)
         self.assertIn('if(!modelFreeQuotaIsConfirmed(env,provider,channel,model))', WORKER)
-        self.assertIn('{allowFallback:false,channel}', WORKER)
+        self.assertIn('if(!modelDataPolicyIsAllowed(env,provider,channel,model,dataScope))', WORKER)
+        self.assertIn('{allowFallback:false,channel,dataScope}', WORKER)
 
     def test_gemini_model_selector_and_openrouter_are_exposed_in_admin(self):
         self.assertIn('data-provider-model-select="gemini"', ADMIN)
-        self.assertIn('data-provider-model-select="'+x[1]+'"', ADMIN)
+        self.assertIn("data-provider-model-select=\"'+x[1]+'\"".replace("\\'", "'"), ADMIN)
         self.assertIn('["OpenRouter · Free","openrouter",i.openrouter', ADMIN)
         self.assertIn('model_test_options:geminiModelTestOptions', WORKER)
         self.assertIn('free_model_daily_requests:openrouterQuota.status==="available"?', WORKER)
