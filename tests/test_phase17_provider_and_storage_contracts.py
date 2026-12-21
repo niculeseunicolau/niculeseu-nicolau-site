@@ -1,4 +1,6 @@
+import json
 import pathlib
+import tomllib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -24,15 +26,15 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
             'GEMINI_TTS_BILLING_MODE = "free"',
             'GEMINI_TTS_PAID_OVERAGE_DISABLED = "true"',
             'GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED = "true"',
-            'OPENROUTER_FREE_QUOTA_CONFIRMED = "true"',
-            'OPENROUTER_BILLING_MODE = "free"',
-            'OPENROUTER_PAID_OVERAGE_DISABLED = "true"',
-            'OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "true"',
-            'OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "true"',
-            'OPENROUTER_STANDARD_ZDR_CONFIRMED = "true"',
-            'OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED = "false"',
-            'OPENROUTER_DAILY_LIMIT = "40"',
-            'OPENROUTER_RPM_LIMIT = "15"',
+
+
+
+
+
+
+
+
+
             'TAVILY_FREE_QUOTA_CONFIRMED = "false"',
             'TAVILY_PAID_OVERAGE_DISABLED = "false"',
             'NANOBANANA_IMAGE_ENABLED = "false"',
@@ -54,9 +56,33 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         self.assertIn('GEMINI_TTS_PAID_OVERAGE_DISABLED = "false"', preview)
         self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "true"', production)
         self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "false"', preview)
-        self.assertIn('OPENROUTER_FREE_QUOTA_CONFIRMED = "false"', preview)
-        self.assertIn('OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED = "false"', preview)
-        self.assertIn('OPENROUTER_STANDARD_ZDR_CONFIRMED = "false"', preview)
+        self.assertIn('OPENROUTER_POLICY_JSON = ', production)
+        self.assertIn('OPENROUTER_POLICY_JSON = ', preview)
+        parsed = tomllib.loads(wrangler)
+        openrouter_production = json.loads(parsed["vars"]["OPENROUTER_POLICY_JSON"])
+        openrouter_preview = json.loads(parsed["previews"]["vars"]["OPENROUTER_POLICY_JSON"])
+        self.assertEqual(openrouter_production, {
+            "billing_mode": "free",
+            "free_quota_confirmed": True,
+            "paid_overage_disabled": True,
+            "standard_model_free_confirmed": True,
+            "advanced_model_free_confirmed": True,
+            "standard_zdr_confirmed": True,
+            "nemotron_data_policy_accepted": False,
+            "daily_limit": 40,
+            "rpm_limit": 15,
+        })
+        self.assertEqual(openrouter_preview["billing_mode"], "unknown")
+        self.assertFalse(openrouter_preview["free_quota_confirmed"])
+        self.assertFalse(openrouter_preview["paid_overage_disabled"])
+        self.assertFalse(openrouter_preview["standard_zdr_confirmed"])
+        self.assertFalse(openrouter_preview["nemotron_data_policy_accepted"])
+        self.assertEqual(openrouter_preview["daily_limit"], 40)
+        self.assertEqual(openrouter_preview["rpm_limit"], 15)
+
+
+
+
 
     def test_audio_transcription_is_not_silently_sent_to_paid_provider(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")

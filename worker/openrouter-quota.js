@@ -1,3 +1,4 @@
+import { openRouterPolicyValue } from "./mothership.js";
 const MAX_FREE_DAILY_REQUESTS = 50;
 const DEFAULT_PLATFORM_DAILY_LIMIT = 40;
 const DEFAULT_PLATFORM_PER_MINUTE_LIMIT = 15;
@@ -67,9 +68,9 @@ export async function reserveOpenRouterRequest(env = {}, { model, channel } = {}
   if (!env.DB || typeof env.DB.prepare !== "function") {
     return { status: "blocked", reason: "OPENROUTER_QUOTA_LEDGER_UNAVAILABLE", quota };
   }
-  const platformDailyCeiling = boundedLimit(env.OPENROUTER_DAILY_LIMIT, DEFAULT_PLATFORM_DAILY_LIMIT, 40);
+  const platformDailyCeiling = boundedLimit(openRouterPolicyValue(env, "OPENROUTER_DAILY_LIMIT"), DEFAULT_PLATFORM_DAILY_LIMIT, 40);
   const dailyLimit = Math.min(quota.remaining, Math.max(0, platformDailyCeiling - quota.used));
-  const perMinuteLimit = boundedLimit(env.OPENROUTER_RPM_LIMIT, DEFAULT_PLATFORM_PER_MINUTE_LIMIT, 15);
+  const perMinuteLimit = boundedLimit(openRouterPolicyValue(env, "OPENROUTER_RPM_LIMIT"), DEFAULT_PLATFORM_PER_MINUTE_LIMIT, 15);
   if (dailyLimit < 1 || perMinuteLimit < 1) {
     return { status: "blocked", reason: "OPENROUTER_FREE_QUOTA_EXHAUSTED", quota };
   }
