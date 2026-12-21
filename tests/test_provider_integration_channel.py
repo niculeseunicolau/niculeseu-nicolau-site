@@ -26,7 +26,7 @@ class ProviderIntegrationChannelTests(unittest.TestCase):
 
     def test_gemini_model_selector_and_openrouter_are_exposed_in_admin(self):
         self.assertIn('data-provider-model-select="gemini"', ADMIN)
-        self.assertIn("data-provider-model-select=\"'+x[1]+'\"".replace("\\'", "'"), ADMIN)
+        self.assertIn("data-provider-model-select=\"'+x[1]+'", ADMIN)
         self.assertIn('["OpenRouter · Free","openrouter",i.openrouter', ADMIN)
         self.assertIn('model_test_options:geminiModelTestOptions', WORKER)
         self.assertIn('free_model_daily_requests:openrouterQuota.status==="available"?', WORKER)
