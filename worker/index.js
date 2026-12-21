@@ -2655,12 +2655,13 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/mothership"&&request.method==="GET"){
+  const openrouterQuota=await readOpenRouterFreeQuota(env);
   let providerUsage={status:"migration_required",window_days:30,rows:[],cost_estimates:"not_available",remaining_quota:"not_available"};
   try{
    const usage=await env.DB.prepare("SELECT provider,model,channel,SUM(requests_total) AS requests_total,SUM(requests_succeeded) AS requests_succeeded,SUM(requests_failed) AS requests_failed,SUM(input_characters) AS input_characters,SUM(output_characters) AS output_characters,SUM(input_tokens_reported) AS input_tokens_reported,SUM(output_tokens_reported) AS output_tokens_reported,SUM(total_tokens_reported) AS total_tokens_reported,SUM(usage_reports) AS usage_reports,MAX(updated_at) AS updated_at FROM provider_usage_daily WHERE usage_date>=date('now','-29 days') GROUP BY provider,model,channel ORDER BY requests_total DESC LIMIT 30").all();
    providerUsage={status:"available",window_days:30,rows:usage.results||[],cost_estimates:"not_available",remaining_quota:"not_available"};
   }catch{}
-  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),agent_capabilities:AGENT_CAPABILITY_MATRIX,agent_tool_capabilities:AGENT_TOOL_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env),provider_usage:providerUsage});
+  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane),openrouterQuota),agent_capabilities:AGENT_CAPABILITY_MATRIX,agent_tool_capabilities:AGENT_TOOL_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env),provider_usage:providerUsage});
  }
  if(url.pathname==="/api/admin/integrations/notion/test"&&request.method==="POST"){
   try{
@@ -2732,7 +2733,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   });
   const tavilyStatus=status("tavily",Boolean(env.TAVILY_API_KEY));
   const openrouterQuota=await readOpenRouterFreeQuota(env);
-  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
+  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane),openrouterQuota),integrations:{
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),model_test_options:geminiModelTestOptions,default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
    tavily:{...tavilyStatus,keyless_tested:tavilyStatus.keyless_tested,mode:"Tavily Search/Extract keyless; chave de conta apenas com quota gratuita e bloqueio de cobrança confirmados",keyless_available:true,account_key_configured:Boolean(env.TAVILY_API_KEY),free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:true},
