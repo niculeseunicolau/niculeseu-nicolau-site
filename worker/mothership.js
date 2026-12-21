@@ -153,6 +153,21 @@ export function providerBillingIsFree(env, provider) {
   return true;
 }
 
+export function modelDataPolicyIsAllowed(env, provider, channel, model, dataScope = "private") {
+  const key = String(provider || "").toLowerCase();
+  const lane = normalizeExecutionChannel(channel);
+  const selectedModel = String(model || "").trim();
+  if (key !== "openrouter") return true;
+  if (!lane || !modelAllowedForChannel(lane, key, selectedModel)) return false;
+  if (lane === "standard" && selectedModel === "z-ai/glm-5.3:free") {
+    return env.OPENROUTER_STANDARD_ZDR_CONFIRMED === "true";
+  }
+  if (lane === "advanced" && selectedModel === "nvidia/nemotron-3-ultra-550b-a55b:free") {
+    return dataScope === "public_only" || env.OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED === "true";
+  }
+  return false;
+}
+
 export function modelFreeQuotaIsConfirmed(env, provider, channel, model) {
   const key = String(provider || "").toLowerCase();
   const lane = normalizeExecutionChannel(channel);
@@ -204,6 +219,7 @@ export function eligibleProviders(env, channel, registry, modelResolver) {
       && providerBillingIsFree(env, provider)
       && modelAllowedForChannel(channel, provider, model)
       && modelFreeQuotaIsConfirmed(env, provider, channel, model)
+      && modelDataPolicyIsAllowed(env, provider, channel, model)
       && Boolean(config);
   });
 }
