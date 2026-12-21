@@ -85,11 +85,11 @@ test("OpenRouter reservation clamps platform limits below provider limits and re
     );
     assert.equal(result.status, "reserved");
     assert.equal(result.quota.remaining, 45);
-    assert.equal(result.platform_daily_limit, 40);
+    assert.equal(result.platform_daily_limit, 35);
     assert.equal(result.platform_per_minute_limit, 15);
     assert.equal(bound[1], "z-ai/glm-5.3:free");
     assert.equal(bound[2], "standard");
-    assert.equal(bound[3], 40);
+    assert.equal(bound[3], 35);
     assert.equal(bound[4], 15);
     assert.match(statement, /COUNT\(\*\)/);
     assert.match(statement, /date\('now'\)/);
