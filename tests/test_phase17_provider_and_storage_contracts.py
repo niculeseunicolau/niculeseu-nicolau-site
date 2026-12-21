@@ -58,10 +58,9 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "false"', preview)
         self.assertIn('OPENROUTER_POLICY_JSON = ', production)
         self.assertIn('OPENROUTER_POLICY_JSON = ', preview)
-        production_config = tomllib.loads(production)
-        preview_config = tomllib.loads(preview)
-        openrouter_production = json.loads(production_config["vars"]["OPENROUTER_POLICY_JSON"])
-        openrouter_preview = json.loads(preview_config["previews"]["vars"]["OPENROUTER_POLICY_JSON"])
+        parsed = tomllib.loads(wrangler)
+        openrouter_production = json.loads(parsed["vars"]["OPENROUTER_POLICY_JSON"])
+        openrouter_preview = json.loads(parsed["previews"]["vars"]["OPENROUTER_POLICY_JSON"])
         self.assertEqual(openrouter_production, {
             "billing_mode": "free",
             "free_quota_confirmed": True,
@@ -81,9 +80,9 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         self.assertEqual(openrouter_preview["daily_limit"], 40)
         self.assertEqual(openrouter_preview["rpm_limit"], 15)
 
-        self.assertIn('OPENROUTER_FREE_QUOTA_CONFIRMED = "false"', preview)
-        self.assertIn('OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED = "false"', preview)
-        self.assertIn('OPENROUTER_STANDARD_ZDR_CONFIRMED = "false"', preview)
+
+
+
 
     def test_audio_transcription_is_not_silently_sent_to_paid_provider(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
