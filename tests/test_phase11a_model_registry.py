@@ -33,7 +33,15 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         self.assertNotIn("groq:Object.freeze(", self.worker)
         self.assertNotIn("workers_ai:Object.freeze(", self.worker)
         self.assertNotIn("GROQ_", self.wrangler)
-        self.assertNotIn("WORKERS_AI_", self.wrangler)
+        for flag in (
+            'WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"',
+            'WORKERS_AI_BILLING_MODE = "unknown"',
+            'WORKERS_AI_PAID_OVERAGE_DISABLED = "false"',
+        ):
+            self.assertIn(flag, self.wrangler)
+        self.assertIn('if(provider==="workers_ai"){', self.worker)
+        self.assertNotIn('workers_ai:Object.freeze(', self.worker)
+        self.assertIn('provider:"workers_ai"', self.worker)
 
     def test_legacy_agent_provider_assignments_are_normalized_before_ui_and_execution(self):
         self.assertIn('const storedProvider=String(agent.model_provider||"").trim().toLowerCase()', self.worker)

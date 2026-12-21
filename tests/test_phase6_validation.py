@@ -59,15 +59,18 @@ class Phase6Validation(unittest.TestCase):
         self.assertIn("RESEARCH_PROVIDER_NOT_CONFIGURED", worker)
         self.assertNotIn("groundingMetadata", worker)
         self.assertIn('function configuredModelProviders(env,channel="standard")', worker)
-        self.assertNotIn('if(provider==="workers_ai"){', worker)
+        self.assertIn('if(provider==="workers_ai"){', worker)
+        self.assertIn("WORKERS_AI_FREE_QUOTA_CONFIRMED", worker)
+        self.assertIn("WORKERS_AI_PAID_OVERAGE_DISABLED", worker)
+        self.assertIn("fallback:false", worker)
+        self.assertNotIn('workers_ai:Object.freeze(', worker)
+        self.assertNotIn('if(provider==="groq"){', worker)
         self.assertNotIn('if(provider==="groq"){', worker)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
         self.assertIn('{allowFallback:false,channel}', worker)
         self.assertNotIn("openai/gpt-oss-20b", worker)
         self.assertNotIn("GROQ_", worker)
-        self.assertNotIn("WORKERS_AI_", worker)
         self.assertNotIn("api.groq.com", worker)
-        self.assertNotIn("env.AI.run", worker)
         self.assertIn("integration.test_%", worker)
         self.assertIn("architecture.initialized", worker)
 
@@ -97,7 +100,7 @@ class Phase6Validation(unittest.TestCase):
         start = worker.index("function extractJsonObject(text){")
         end = worker.index("async function runModel", start)
         helpers = worker[start:end]
-        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + r"""
+        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); const { getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } = await import("./worker/commercial-training.js"); ' + helpers + r"""
 const rubric = [{criterion: "Rigor", weight: 60}, {criterion: "Completude", weight: 40}];
 const valid = {
   score: 91,
@@ -140,7 +143,7 @@ if (!missingCriterionRejected) throw new Error("RUNTIME_ASSERTION_5");
         end = worker.index("async function runModel(env,provider,model,prompt,options={})", start)
         helpers = worker[start:end]
         agent_output = (ROOT / "worker" / "agent-output.js").read_text(encoding="utf-8").replace("export function parseAgentActionPlan", "function parseAgentActionPlan")
-        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); ' + helpers + "\n" + agent_output + r"""
+        script = 'const { resolveExecutionChannel, channelModel, normalizeExecutionChannel, modelAllowedForChannel } = await import("./worker/mothership.js"); const { getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } = await import("./worker/commercial-training.js"); ' + helpers + "\n" + agent_output + r"""
 const codes = ["ADMIN","ANALYST","COMMUNITY","CREATOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
 if (Object.keys(AGENT_OPERATING_PROFILES).length !== 13) throw new Error("RUNTIME_ASSERTION_1");
 for (const code of codes) {
@@ -148,7 +151,7 @@ for (const code of codes) {
   if (!profile.mission || !profile.method.length || !profile.deliverable.length || !profile.gate.length) throw new Error("RUNTIME_ASSERTION_2");
   const rubric = getAgentTrainingRubric(code, "[]");
   const cases = getAgentTrainingCases(code, "[]");
-  if (rubric.length !== 5 || rubric.reduce((sum,item) => sum + item.weight, 0) !== 100 || cases.length !== 3) throw new Error("RUNTIME_ASSERTION_9");
+  if (rubric.length !== 5 || rubric.reduce((sum,item) => sum + item.weight, 0) !== 100 || cases.length !== 4) throw new Error("RUNTIME_ASSERTION_9");
   if (!getAgentTrainingCurriculum(code).methodology.length) throw new Error("RUNTIME_ASSERTION_10");
 }
 const analystPrompt = buildAgentExecutionPrompt({code:"ANALYST",name:"Analyst",department:"BI",purpose:"Metrics",skills_json:"[]",instructions:""}, "Analyse", "Approved context", "training");
