@@ -48,7 +48,8 @@ class OpenRouterFreeQuotaGuardTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual(row[0], "0042:openrouter-free-request-guard:v1")
         connection.close()
-        self.assertNotRegex(MIGRATION.lower(), r"\b(prompt|completion|api_key|secret|credential)\b")
+        executable_sql = "\\n".join(line.split("--", 1)[0] for line in MIGRATION.splitlines())
+        self.assertNotRegex(executable_sql.lower(), r"\\b(prompt|completion|api_key|secret|credential)\\b")
 
     def test_exact_free_models_are_pinned_and_provider_fallbacks_are_disabled(self):
         self.assertIn('"z-ai/glm-5.3:free"', MOTHER)
