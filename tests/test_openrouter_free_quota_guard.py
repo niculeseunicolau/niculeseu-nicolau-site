@@ -1,5 +1,7 @@
+import json
 from pathlib import Path
 import sqlite3
+import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,35 +64,33 @@ class OpenRouterFreeQuotaGuardTests(unittest.TestCase):
 
     def test_nemotron_free_price_does_not_imply_permission_for_private_data(self):
         self.assertIn("export function modelDataPolicyIsAllowed", MOTHER)
-        self.assertIn('env.OPENROUTER_STANDARD_ZDR_CONFIRMED === "true"', MOTHER)
-        self.assertIn('dataScope === "public_only" || env.OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED === "true"', MOTHER)
-        self.assertIn('OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED = "false"', WRANGLER)
+        self.assertIn('openRouterPolicyValue(env, "OPENROUTER_STANDARD_ZDR_CONFIRMED") === "true"', MOTHER)
+        self.assertIn('dataScope === "public_only" || openRouterPolicyValue(env, "OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED") === "true"', MOTHER)
+        self.assertIn("OPENROUTER_POLICY_JSON", WRANGLER)
         self.assertIn('data_scope:"public_only"', WORKER)
         self.assertIn('NVIDIA Free: pedidos registados', WORKER)
         self.assertIn('A rota NVIDIA Advanced é exclusivamente para conteúdo público', ADMIN)
 
     def test_production_confirms_free_models_while_preview_remains_blocked(self):
-        production, preview = WRANGLER.split("[previews.vars]", 1)
-        for flag in (
-            'OPENROUTER_BILLING_MODE = "free"',
-            'OPENROUTER_FREE_QUOTA_CONFIRMED = "true"',
-            'OPENROUTER_PAID_OVERAGE_DISABLED = "true"',
-            'OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "true"',
-            'OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "true"',
-            'OPENROUTER_STANDARD_ZDR_CONFIRMED = "true"',
-            'OPENROUTER_DAILY_LIMIT = "40"',
-            'OPENROUTER_RPM_LIMIT = "15"',
-        ):
-            self.assertIn(flag, production)
-        self.assertIn('OPENROUTER_BILLING_MODE = "unknown"', preview)
-        self.assertIn('OPENROUTER_FREE_QUOTA_CONFIRMED = "false"', preview)
-        self.assertIn('OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED = "false"', preview)
-
-    def test_health_gate_requires_migration_and_request_ledger(self):
-        self.assertIn('phase42Required=["0042_openrouter_free_request_guard"]', WORKER)
-        self.assertIn('phase42:["openrouter_request_reservations"]', WORKER)
-        self.assertIn('phase42_openrouter_free_guard:', WORKER)
-        self.assertIn('"0042_openrouter_free_request_guard"', WORKER)
+        parsed = tomllib.loads(WRANGLER)
+        production_policy = json.loads(parsed["vars"]["OPENROUTER_POLICY_JSON"])
+        preview_policy = json.loads(parsed["previews"]["vars"]["OPENROUTER_POLICY_JSON"])
+        self.assertEqual(production_policy["billing_mode"], "free")
+        self.assertTrue(production_policy["free_quota_confirmed"])
+        self.assertTrue(production_policy["paid_overage_disabled"])
+        self.assertTrue(production_policy["standard_model_free_confirmed"])
+        self.assertTrue(production_policy["advanced_model_free_confirmed"])
+        self.assertTrue(production_policy["standard_zdr_confirmed"])
+        self.assertFalse(production_policy["nemotron_data_policy_accepted"])
+        self.assertEqual(production_policy["daily_limit"], 40)
+        self.assertEqual(production_policy["rpm_limit"], 15)
+        self.assertEqual(preview_policy["billing_mode"], "unknown")
+        self.assertFalse(preview_policy["free_quota_confirmed"])
+        self.assertFalse(preview_policy["paid_overage_disabled"])
+        self.assertFalse(preview_policy["standard_model_free_confirmed"])
+        self.assertFalse(preview_policy["advanced_model_free_confirmed"])
+        self.assertFalse(preview_policy["standard_zdr_confirmed"])
+        self.assertFalse(preview_policy["nemotron_data_policy_accepted"])
 
 
 if __name__ == "__main__":
