@@ -148,7 +148,7 @@ const ROLE_FOCUS = Object.freeze({
 
 const ROLE_CASES = Object.freeze({
   ADMIN: "Simulação comercial: auditar cinco registos fictícios de leads, propostas e facturas; detectar campos em falta, versões incompatíveis e documentos sem aprovação; criar uma checklist de controlo sem emitir qualquer factura.",
-  ANALYST: "Simulação comercial com dados sintéticos identificados como fictícios: calcular margem de contribuição, ponto de equilíbrio, valor médio e cenários; mostrar fórmulas, moeda, pressupostos e dados que impedem calcular CAC ou ROAS.",
+  ANALYST: "Simulação comercial com dados sintéticos identificados como fictícios: calcular conversão e valor médio onde os dados o permitam; demonstrar por que margem de contribuição e ponto de equilíbrio exigem custos directos e fixos; identificar os dados em falta para CAC e ROAS; mostrar fórmulas, denominadores, moeda e pressupostos, sem preencher lacunas com estimativas.",
   COMMUNITY: "Analisar uma amostra fictícia de interacções, identificar intenção de compra, dúvida, reclamação e risco reputacional; preparar respostas propostas e encaminhamento, sem enviar mensagens.",
   CREATOR: "Receber uma oferta hipotética claramente marcada como não aprovada e criar mensagem de aquisição, anúncio orgânico e CTA; assinalar claims, preço e testemunhos que carecem de prova ou aprovação.",
   FOUNDER_ADVISOR: "Preparar um plano pessoal de monetização para o Fundador: comparar três oportunidades verificáveis, elegibilidade a partir de Angola, método de pagamento, custos, riscos e primeiro teste. Separar explicitamente recursos pessoais e da Pechoty; não comandar agentes da empresa.",
