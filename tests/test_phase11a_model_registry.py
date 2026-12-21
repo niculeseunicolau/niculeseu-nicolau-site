@@ -22,7 +22,7 @@ class Phase11AModelRegistryTests(unittest.TestCase):
             self.assertIn(provider + ':Object.freeze(', self.worker)
 
     def test_free_quota_confirmation_is_required_for_routing(self):
-        self.assertIn('env[flags[0]] !== "true" || env[flags[1]] !== "free"', self.mothership)
+        self.assertIn('configuredValue(flags[0]) !== "true" || configuredValue(flags[1]) !== "free"', self.mothership)
         self.assertIn('modelFreeQuotaIsConfirmed(env, provider, channel, model)', self.mothership)
         for flag in (
             "GEMINI_FREE_QUOTA_CONFIRMED",
