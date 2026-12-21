@@ -1,5 +1,7 @@
+import json
 import pathlib
 import subprocess
+import tomllib
 import unittest
 
 
@@ -57,13 +59,17 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         self.assertIn('free_quota_status:standardEligible||advancedEligible?', self.worker)
         self.assertIn('"z-ai/glm-5.3:free": "OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED"', self.mothership)
         self.assertIn('"nvidia/nemotron-3-ultra-550b-a55b:free": "OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED"', self.mothership)
-        self.assertIn('OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "false"', self.wrangler)
-        self.assertIn('OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "false"', self.wrangler)
-        production, preview = self.wrangler.split("[previews.vars]", 1)
-        self.assertIn('OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "true"', production)
-        self.assertIn('OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "true"', production)
-        self.assertIn('OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "false"', preview)
-        self.assertIn('OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "false"', preview)
+
+
+        parsed = tomllib.loads(self.wrangler)
+        production_policy = json.loads(parsed["vars"]["OPENROUTER_POLICY_JSON"])
+        preview_policy = json.loads(parsed["previews"]["vars"]["OPENROUTER_POLICY_JSON"])
+        self.assertTrue(production_policy["standard_model_free_confirmed"])
+        self.assertTrue(production_policy["advanced_model_free_confirmed"])
+        self.assertFalse(production_policy["nemotron_data_policy_accepted"])
+        self.assertFalse(preview_policy["standard_model_free_confirmed"])
+        self.assertFalse(preview_policy["advanced_model_free_confirmed"])
+        self.assertFalse(preview_policy["nemotron_data_policy_accepted"])
         self.assertIn("modelDataPolicyIsAllowed", self.mothership)
         self.assertIn("OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED", self.mothership)
         self.assertIn('model_quota_confirmed_but_provider_policy_blocked', self.worker)
