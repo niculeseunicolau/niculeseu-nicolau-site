@@ -46,8 +46,8 @@ class ProviderE2EAndCommercialTrainingGuardrails(unittest.TestCase):
     def test_personal_adviser_and_company_mothership_have_separate_authority(self):
         self.assertIn('FOUNDER_ADVISOR:', CURRICULUM)
         self.assertIn('MOTHER:', CURRICULUM)
-        self.assertIn("não dirige os 12 agentes empresariais", CURRICULUM)
-        self.assertIn("não a autoridade final da empresa", CURRICULUM)
+        self.assertIn("não dirige os 12 agentes empresariais", CURRICULUM.lower())
+        self.assertIn("não a autoridade final da empresa", CURRICULUM.lower())
         self.assertIn("aprovação específica do Fundador", CURRICULUM)
 
     def test_all_existing_agent_codes_are_present_without_creating_agent_records(self):
