@@ -28,7 +28,7 @@ class OpenRouterFreeQuotaGuardTests(unittest.TestCase):
         self.assertIn('DEFAULT_PLATFORM_PER_MINUTE_LIMIT = 15', QUOTA)
         self.assertIn('OPENROUTER_DAILY_LIMIT', QUOTA)
         self.assertIn('OPENROUTER_RPM_LIMIT', QUOTA)
-        self.assertIn("status='reserved'", MIGRATION)
+        self.assertIn("status IN ('reserved','succeeded','failed')", MIGRATION)
         self.assertIn("'succeeded','failed'", MIGRATION)
         self.assertIn('finishOpenRouterRequest(env,openRouterReservationId,"failed")', WORKER)
         self.assertIn('failed attempts remain counted', MIGRATION)
