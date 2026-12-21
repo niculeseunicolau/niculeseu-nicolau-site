@@ -28,6 +28,7 @@ class HealthReadinessTests(unittest.TestCase):
             "0027_provider_resilience",
             "0035_tavily_keyless_extract",
             "0036_async_media_generation_jobs",
+            "0041_platform_service_catalog",
         ):
             with self.subTest(migration=migration):
                 self.assertIn(migration, SOURCE)
@@ -46,6 +47,7 @@ class HealthReadinessTests(unittest.TestCase):
             "media_task_links",
             "provider_health",
             "media_generation_jobs",
+            "platform_service_catalog",
         ):
             with self.subTest(table=table):
                 self.assertIn(table, SOURCE)
