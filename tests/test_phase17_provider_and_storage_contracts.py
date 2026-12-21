@@ -24,9 +24,15 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
             'GEMINI_TTS_BILLING_MODE = "free"',
             'GEMINI_TTS_PAID_OVERAGE_DISABLED = "true"',
             'GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED = "true"',
-            'OPENROUTER_FREE_QUOTA_CONFIRMED = "false"',
-            'OPENROUTER_BILLING_MODE = "unknown"',
-            'OPENROUTER_PAID_OVERAGE_DISABLED = "false"',
+            'OPENROUTER_FREE_QUOTA_CONFIRMED = "true"',
+            'OPENROUTER_BILLING_MODE = "free"',
+            'OPENROUTER_PAID_OVERAGE_DISABLED = "true"',
+            'OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED = "true"',
+            'OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED = "true"',
+            'OPENROUTER_STANDARD_ZDR_CONFIRMED = "true"',
+            'OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED = "false"',
+            'OPENROUTER_DAILY_LIMIT = "40"',
+            'OPENROUTER_RPM_LIMIT = "15"',
             'TAVILY_FREE_QUOTA_CONFIRMED = "false"',
             'TAVILY_PAID_OVERAGE_DISABLED = "false"',
             'NANOBANANA_IMAGE_ENABLED = "false"',
@@ -48,6 +54,9 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         self.assertIn('GEMINI_TTS_PAID_OVERAGE_DISABLED = "false"', preview)
         self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "true"', production)
         self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "false"', preview)
+        self.assertIn('OPENROUTER_FREE_QUOTA_CONFIRMED = "false"', preview)
+        self.assertIn('OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED = "false"', preview)
+        self.assertIn('OPENROUTER_STANDARD_ZDR_CONFIRMED = "false"', preview)
 
     def test_audio_transcription_is_not_silently_sent_to_paid_provider(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")

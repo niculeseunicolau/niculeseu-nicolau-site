@@ -18,8 +18,9 @@ import { testNotionConnection, searchNotion } from "./notion.js";
 import { cloudinaryConfigured, syncPrivateMediaToCloudinary } from "./cloudinary.js";
 import { listPlatformServiceCatalog } from "./platform-service-catalog.js";
 import { getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } from "./commercial-training.js";
+import { readOpenRouterFreeQuota, reserveOpenRouterRequest, finishOpenRouterRequest } from "./openrouter-quota.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
-import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
+import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 import { requestTavily, buildTavilySearchResult, buildTavilyExtractResult, normalizeTavilyUrls, validateTavilySearchQuery, validateTavilyExtractQuery, searchTavilyDocs } from "./tavily.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
@@ -407,9 +408,9 @@ function getModelRegistrySnapshot(env){
   const configured=Boolean(env[config.credential]);
   const freeOnly=providerBillingIsFree(env,provider);
   const channelState=(channel,taskClass)=>{
-   const model=getProviderModel(env,provider,taskClass,channel),quota=modelFreeQuotaIsConfirmed(env,provider,channel,model),allowed=modelAllowedForChannel(channel,provider,model);
-   const eligible=configured&&freeOnly&&quota&&allowed;
-   return {model,configured,provider_free_policy_confirmed:freeOnly,model_free_quota_confirmed:quota,eligible,blocked_reason:!configured?"CREDENTIAL_OR_BINDING_MISSING":!freeOnly?"PROVIDER_FREE_PLAN_NOT_CONFIRMED":!allowed?"MODEL_NOT_ALLOWED_FOR_CHANNEL":!quota?"MODEL_FREE_QUOTA_NOT_CONFIRMED":null};
+   const model=getProviderModel(env,provider,taskClass,channel),quota=modelFreeQuotaIsConfirmed(env,provider,channel,model),allowed=modelAllowedForChannel(channel,provider,model),dataPolicyAllowed=modelDataPolicyIsAllowed(env,provider,channel,model);
+   const eligible=configured&&freeOnly&&quota&&allowed&&dataPolicyAllowed;
+   return {model,configured,provider_free_policy_confirmed:freeOnly,model_free_quota_confirmed:quota,model_data_policy_allowed:dataPolicyAllowed,eligible,blocked_reason:!configured?"CREDENTIAL_OR_BINDING_MISSING":!freeOnly?"PROVIDER_FREE_PLAN_NOT_CONFIRMED":!allowed?"MODEL_NOT_ALLOWED_FOR_CHANNEL":!quota?"MODEL_FREE_QUOTA_NOT_CONFIRMED":!dataPolicyAllowed?"MODEL_DATA_POLICY_NOT_ACCEPTED":null};
   };
   const standard=channelState("standard","fast"),advanced=channelState("advanced","complex");
   const standardEligible=standard.eligible,advancedEligible=advanced.eligible;
@@ -505,7 +506,12 @@ async function callModelProvider(env,provider,model,prompt,options={}){
   if(!modelAllowedForChannel(options.channel||"standard","openrouter",model))throw new Error("OPENROUTER_FREE_MODEL_NOT_ALLOWED_FOR_CHANNEL");
   const modelNeedsPromptJson=model==="nvidia/nemotron-3-ultra-550b-a55b:free"&&Boolean(options.jsonMode);
   const systemMessage="És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."+(modelNeedsPromptJson?" Quando o pedido exigir JSON, devolve exclusivamente um objecto JSON válido, sem markdown, comentários ou texto adicional.":"");
-  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model,messages:[{role:"system",content:systemMessage},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,...(options.jsonMode&&!modelNeedsPromptJson?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
+  const routingPolicy={allow_fallbacks:false};
+  if(options.channel==="standard"&&model==="z-ai/glm-5.3:free"){
+   routingPolicy.data_collection="deny";
+   routingPolicy.zdr=true;
+  }
+  const r=await fetchWithRetry("https://openrouter.ai/api/v1/chat/completions",{method:"POST",headers:{"Authorization":"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json","HTTP-Referer":"https://niculeseu-nicolau-site.pages.dev","X-Title":"Pechoty Entertainment"},body:JSON.stringify({model,provider:routingPolicy,messages:[{role:"system",content:systemMessage},{role:"user",content:String(prompt||"")}],max_tokens:options.maxOutputTokens||3000,usage:{include:true},...(options.jsonMode&&!modelNeedsPromptJson?{response_format:{type:"json_object"}}:{})})},{provider:"OpenRouter",timeoutMs:options.timeoutMs||90000,maxAttempts:1});
   const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error("OpenRouter HTTP "+r.status+": "+String(d.error?.message||"request failed").slice(0,260));
   const answer=extractOpenAICompatibleText(d,"openrouter");
   return {provider:"openrouter",model:d.model||model,answer,usage:normalizeProviderUsage("openrouter",d)};
@@ -760,10 +766,17 @@ async function runModel(env,provider,model,prompt,options={}){
  const requestedModel=model||getProviderModel(env,requested,policy.defaultModelClass,channel);
  if(!modelAllowedForChannel(channel,requested,requestedModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+requested+":"+channel);
  const available=configuredModelProviders(env,channel);
- if(!allowFallback&&!available.includes(requested)){
+ const requestedEligible=providerCredentialIsPresent(env,requested)
+  &&providerBillingIsFree(env,requested)
+  &&modelAllowedForChannel(channel,requested,requestedModel)
+  &&modelFreeQuotaIsConfirmed(env,requested,channel,requestedModel)
+  &&modelDataPolicyIsAllowed(env,requested,channel,requestedModel,options.dataScope||"private");
+ if(!allowFallback&&!requestedEligible){
   if(!MODEL_REGISTRY[requested])throw new Error("AI_PROVIDER_UNSUPPORTED");
   if(!providerCredentialIsPresent(env,requested))throw new Error(requested.toUpperCase()+"_NOT_CONFIGURED");
   if(!providerBillingIsFree(env,requested))throw new Error(requested.toUpperCase()+"_FREE_ONLY_POLICY_NOT_CONFIRMED");
+  if(!modelFreeQuotaIsConfirmed(env,requested,channel,requestedModel))throw new Error(requested.toUpperCase()+"_MODEL_FREE_QUOTA_NOT_CONFIRMED");
+  if(!modelDataPolicyIsAllowed(env,requested,channel,requestedModel,options.dataScope||"private"))throw new Error(requested.toUpperCase()+"_MODEL_DATA_POLICY_NOT_ACCEPTED");
   throw new Error(requested.toUpperCase()+"_MODEL_NOT_ELIGIBLE_FOR_CHANNEL");
  }
  const fallbackOrder=providerFallbackOrder(requested);
@@ -773,19 +786,28 @@ async function runModel(env,provider,model,prompt,options={}){
  const channelOptions={...options,channel,maxOutputTokens:Number(options.maxOutputTokens)||policy.maxOutputTokens};
  for(const candidate of order){
   let providerAttempted=false;
+  let openRouterReservationId=null;
   const startedAt=Date.now();
   let candidateModel=null;
   try{
    candidateModel=candidate===requested?requestedModel:getProviderModel(env,candidate,policy.defaultModelClass,channel);
    if(!modelAllowedForChannel(channel,candidate,candidateModel))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+candidate+":"+channel);
    if(!modelFreeQuotaIsConfirmed(env,candidate,channel,candidateModel))throw new Error("MODEL_FREE_QUOTA_NOT_CONFIRMED: "+candidate+":"+candidateModel);
+   if(!modelDataPolicyIsAllowed(env,candidate,channel,candidateModel,options.dataScope||"private"))throw new Error("MODEL_DATA_POLICY_NOT_ACCEPTED: "+candidate+":"+candidateModel);
    if(await providerCircuitIsOpen(env,candidate,channel))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: "+candidate+":"+channel);
+   if(candidate==="openrouter"){
+    const reservation=await reserveOpenRouterRequest(env,{model:candidateModel,channel});
+    if(reservation.status!=="reserved")throw new Error(reservation.reason||"OPENROUTER_FREE_QUOTA_BLOCKED");
+    openRouterReservationId=reservation.reservation_id;
+   }
    providerAttempted=true;
    const result=await callModelProvider(env,candidate,candidateModel,prompt,channelOptions);
+   if(openRouterReservationId)await finishOpenRouterRequest(env,openRouterReservationId,"succeeded");
    await recordProviderHealth(env,candidate,channel,true,Date.now()-startedAt);
    const usageRecorded=await recordProviderUsage(env,{provider:candidate,model:result.model||candidateModel,channel,outcome:"success",input_characters:String(prompt||"").length,output_characters:String(result.answer||"").length,usage:result.usage,duration_ms:Date.now()-startedAt}).catch(()=>false);
    return {...result,usage_telemetry:usageRecorded?"recorded":"not_recorded",channel,fallback_from:candidate===requested?null:requested,fallback_reason:candidate===requested?null:errors.map(item=>item.provider+": "+item.message).join(" | ")};
   }catch(error){
+   if(openRouterReservationId)await finishOpenRouterRequest(env,openRouterReservationId,"failed").catch(()=>false);
    if(providerAttempted){
     await recordProviderHealth(env,candidate,channel,false,Date.now()-startedAt,error);
     await recordProviderUsage(env,{provider:candidate,model:candidateModel||"unknown",channel,outcome:"failed",input_characters:String(prompt||"").length,output_characters:0,usage:null,duration_ms:Date.now()-startedAt}).catch(()=>false);
@@ -1174,12 +1196,13 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase35Required=["0035_tavily_keyless_extract"];
    const phase36Required=["0036_async_media_generation_jobs"];
    const phase41Required=["0041_platform_service_catalog"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required,...phase35Required,...phase36Required,...phase41Required];
+   const phase42Required=["0042_openrouter_free_request_guard"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required,...phase35Required,...phase36Required,...phase41Required,...phase42Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const missingFor=group=>missing.filter(id=>group.includes(id));
-   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required),phase35Missing=missingFor(phase35Required),phase36Missing=missingFor(phase36Required),phase41Missing=missingFor(phase41Required);
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required),phase35Missing=missingFor(phase35Required),phase36Missing=missingFor(phase36Required),phase41Missing=missingFor(phase41Required),phase42Missing=missingFor(phase42Required);
    const tableGroups={
     phase23:["provider_usage_daily"],
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
@@ -1189,7 +1212,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase30:["agent_automation_schedules","agent_automation_runs"],
     phase32:["retention_runs"],
     phase36:["media_generation_jobs"],
-    phase41:["platform_service_catalog"]
+    phase41:["platform_service_catalog"],
+    phase42:["openrouter_request_reservations"]
    };
    const requiredTables=Object.values(tableGroups).flat();
    const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
@@ -1228,6 +1252,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase35_tavily_research:phase35Missing.length||Number(tavilyTools?.total||0)!==2?"pending":"ready",
     phase36_async_media_jobs:phase36Missing.length||missingTablesFor("phase36").length||!mediaJobsRetentionReady?"pending":"ready",
     phase41_platform_catalog:phase41Missing.length||missingTablesFor("phase41").length?"pending":"ready",
+    phase42_openrouter_free_guard:phase42Missing.length||missingTablesFor("phase42").length?"pending":"ready",
     phase30_automation:!automationEnabled?"disabled_by_policy":Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:mediaStorageConfigured(env)?"configured":"not_configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
@@ -1252,6 +1277,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase35Missing.length||checks.phase35_tavily_research!=="ready"?["phase35_tavily_research"]:[]),
     ...(phase36Missing.length||checks.phase36_async_media_jobs!=="ready"?["phase36_async_media_jobs"]:[]),
     ...(phase41Missing.length||checks.phase41_platform_catalog!=="ready"?["phase41_platform_catalog"]:[]),
+    ...(phase42Missing.length||checks.phase42_openrouter_free_guard!=="ready"?["phase42_openrouter_free_guard"]:[]),
     ...(checks.phase30_automation==="pending"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
@@ -1852,7 +1878,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
     const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));
-    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs","0037_free_audio_transcription","0038_free_audio_synthesis","0039_disable_paid_gemini_tts","0040_restore_free_gemini_tts","0041_platform_service_catalog"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
+    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs","0037_free_audio_transcription","0038_free_audio_synthesis","0039_disable_paid_gemini_tts","0040_restore_free_gemini_tts","0041_platform_service_catalog","0042_openrouter_free_request_guard"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
@@ -2204,7 +2230,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(provider==="gemini"&&!env.GEMINI_API_KEY)return json({error:"GEMINI_API_KEY not configured"},503);
   if(provider==="zai"&&!env.ZAI_API_KEY)return json({error:"ZAI_API_KEY not configured"},503);
   if(provider==="openrouter"&&!env.OPENROUTER_API_KEY)return json({error:"OPENROUTER_API_KEY not configured"},503);
-  const channel=["tavily","cloudinary","workers_ai"].includes(provider)?"standard":(body.channel===undefined?"advanced":normalizeExecutionChannel(body.channel));
+  const channel=["tavily","cloudinary","workers_ai"].includes(provider)?"standard":(body.channel===undefined?(provider==="openrouter"?"standard":"advanced"):normalizeExecutionChannel(body.channel));
   if(!channel)return json({error:"Invalid execution channel"},422);
   const testStartedAt=Date.now();
   let providerTestAccessMode=null;
@@ -2333,9 +2359,12 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    if(!modelAllowedForChannel(channel,provider,model))return json({error:"MODEL_NOT_ALLOWED_FOR_CHANNEL",provider,channel,model},422);
    if(!providerBillingIsFree(env,provider))return json({error:"FREE_ONLY_POLICY_NOT_CONFIRMED",provider,channel,model},409);
    if(!modelFreeQuotaIsConfirmed(env,provider,channel,model))return json({error:"MODEL_FREE_QUOTA_NOT_CONFIRMED",provider,channel,model},409);
-   const result=await runModel(env,provider,model,"Responde apenas: ligação operacional confirmada.",{allowFallback:false,channel});
-   await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+channel+" / "+result.model,payload:{provider:result.provider,channel,model:result.model}});
-   return json({ok:true,provider:result.provider,channel,model:result.model,response:result.answer});
+   const dataScope=provider==="openrouter"&&channel==="advanced"&&body.data_scope==="public_only"?"public_only":"private";
+   if(!modelDataPolicyIsAllowed(env,provider,channel,model,dataScope))return json({error:"MODEL_DATA_POLICY_NOT_ACCEPTED",provider,channel,model,detail:"O modelo NVIDIA Free não pode receber dados internos, confidenciais ou pessoais. Para o teste técnico, seleccione explicitamente o âmbito apenas de dados públicos."},409);
+   const probePrompt=provider==="openrouter"?"Responde apenas: PECHOTY OPENROUTER FREE CONNECTIVITY CHECK.":"Responde apenas: ligação operacional confirmada.";
+   const result=await runModel(env,provider,model,probePrompt,{allowFallback:false,channel,dataScope});
+   await logEvent(env,{department:"Direcção",type:"integration.test_succeeded",message:"Teste real concluído: "+result.provider+" / "+channel+" / "+result.model,payload:{provider:result.provider,channel,model:result.model,data_scope:provider==="openrouter"?dataScope:null,usage_telemetry:result.usage_telemetry}});
+   return json({ok:true,provider:result.provider,channel,model:result.model,data_scope:provider==="openrouter"?dataScope:null,usage_telemetry:result.usage_telemetry,response:result.answer});
   }catch(e){
    if(provider==="tavily")await recordProviderHealth(env,"tavily","standard",false,Date.now()-testStartedAt,e);
    await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,channel,access_mode:provider==="tavily"?(e?.access_mode||providerTestAccessMode):null,error:String(e.message).slice(0,300)}}).catch(()=>{});
@@ -2626,12 +2655,13 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }catch{return json({error:"Unable to review operational memory"},503)}
  }
  if(url.pathname==="/api/admin/mothership"&&request.method==="GET"){
+  const openrouterQuota=await readOpenRouterFreeQuota(env);
   let providerUsage={status:"migration_required",window_days:30,rows:[],cost_estimates:"not_available",remaining_quota:"not_available"};
   try{
    const usage=await env.DB.prepare("SELECT provider,model,channel,SUM(requests_total) AS requests_total,SUM(requests_succeeded) AS requests_succeeded,SUM(requests_failed) AS requests_failed,SUM(input_characters) AS input_characters,SUM(output_characters) AS output_characters,SUM(input_tokens_reported) AS input_tokens_reported,SUM(output_tokens_reported) AS output_tokens_reported,SUM(total_tokens_reported) AS total_tokens_reported,SUM(usage_reports) AS usage_reports,MAX(updated_at) AS updated_at FROM provider_usage_daily WHERE usage_date>=date('now','-29 days') GROUP BY provider,model,channel ORDER BY requests_total DESC LIMIT 30").all();
    providerUsage={status:"available",window_days:30,rows:usage.results||[],cost_estimates:"not_available",remaining_quota:"not_available"};
   }catch{}
-  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),agent_capabilities:AGENT_CAPABILITY_MATRIX,agent_tool_capabilities:AGENT_TOOL_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env),provider_usage:providerUsage});
+  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane),openrouterQuota),agent_capabilities:AGENT_CAPABILITY_MATRIX,agent_tool_capabilities:AGENT_TOOL_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env),provider_usage:providerUsage});
  }
  if(url.pathname==="/api/admin/integrations/notion/test"&&request.method==="POST"){
   try{
@@ -2702,11 +2732,15 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    return {...option,free_quota_confirmed:modelFreeQuotaIsConfirmed(env,"gemini",option.channel,option.model),eligible,blocked_reason:eligible?null:!providerCredentialIsPresent(env,"gemini")?"GEMINI_API_KEY_MISSING":!providerBillingIsFree(env,"gemini")?"GEMINI_FREE_ONLY_POLICY_NOT_CONFIRMED":"MODEL_FREE_QUOTA_NOT_CONFIRMED"};
   });
   const tavilyStatus=status("tavily",Boolean(env.TAVILY_API_KEY));
-  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane)),integrations:{
+  const openrouterQuota=await readOpenRouterFreeQuota(env);
+  return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane),openrouterQuota),integrations:{
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),model_test_options:geminiModelTestOptions,default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
    tavily:{...tavilyStatus,keyless_tested:tavilyStatus.keyless_tested,mode:"Tavily Search/Extract keyless; chave de conta apenas com quota gratuita e bloqueio de cobrança confirmados",keyless_available:true,account_key_configured:Boolean(env.TAVILY_API_KEY),free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:true},
-   openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"},
+   openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),standard_model:getProviderModel(env,"openrouter","fast","standard"),advanced_model:getProviderModel(env,"openrouter","complex","advanced"),billing_mode:env.OPENROUTER_BILLING_MODE||"unknown",paid_overage_disabled:String(env.OPENROUTER_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:Boolean(env.OPENROUTER_API_KEY)&&providerBillingIsFree(env,"openrouter")&&modelFreeQuotaIsConfirmed(env,"openrouter","standard",getProviderModel(env,"openrouter","fast","standard"))&&modelDataPolicyIsAllowed(env,"openrouter","standard",getProviderModel(env,"openrouter","fast","standard"))&&openrouterQuota.status==="available"&&openrouterQuota.remaining>0,free_model_daily_requests:openrouterQuota.status==="available"?{status:"available",used:openrouterQuota.used,limit:openrouterQuota.limit,remaining:openrouterQuota.remaining,checked_at:openrouterQuota.checked_at,reset_timezone:"UTC"}:{status:openrouterQuota.status,reason:openrouterQuota.reason||"Quota unavailable"},platform_rate_guard:{daily_limit:40,per_minute_limit:15},model_test_options:[
+    {model:getProviderModel(env,"openrouter","fast","standard"),channel:"standard",eligible:providerCredentialIsPresent(env,"openrouter")&&providerBillingIsFree(env,"openrouter")&&modelFreeQuotaIsConfirmed(env,"openrouter","standard",getProviderModel(env,"openrouter","fast","standard"))&&modelDataPolicyIsAllowed(env,"openrouter","standard",getProviderModel(env,"openrouter","fast","standard")),data_scope:"private",data_policy:"ZDR; fornecedor Decart; sem retenção rotineira/treino de prompts; salvaguardas excepcionais de abuso e legais continuam aplicáveis."},
+    {model:getProviderModel(env,"openrouter","complex","advanced"),channel:"advanced",eligible:false,public_test_allowed:true,data_scope:"public_only",free_price_confirmed:modelFreeQuotaIsConfirmed(env,"openrouter","advanced",getProviderModel(env,"openrouter","complex","advanced")),blocked_reason:"MODEL_DATA_POLICY_NOT_ACCEPTED",data_policy:"NVIDIA Free: pedidos registados para segurança e melhoria do produto. Não usar com informação pessoal ou confidencial."}
+   ]},
    backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=hasBackblazeB2Config(env),active=!env.MEDIA_BUCKET&&configured;return {provider:"backblaze_b2",configured,active,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · ESCRITA/LEITURA/REMOÇÃO":last?.status==="failed"?"TESTADO · INDISPONÍVEL":last?.status==="partial"?"TESTE PARCIAL · VALIDAÇÃO COMPLETA PENDENTE":active?"B2 PRIMÁRIO · TESTE PENDENTE":"R2 PRIMÁRIO · B2 DISPONÍVEL PARA DIAGNÓSTICO",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Diagnóstico B2 independente ainda não executado."};})(),
    cloudinary:(()=>{const last=latest.cloudinary||null,configured=cloudinaryConfigured(env);return {provider:"cloudinary",configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · SINCRONIZAÇÃO PRIVADA":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · QUOTA LIVE CHECK ANTES DO UPLOAD",mode:"B2 → Cloudinary · authenticated delivery · sem URL pública",usage_check_required:true,free_plan_only:true};})(),
    workers_ai:(()=>{const last=latest.workers_ai||null,configured=Boolean(env.AI&&typeof env.AI.run==="function"),freeConfirmed=String(env.WORKERS_AI_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",freePlan=String(env.WORKERS_AI_BILLING_MODE||"").toLowerCase()==="free",noPaidOverage=String(env.WORKERS_AI_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",policyConfirmed=freeConfirmed&&freePlan&&noPaidOverage;return {provider:"workers_ai",configured,execution_enabled:configured&&policyConfirmed,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,policy_confirmed:policyConfirmed,state:!configured?"BINDING AI NÃO CONFIGURADO":!policyConfirmed?"BINDING PRESENTE · BLOQUEADO ATÉ CONFIRMAR PLANO FREE E LIMITE SEM CUSTOS":"PRONTO PARA TESTE REAL · SEM FALLBACK",model:"@cf/meta/llama-3.1-8b-fast-v2",daily_free_allocation_neurons:10000};})(),

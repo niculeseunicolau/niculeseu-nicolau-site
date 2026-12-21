@@ -67,7 +67,7 @@ class Phase6Validation(unittest.TestCase):
         self.assertNotIn('if(provider==="groq"){', worker)
         self.assertNotIn('if(provider==="groq"){', worker)
         self.assertNotIn("JSON.parse(raw.slice(start,end+1))", worker)
-        self.assertIn('{allowFallback:false,channel}', worker)
+        self.assertIn('{allowFallback:false,channel,dataScope}', worker)
         self.assertNotIn("openai/gpt-oss-20b", worker)
         self.assertNotIn("GROQ_", worker)
         self.assertNotIn("api.groq.com", worker)
