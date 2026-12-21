@@ -1,6 +1,7 @@
 import { resolveMediaBucket, checkB2StorageHeadroom, isBackblazeB2Active } from "./media-storage.js";
 import { createMediaProvenanceManifest, MEDIA_PROVENANCE_MAX_HASH_BYTES } from "./media-provenance.js";
 import { MEDIA_LIMITS, mediaCapabilityStatus } from "./media.js";
+import { syncPrivateMediaToCloudinary, cloudinaryConfigured } from "./cloudinary.js";
 const LIMITS=Object.freeze({image:50*1024*1024,audio:250*1024*1024,video:200*1024*1024,document:100*1024*1024});
 const TYPES=Object.freeze({
  "image/png":"image","image/jpeg":"image","image/webp":"image","image/gif":"image","image/avif":"image",
@@ -274,6 +275,20 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    try{await audit(logSecurity,env,session,"media.asset_uploaded",asset,request.headers.get("X-Request-Id"),{kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes})}
    catch(error){await env.DB.prepare("UPDATE media_library_assets SET status='quarantined',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status='stored'").bind(asset.id,owner).run().catch(()=>{});throw new Error("MEDIA_AUDIT_PERSISTENCE_FAILED")}
    await env.DB.prepare("DELETE FROM media_library_upload_parts WHERE asset_id=?").bind(asset.id).run();
+   let cloudinarySync={status:"not_requested"};
+   if(isBackblazeB2Active(env)&&cloudinaryConfigured(env)){
+    try{
+     cloudinarySync=await syncPrivateMediaToCloudinary(env,mediaBucket,{...asset,status:"stored"});
+    }catch(error){
+     cloudinarySync={status:"failed",reason:"CLOUDINARY_SYNC_UNEXPECTED_ERROR",retryable:true};
+    }
+    const cloudinaryMetadata=parse(asset.metadata_json,{});
+    cloudinaryMetadata.cloudinary=cloudinarySync;
+    await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status='stored'")
+     .bind(JSON.stringify(cloudinaryMetadata),asset.id,owner).run().catch(()=>{});
+   }else if(cloudinaryConfigured(env)){
+    cloudinarySync={status:"blocked",reason:"CLOUDINARY_SYNC_REQUIRES_BACKBLAZE_B2_SOURCE"};
+   }
    let workflow=null,completionOptions={};
    try{completionOptions=await request.clone().json()}catch{}
    const audioReady=asset.kind==="audio"&&Number(asset.size_bytes)<=MEDIA_LIMITS.transcriptionBytes&&mediaCapabilityStatus(env,"transcription").enabled;
@@ -298,7 +313,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
      workflow={queued:false,error:String(error.message||error).slice(0,180),retry_required:true};
     }
    }else if(asset.kind==="audio")workflow={queued:false,reason:audioBlockedReason};else if(completionOptions.defer_analysis===true)workflow={queued:false,reason:"ANALYSIS_DEFERRED_FOR_NORMALIZATION"}
-   return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename,sha256:provenance.asset.sha256,integrity_status:provenance.integrity.status,manifest_sha256:provenance.manifest_sha256},workflow},201);
+   return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename,sha256:provenance.asset.sha256,integrity_status:provenance.integrity.status,manifest_sha256:provenance.manifest_sha256},cloudinary:cloudinarySync,workflow},201);
   }catch(error){
    const message=String(error.message||error);
    if(message==="MEDIA_FILE_SIGNATURE_MISMATCH"){await mediaBucket.delete(asset.object_key).catch(()=>{});await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(asset.id).run().catch(()=>{});return reply(json,{error:message},415)}
