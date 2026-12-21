@@ -1560,14 +1560,19 @@ async function loadTraining(){
   const runs=d.runs||[],modules=d.modules||[];
   $("trainingRows").innerHTML=modules.map(m=>{
    const last=runs.find(r=>r.module_id===m.id),blocked=["SCOUT","RESEARCH"].includes(m.agent_code)&&!researchEnabled;
-   return '<tr><td><strong>'+esc(m.agent_code)+'</strong><br><span class="muted">'+esc(m.agent_name)+'</span><details style="margin-top:6px"><summary>Ver currículo</summary><pre style="white-space:pre-wrap;max-width:420px;max-height:260px;overflow:auto;font-size:11px">'+esc(m.curriculum_json)+'</pre><small>Competências: '+esc(m.competencies_json)+'</small></details></td><td>'+esc(m.domain)+'</td><td><span class="pill '+(m.status==="active"?"green":"amber")+'">'+esc(m.status)+'</span></td><td>'+esc(m.minimum_score)+'/100</td><td>'+(last?esc(last.score)+"/100 · "+esc(last.status):"Sem avaliação")+'</td><td><button class="btn secondary" data-train="'+esc(m.agent_code)+'" '+(blocked?'disabled title="Tavily não configurado; pesquisa real indisponível"':"")+'>'+(blocked?"Tavily indisponível":"Praticar")+'</button></td></tr>';
+   let practiceCases=[];try{const parsed=JSON.parse(m.practice_cases_json||"[]");practiceCases=Array.isArray(parsed)?parsed:[]}catch{}
+   const caseOptions=practiceCases.map((item,index)=>'<option value="'+index+'">'+esc("Caso "+(index+1)+" · "+String(item).slice(0,92))+'</option>').join("")||'<option value="0">Caso padrão</option>';
+   return '<tr><td><strong>'+esc(m.agent_code)+'</strong><br><span class="muted">'+esc(m.agent_name)+'</span><details style="margin-top:6px"><summary>Ver currículo</summary><pre style="white-space:pre-wrap;max-width:420px;max-height:260px;overflow:auto;font-size:11px">'+esc(m.curriculum_json)+'</pre><small>Competências: '+esc(m.competencies_json)+'</small></details></td><td>'+esc(m.domain)+'</td><td><span class="pill '+(m.status==="active"?"green":"amber")+'">'+esc(m.status)+'</span></td><td>'+esc(m.minimum_score)+'/100</td><td>'+(last?esc(last.score)+"/100 · "+esc(last.status):"Sem avaliação")+'</td><td><div style="display:grid;gap:6px;min-width:180px"><select class="field" data-training-case-select="'+esc(m.agent_code)+'">'+caseOptions+'</select><button class="btn secondary" data-train="'+esc(m.agent_code)+'" '+(blocked?'disabled title="Tavily não configurado; pesquisa real indisponível"':"")+'>'+(blocked?"Tavily indisponível":"Praticar caso seleccionado")+'</button></div></td></tr>';
   }).join("")||'<tr><td colspan="6">Sem módulos de formação.</td></tr>';
  }catch(e){$("trainingRows").innerHTML='<tr><td colspan="6">'+esc(e.message)+'</td></tr>'}
 }
 $("trainingRows").addEventListener("click",async e=>{
- const b=e.target.closest("[data-train]");if(!b)return;b.disabled=true;$("trainingResult").textContent="A executar simulação e avaliação independente...";
+ const b=e.target.closest("[data-train]");if(!b)return;
+ const selectedCase=b.parentElement?.querySelector("[data-training-case-select]");
+ const caseIndex=Number(selectedCase?.value||0);
+ b.disabled=true;$("trainingResult").textContent="A executar simulação e avaliação independente...";
  try{
-  const d=await req("/api/admin/training/"+encodeURIComponent(b.dataset.train)+"/practice",{method:"POST",body:JSON.stringify({case_index:0})});
+  const d=await req("/api/admin/training/"+encodeURIComponent(b.dataset.train)+"/practice",{method:"POST",body:JSON.stringify({case_index:caseIndex})});
   $("trainingResult").innerHTML='<strong>'+esc(d.agent_code)+' · '+esc(d.status)+' · '+esc(d.score)+'/100</strong><p>'+esc(d.assessment?.feedback||"Avaliação concluída.")+'</p><p><b>Correcções:</b> '+esc((d.assessment?.corrections||[]).join(" · ")||"Nenhuma indicada")+'</p><details><summary>Entregável da simulação</summary><pre style="white-space:pre-wrap">'+esc(d.deliverable)+'</pre></details><p class="muted">Esta execução não certifica o agente. Certificação e activação requerem revisão independente e aprovação.</p>';
   await loadTraining();
  }catch(err){$("trainingResult").textContent=err.message}
