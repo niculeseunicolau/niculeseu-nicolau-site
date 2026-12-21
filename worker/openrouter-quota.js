@@ -31,6 +31,13 @@ export async function readOpenRouterFreeQuota(env = {}) {
     return { status: "unavailable", reason: "OPENROUTER_QUOTA_HTTP_ERROR", http_status: response.status };
   }
   const data = payload?.data || {};
+  if (data.is_free_tier !== true) {
+    return {
+      status: "blocked",
+      reason: "OPENROUTER_ACCOUNT_NOT_ON_UNPURCHASED_FREE_TIER",
+      free_tier: typeof data.is_free_tier === "boolean" ? data.is_free_tier : null
+    };
+  }
   const daily = data.free_model_daily_requests || {};
   const used = Number(daily.used);
   const limit = Number(daily.limit);
