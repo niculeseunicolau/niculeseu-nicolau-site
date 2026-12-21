@@ -1244,7 +1244,7 @@ async function loadIntegrations(){
    ["WhatsApp Cloud API","",i.whatsapp,"Webhook e envio ainda não implementados","Credenciais ainda não tornam o canal operacional"],
    ["Notion","notion",i.notion,"Pesquisa de páginas autorizadas · somente leitura","Defina NOTION_API_KEY como Worker Secret. A integração não cria, edita nem elimina páginas."]
   ];
-  $("integrationGrid").innerHTML=cards.map(x=>{
+  $("integrationGrid").innerHTML=cards.filter(x=>!["cloudinary","workers_ai"].includes(x[1])||x[2]).map(x=>{
    const modelOptions=i.gemini?.model_test_options||[];
    const selectedModel=i.gemini?.fast_model||"gemini-3.8-flash";
    const modelSelector=x[1]==="gemini"
