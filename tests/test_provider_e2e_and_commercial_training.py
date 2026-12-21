@@ -36,6 +36,7 @@ class ProviderE2EAndCommercialTrainingGuardrails(unittest.TestCase):
         self.assertIn('WORKERS_AI_BILLING_MODE = "unknown"', WRANGLER)
         self.assertIn('WORKERS_AI_PAID_OVERAGE_DISABLED = "false"', WRANGLER)
         self.assertIn("Testar env.AI.run()", ADMIN)
+        self.assertIn('cards.filter(x=>!["cloudinary","workers_ai"].includes(x[1])||x[2])', ADMIN)
 
     def test_commercial_curriculum_is_added_to_existing_training_engine(self):
         self.assertIn('from "./commercial-training.js"', WORKER)
