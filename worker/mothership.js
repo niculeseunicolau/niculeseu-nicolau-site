@@ -275,7 +275,7 @@ export function validateChannelInput(channel, prompt) {
   return { channel: policy.id, input_characters: size, max_input_characters: policy.maxInputCharacters };
 }
 
-export function describeMothershipStatus(env, registry, modelResolver) {
+export function describeMothershipStatus(env, registry, modelResolver, openrouterQuota = null) {
   return {
     name: "PECHOTY MOTHERSHIP CORE",
     mode: "serverless_control_plane",
@@ -286,13 +286,39 @@ export function describeMothershipStatus(env, registry, modelResolver) {
       purpose: policy.purpose,
       max_input_characters: policy.maxInputCharacters,
       max_output_tokens: policy.maxOutputTokens,
-      models: Object.keys(registry).map(provider => ({
-        provider,
-        model: channelModel(policy.id, provider),
-        credential_configured: providerCredentialIsPresent(env, provider),
-        free_only_confirmed: providerBillingIsFree(env, provider),
-        eligible: eligibleProviders(env, policy.id, registry, modelResolver).includes(provider)
-      }))
+      models: Object.keys(registry).map(provider => {
+        const model = typeof modelResolver === "function" ? modelResolver(provider, policy.id) : channelModel(policy.id, provider);
+        const credentialConfigured = providerCredentialIsPresent(env, provider);
+        const freeOnlyConfirmed = providerBillingIsFree(env, provider);
+        const freePriceConfirmed = modelFreeQuotaIsConfirmed(env, provider, policy.id, model);
+        const dataPolicyAllowed = modelDataPolicyIsAllowed(env, provider, policy.id, model);
+        const accountQuotaStatus = provider === "openrouter"
+          ? String(openrouterQuota?.status || "not_checked")
+          : "not_applicable";
+        const accountQuotaReady = provider !== "openrouter"
+          || (accountQuotaStatus === "available" && Number(openrouterQuota?.remaining || 0) > 0);
+        const eligible = credentialConfigured && freeOnlyConfirmed && freePriceConfirmed && dataPolicyAllowed && accountQuotaReady;
+        const blockedReason = !credentialConfigured ? "CREDENTIAL_MISSING"
+          : !freeOnlyConfirmed ? "PROVIDER_FREE_ONLY_POLICY_NOT_CONFIRMED"
+          : !freePriceConfirmed ? "MODEL_FREE_PRICE_NOT_CONFIRMED"
+          : !dataPolicyAllowed ? "MODEL_DATA_POLICY_NOT_ACCEPTED"
+          : !accountQuotaReady ? (accountQuotaStatus === "available" ? "OPENROUTER_FREE_DAILY_QUOTA_EXHAUSTED" : "OPENROUTER_ACCOUNT_QUOTA_NOT_CONFIRMED")
+          : null;
+        return {
+          provider,
+          model,
+          credential_configured: credentialConfigured,
+          free_only_confirmed: freeOnlyConfirmed,
+          free_price_confirmed: freePriceConfirmed,
+          data_policy_allowed: dataPolicyAllowed,
+          account_quota_status: accountQuotaStatus,
+          account_requests_used: provider === "openrouter" && accountQuotaStatus === "available" ? Number(openrouterQuota.used) : null,
+          account_requests_limit: provider === "openrouter" && accountQuotaStatus === "available" ? Number(openrouterQuota.limit) : null,
+          account_requests_remaining: provider === "openrouter" && accountQuotaStatus === "available" ? Number(openrouterQuota.remaining) : null,
+          eligible,
+          blocked_reason: blockedReason
+        };
+      })
     })),
     media_storage: mediaStorageConfigured(env) ? "configured" : "not_configured",
     media_capabilities: {
