@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { modelAllowedForChannel, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, eligibleProviders, describeMothershipStatus } from "../worker/mothership.js";
+import { modelAllowedForChannel, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, eligibleProviders, describeMothershipStatus, openRouterPolicyValue } from "../worker/mothership.js";
 
 test("Groq and Workers AI are no longer eligible for runtime routing",()=>{
  const env={GROQ_API_KEY:"configured",WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",WORKERS_AI_BILLING_MODE:"free",WORKERS_AI_PLAN_FREE_CONFIRMED:"true",WORKERS_AI_PAID_OVERAGE_DISABLED:"true"};
@@ -191,4 +191,44 @@ test("Mothership status uses live OpenRouter account quota, not only static poli
  const blocked=unconfirmed.channels.find(channel=>channel.id==="standard").models[0];
  assert.equal(blocked.eligible,false);
  assert.equal(blocked.blocked_reason,"OPENROUTER_ACCOUNT_QUOTA_NOT_CONFIRMED");
+});
+
+
+test("Grouped OpenRouter Worker policy JSON preserves all free and privacy guards",()=>{
+ const env={
+  OPENROUTER_POLICY_JSON:JSON.stringify({
+   billing_mode:"free",
+   free_quota_confirmed:true,
+   paid_overage_disabled:true,
+   standard_model_free_confirmed:true,
+   advanced_model_free_confirmed:true,
+   standard_zdr_confirmed:true,
+   nemotron_data_policy_accepted:false,
+   daily_limit:40,
+   rpm_limit:15
+  })
+ };
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_BILLING_MODE"),"free");
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_FREE_QUOTA_CONFIRMED"),"true");
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_PAID_OVERAGE_DISABLED"),"true");
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_MODEL_GLM_53_FREE_CONFIRMED"),"true");
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_MODEL_NEMOTRON_3_ULTRA_FREE_CONFIRMED"),"true");
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_STANDARD_ZDR_CONFIRMED"),"true");
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_NEMOTRON_DATA_POLICY_ACCEPTED"),"false");
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_DAILY_LIMIT"),"40");
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_RPM_LIMIT"),"15");
+ assert.equal(providerBillingIsFree(env,"openrouter"),true);
+ assert.equal(modelFreeQuotaIsConfirmed(env,"openrouter","standard","z-ai/glm-5.3:free"),true);
+ assert.equal(modelDataPolicyIsAllowed(env,"openrouter","standard","z-ai/glm-5.3:free"),true);
+ assert.equal(modelFreeQuotaIsConfirmed(env,"openrouter","advanced","nvidia/nemotron-3-ultra-550b-a55b:free"),true);
+ assert.equal(modelDataPolicyIsAllowed(env,"openrouter","advanced","nvidia/nemotron-3-ultra-550b-a55b:free"),false);
+ assert.equal(modelDataPolicyIsAllowed(env,"openrouter","advanced","nvidia/nemotron-3-ultra-550b-a55b:free","public_only"),true);
+});
+
+test("Malformed grouped OpenRouter policy fails closed",()=>{
+ const env={OPENROUTER_POLICY_JSON:"not-json"};
+ assert.equal(providerBillingIsFree(env,"openrouter"),false);
+ assert.equal(modelFreeQuotaIsConfirmed(env,"openrouter","standard","z-ai/glm-5.3:free"),false);
+ assert.equal(modelDataPolicyIsAllowed(env,"openrouter","standard","z-ai/glm-5.3:free"),false);
+ assert.equal(openRouterPolicyValue(env,"OPENROUTER_DAILY_LIMIT"),undefined);
 });
