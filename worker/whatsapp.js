@@ -1,5 +1,25 @@
 const encoder = new TextEncoder();
 
+/**
+ * Resolve WhatsApp webhook credentials from one JSON secret or legacy
+ * individual secrets. Never returns or logs credential material elsewhere.
+ */
+export function resolveWhatsAppWebhookSecrets(env = {}) {
+  let bundled = {};
+  const raw = String(env.WHATSAPP_WEBHOOK_SECRETS_JSON || "");
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) bundled = parsed;
+    } catch {
+      bundled = {};
+    }
+  }
+  const appSecret = String(env.WHATSAPP_APP_SECRET || bundled.app_secret || "");
+  const verifyToken = String(env.WHATSAPP_VERIFY_TOKEN || bundled.verify_token || "");
+  return { appSecret, verifyToken, configured: Boolean(appSecret && verifyToken) };
+}
+
 function constantTimeTextEqual(left, right) {
   const a = String(left || "");
   const b = String(right || "");
