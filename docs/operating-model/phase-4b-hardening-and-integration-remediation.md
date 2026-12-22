@@ -1,8 +1,8 @@
 # Fase 4B — endurecimento de sessões e desbloqueio seguro de integrações
 
 **Snapshot de auditoria:** 22 de Dezembro de 2026.  
-**Estado:** remediação local implementada e em validação; ainda não publicada nesta revisão.  
-**Base de produção:** Fase 3 certificada; Worker versão 326, Pages publicado no commit `23c61334d3c7db9c805d06f9b168f64ac55b7489`.  
+**Estado:** Fase 4B publicada no Worker versão 329 (100% do tráfego) e integrada em `main`; CI e smoke tests HTTP passaram.
+**Base de produção:** commit `58a61acb6859a07a83c04e1a21b51aa9d0a30194`; Pages deployment `05ac50c6-ef50-47f5-b626-b5a8a808ec0c`; Worker deployment `1a94f5a4-dcec-4fba-90e4-4606124cae52`.
 **Regra:** zero custos não aprovados, menor privilégio, falhar em segurança e reversão documentada.
 
 Este documento complementa a descrição histórica de `phase-4b-security-access-control.md`. O estado histórico da implementação não substitui a fotografia de produção nem os testes da revisão actual.
@@ -13,8 +13,8 @@ Leitura D1 efectuada sem alterações aos dados:
 
 - 1 utilizador `founder`, activo, com MFA activado.
 - Matriz `role_permissions`: 39 permissões de Fundador, 22 de Operador e 11 de Auditor activadas. A existência de permissões não significa que existam contas de Operador/Auditor: não existem contas activas desses papéis nesta fotografia.
-- 12 linhas em `admin_sessions`; 9 têm identidade associada, MFA validado e sessão não expirada/não revogada.
-- 3 sessões ainda não expiradas não têm identidade associada. O validador anterior usava `LEFT JOIN` e só exigia MFA quando `user_id` não era nulo. Isto permitia que uma sessão sem identidade passasse essa condição.
+- 12 linhas históricas em `admin_sessions`; 9 sessões recentes (últimos 7 dias) passam o novo controlo: identidade associada, utilizador activo, MFA activado e verificado, papel actual igual ao papel da sessão e sessão não revogada.
+- 3 registos antigos sem identidade continuam no histórico. Não passam o requisito de identidade; no estado observado também não são recentes e já falham o limite de inactividade de 7 dias. Não foram apagados nem revogados em massa. O validador anterior só exigia MFA quando `user_id` não era nulo, pelo que a nova verificação fecha explicitamente essa lacuna.
 - 78 eventos em `security_audit_log` no período observado. Os eventos de falha/recusa são registos de controlo e não devem ser classificados automaticamente como intrusão.
 - 10 códigos MFA de recuperação não utilizados; nenhum pedido de recuperação de palavra-passe pendente na consulta de auditoria.
 - 0 workspaces activos e 0 canais WhatsApp registados.
@@ -29,7 +29,7 @@ O Worker passa a exigir cumulativamente:
 4. `mfa_verified = 1` na identidade associada à sessão;
 5. papel guardado na sessão igual ao papel actual da conta e pertencente ao conjunto `founder`, `operator` ou `auditor`.
 
-A criação de sessões também recusa chamadas sem `user_id` e prova MFA. As três sessões históricas sem identidade deixam de autenticar e recebem 401; não são apagadas nem alteradas na base de dados. As nove sessões com identidade/MFA não são revogadas. Uma reversão do código reabriria a condição antiga, por isso qualquer rollback de emergência deve manter a correcção de sessão ou aplicar uma revogação explícita dos hashes órfãos após nova cópia de segurança e confirmação do Fundador.
+A criação de sessões também recusa chamadas sem `user_id` e prova MFA. Os três registos históricos sem identidade não passam a validação e permanecem intactos na base de dados; as nove sessões recentes que passam a nova regra permanecem elegíveis. Não foi testado um cookie válido por HTTP nesta auditoria; o teste HTTP sem cookie devolveu 401. A verificação D1 confirma que nove registos recentes satisfazem integralmente a condição usada pelo Worker. Uma reversão do código reabriria a condição antiga, por isso qualquer rollback de emergência deve manter a correcção de sessão ou aplicar uma revogação explícita dos hashes órfãos após nova cópia de segurança e confirmação do Fundador.
 
 ## 2. Inventário de Secrets — nomes, não valores
 
@@ -39,7 +39,7 @@ Nomes presentes: `ADMIN_TOKEN`, `B2_APPLICATION_KEY`, `B2_KEY_ID`, `CLOUDINARY_A
 
 O par WhatsApp ainda está ausente. Para respeitar o limite de bindings, esta revisão acrescenta suporte a um único Secret `WHATSAPP_WEBHOOK_SECRETS_JSON`, com objecto JSON contendo `app_secret` e `verify_token`. Os dois nomes legados `WHATSAPP_APP_SECRET` e `WHATSAPP_VERIFY_TOKEN` continuam compatíveis, mas não são necessários quando o Secret agregado está presente.
 
-Antes desta revisão, o Worker tinha 53 variáveis simples e 11 Secrets = 64 entradas. A inspecção de referências de runtime encontrou duas variáveis sem utilização no código: `GEMINI_MODEL` e `NANOBANANA_MODEL`. Foram retiradas de `wrangler.toml`; a configuração passa a 51 variáveis + 11 Secrets = 62. Isto liberta duas posições. Com o Secret agregado `WHATSAPP_WEBHOOK_SECRETS_JSON`, a activação WhatsApp consome apenas uma (51 variáveis + 12 Secrets = 63), deixando uma posição para a futura chave B2 read-only `B2_ACCOUNT_AUDIT_CREDENTIALS_JSON` (51 + 13 = 64). Esta segunda chave deve conter `keyId` e `applicationKey` de uma aplicação separada com permissões de inventário read-only. A contagem de 62 é local até existir deploy confirmado; a produção continua com a configuração anterior enquanto a revisão não for publicada.
+Antes desta revisão, o Worker tinha 53 variáveis simples e 11 Secrets = 64 entradas. A inspecção de referências de runtime encontrou duas variáveis sem utilização no código: `GEMINI_MODEL` e `NANOBANANA_MODEL`. Foram retiradas de `wrangler.toml`; a configuração passa a 51 variáveis + 11 Secrets = 62. Isto liberta duas posições. Com o Secret agregado `WHATSAPP_WEBHOOK_SECRETS_JSON`, a activação WhatsApp consome apenas uma (51 variáveis + 12 Secrets = 63), deixando uma posição para a futura chave B2 read-only `B2_ACCOUNT_AUDIT_CREDENTIALS_JSON` (51 + 13 = 64). Esta segunda chave deve conter `keyId` e `applicationKey` de uma aplicação separada com permissões de inventário read-only. A versão 329 em produção foi inspeccionada: 51 variáveis, 11 Secrets e os bindings D1/AI preservados. A configuração está publicada com 62 entradas variáveis+Secrets.
 
 Não foi feita rotação de credenciais nesta revisão. Uma rotação do `ADMIN_TOKEN` exige primeiro um plano de re-encriptação dos segredos MFA cifrados, porque o token é material de derivação da chave; não deve ser rodado isoladamente.
 
@@ -124,3 +124,20 @@ A chave e o identificador da integração estão presentes. O teste de identidad
 - Backblaze capabilities de chaves: https://www.backblaze.com/docs/cloud-storage-application-key-capabilities
 - Backblaze listar versões de ficheiros: https://www.backblaze.com/apidocs/b2-list-file-versions
 - Cloudflare configuração de Secrets requeridos: https://developers.cloudflare.com/workers/wrangler/configuration/#secrets-configuration-property
+
+## 11. Evidência final de publicação e HTTP — 22-12-2026
+
+- GitHub PR `#155` integrada em `main` no commit `58a61acb6859a07a83c04e1a21b51aa9d0a30194`; CI `51040958294` terminou `success`.
+- Cloudflare Pages deployment `05ac50c6-ef50-47f5-b626-b5a8a808ec0c`, URL `https://05ac50c6.niculeseu-nicolau-site.pages.dev`, estado `success`.
+- Worker version `329`, ID `36a11d95-e0b0-41c6-9880-453031f9bafc`, deployment `1a94f5a4-dcec-4fba-90e4-4606124cae52`, `100%` do tráfego.
+- Bundle principal: 744.584 bytes; SHA-256 `83b7698efc95766d6aeb985129e46845e16c8562c834cc0036853b09bce7d1a4`.
+- Bindings inspeccionados sem ler valores secretos: 51 `plain_text`, 11 `secret_text`, 1 D1 e 1 AI. As duas variáveis obsoletas `GEMINI_MODEL` e `NANOBANANA_MODEL` não existem nesta versão.
+- `GET /health`: HTTP `200`, corpo exacto `{"status":"ok"}`. Não expõe estado interno, nomes de provedores ou configurações.
+- `GET /api/auth/session` sem cookie e com origem oficial: HTTP `401`, `{"authenticated":false}`.
+- Mesma rota com origem `https://attacker.invalid`: HTTP `403`, `{"error":"Origin not allowed."}`.
+- `OPTIONS /api/auth/session` a partir da origem oficial: HTTP `204`.
+- A autenticação positiva com cookie de Fundador não foi simulada nem testada com credenciais nesta revisão. A D1 confirmou 9 sessões recentes que satisfazem integralmente o novo gate; o Fundador deve confirmar a entrada normal no escritório.
+
+## 12. Pontos pendentes de activação
+
+A Fase 4B de segurança foi publicada, mas a activação comercial das integrações não é declarada concluída: WhatsApp aguarda `WHATSAPP_WEBHOOK_SECRETS_JSON`, workspace real e Phone Number ID; B2 aguarda `B2_ACCOUNT_AUDIT_CREDENTIALS_JSON` read-only e inventário global de versões; Notion aguarda pesquisa/leitura real de página partilhada; Tavily keyless está disponível, mas a chave da conta permanece bloqueada; Workers AI, OpenRouter e Nano Banana permanecem bloqueados até confirmação de custo/overage. Gemini e Z.AI mantêm as atestações configuradas pelo Fundador.
