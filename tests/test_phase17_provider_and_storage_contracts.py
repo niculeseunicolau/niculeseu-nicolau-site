@@ -7,82 +7,37 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 class Phase17ProviderAndStorageContracts(unittest.TestCase):
-    def test_only_documented_free_models_are_enabled_and_paid_paths_fail_closed(self):
+    def test_only_attested_free_models_are_enabled_and_paid_paths_fail_closed(self):
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
-        for flag in (
-            'ZAI_FREE_QUOTA_CONFIRMED = "true"',
-            'ZAI_BILLING_MODE = "free"',
-            'ZAI_PAID_OVERAGE_DISABLED = "true"',
-            'ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "true"',
-            'ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "true"',
-            'ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED = "true"',
-            'GEMINI_FREE_QUOTA_CONFIRMED = "true"',
-            'GEMINI_BILLING_MODE = "free"',
-            'GEMINI_PAID_OVERAGE_DISABLED = "true"',
-            'GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "true"',
-            'GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED = "true"',
-            'GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED = "true"',
-            'GEMINI_TTS_FREE_QUOTA_CONFIRMED = "true"',
-            'GEMINI_TTS_BILLING_MODE = "free"',
-            'GEMINI_TTS_PAID_OVERAGE_DISABLED = "true"',
-            'GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED = "true"',
-
-
-
-
-
-
-
-
-
-            'TAVILY_FREE_QUOTA_CONFIRMED = "false"',
-            'TAVILY_PAID_OVERAGE_DISABLED = "false"',
-            'NANOBANANA_IMAGE_ENABLED = "false"',
-            'NANOBANANA_FREE_CREDITS_CONFIRMED = "false"',
-        ):
-            self.assertIn(flag, wrangler)
-        self.assertNotIn("GROQ_", wrangler)
-        for flag in (
-            'WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"',
-            'WORKERS_AI_BILLING_MODE = "unknown"',
-            'WORKERS_AI_PAID_OVERAGE_DISABLED = "false"',
-        ):
-            self.assertIn(flag, wrangler)
-        self.assertNotIn("WORKERS_AI_", (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8"))
-        production, preview = wrangler.split("[previews.vars]", 1)
-        self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "true"', production)
-        self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "false"', preview)
-        self.assertIn('GEMINI_TTS_FREE_QUOTA_CONFIRMED = "false"', preview)
-        self.assertIn('GEMINI_TTS_PAID_OVERAGE_DISABLED = "false"', preview)
-        self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "true"', production)
-        self.assertIn('ZAI_FREE_QUOTA_CONFIRMED = "false"', preview)
-        self.assertIn('OPENROUTER_POLICY_JSON = ', production)
-        self.assertIn('OPENROUTER_POLICY_JSON = ', preview)
         parsed = tomllib.loads(wrangler)
-        openrouter_production = json.loads(parsed["vars"]["OPENROUTER_POLICY_JSON"])
-        openrouter_preview = json.loads(parsed["previews"]["vars"]["OPENROUTER_POLICY_JSON"])
-        self.assertEqual(openrouter_production, {
-            "billing_mode": "free",
-            "free_quota_confirmed": True,
-            "paid_overage_disabled": True,
-            "standard_model_free_confirmed": True,
-            "advanced_model_free_confirmed": True,
-            "standard_zdr_confirmed": True,
-            "nemotron_data_policy_accepted": False,
-            "daily_limit": 40,
-            "rpm_limit": 15,
-        })
-        self.assertEqual(openrouter_preview["billing_mode"], "unknown")
-        self.assertFalse(openrouter_preview["free_quota_confirmed"])
-        self.assertFalse(openrouter_preview["paid_overage_disabled"])
-        self.assertFalse(openrouter_preview["standard_zdr_confirmed"])
-        self.assertFalse(openrouter_preview["nemotron_data_policy_accepted"])
-        self.assertEqual(openrouter_preview["daily_limit"], 40)
-        self.assertEqual(openrouter_preview["rpm_limit"], 15)
-
-
-
-
+        production = parsed["vars"]
+        preview = parsed["previews"]["vars"]
+        provider_flags = ("ZAI_FREE_QUOTA_CONFIRMED", "ZAI_PAID_OVERAGE_DISABLED", "ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED", "ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED", "ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED", "GEMINI_FREE_QUOTA_CONFIRMED", "GEMINI_PAID_OVERAGE_DISABLED", "GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED", "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED", "GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED", "GEMINI_TTS_FREE_QUOTA_CONFIRMED", "GEMINI_TTS_PAID_OVERAGE_DISABLED")
+        for key in provider_flags:
+            self.assertEqual(production.get(key), "true", key)
+            self.assertEqual(preview.get(key), "false", key)
+        self.assertEqual(production.get("GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"), "false")
+        self.assertEqual(preview.get("GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED"), "false")
+        for key in ("ZAI_BILLING_MODE", "GEMINI_BILLING_MODE", "GEMINI_TTS_BILLING_MODE"):
+            self.assertEqual(production.get(key), "free", key)
+            self.assertEqual(preview.get(key), "unknown", key)
+        self.assertEqual(production.get("WORKERS_AI_FREE_QUOTA_CONFIRMED"), "false")
+        self.assertEqual(production.get("WORKERS_AI_PAID_OVERAGE_DISABLED"), "false")
+        self.assertEqual(production.get("WORKERS_AI_BILLING_MODE"), "unknown")
+        for key in ("WORKERS_AI_FREE_QUOTA_CONFIRMED", "WORKERS_AI_PAID_OVERAGE_DISABLED"):
+            self.assertEqual(preview.get(key), "false", key)
+        self.assertEqual(preview.get("WORKERS_AI_BILLING_MODE"), "unknown")
+        self.assertNotIn("GROQ_", wrangler)
+        for key in ("OPENROUTER_POLICY_JSON",):
+            prod_policy=json.loads(production[key]); preview_policy=json.loads(preview[key])
+            for policy in (prod_policy,preview_policy):
+                self.assertEqual(policy["billing_mode"], "unknown")
+                self.assertFalse(policy["free_quota_confirmed"])
+                self.assertFalse(policy["paid_overage_disabled"])
+                self.assertFalse(policy["standard_model_free_confirmed"])
+                self.assertFalse(policy["advanced_model_free_confirmed"])
+                self.assertFalse(policy["standard_zdr_confirmed"])
+        self.assertNotIn("WORKERS_AI_", (ROOT / "worker" / "mothership.js").read_text(encoding="utf-8"))
 
     def test_audio_transcription_is_not_silently_sent_to_paid_provider(self):
         library = (ROOT / "worker/media-library.js").read_text(encoding="utf-8")
@@ -102,18 +57,21 @@ class Phase17ProviderAndStorageContracts(unittest.TestCase):
         self.assertIn('bucket privado `pechoty2`', docs)
         self.assertIn('B2_KEY_ID', docs)
 
-    def test_backblaze_diagnostic_can_run_without_switching_primary_r2_storage(self):
+    def test_backblaze_diagnostic_is_read_only_and_does_not_mutate_bucket_objects(self):
         worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
         self.assertIn("createBackblazeB2Adapter, hasBackblazeB2Config", worker)
-        diagnostic = worker.split('if(provider==="backblaze_b2"){', 1)[1].split('if(provider==="tavily"){', 1)[0]
+        diagnostic = worker.split('if(provider==="backblaze_b2"){', 1)[1].split('if(provider==="cloudinary"){', 1)[0]
         self.assertIn("if(!hasBackblazeB2Config(env))", diagnostic)
+        self.assertIn("getB2VersionedStorageUsage(env)", diagnostic)
         self.assertIn("const bucket=createBackblazeB2Adapter(env)", diagnostic)
-        self.assertIn("await bucket.put(putKey", diagnostic)
-        self.assertIn("await bucket.createMultipartUpload(multipartKey", diagnostic)
-        self.assertIn("await bucket.delete(putKey)", diagnostic)
-        self.assertIn("await bucket.delete(multipartKey)", diagnostic)
+        self.assertIn("await bucket.head(String(asset.object_key||\"\"))", diagnostic)
+        self.assertIn("await bucket.get(String(asset.object_key||\"\"),{range:{offset:0,length:1}})", diagnostic)
+        self.assertIn('write_status:"not_tested"', diagnostic)
+        self.assertIn('delete_status:"not_tested"', diagnostic)
+        self.assertIn("Nenhum objecto foi criado, alterado ou eliminado.", diagnostic)
+        self.assertNotIn("bucket.put(", diagnostic)
+        self.assertNotIn("bucket.delete(", diagnostic)
         self.assertNotIn("env.MEDIA_BUCKET||", diagnostic)
-        self.assertIn("temporary_objects_removed", diagnostic)
 
     def test_qwen_is_not_registered_in_worker_runtime(self):
         for path in (ROOT / "worker").glob("*.js"):

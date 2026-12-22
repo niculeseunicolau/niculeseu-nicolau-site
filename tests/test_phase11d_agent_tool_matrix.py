@@ -44,7 +44,8 @@ for (const code of agents) {
     def test_admin_mothership_endpoint_exposes_the_role_level_matrix(self):
         source = WORKER.read_text(encoding="utf-8")
         self.assertIn("AGENT_TOOL_CAPABILITY_MATRIX", source)
-        self.assertIn("agent_tool_capabilities:AGENT_TOOL_CAPABILITY_MATRIX", source)
+        self.assertIn("agentToolCapabilities={...AGENT_TOOL_CAPABILITY_MATRIX}", source)
+        self.assertIn("agent_tool_capabilities:agentToolCapabilities", source)
 
     def test_matrix_is_explicitly_not_a_runtime_grant_or_provider_readiness_claim(self):
         source = MOTHERSHIP.read_text(encoding="utf-8")

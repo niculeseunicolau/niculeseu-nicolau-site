@@ -10,7 +10,7 @@ A API tinha uma única credencial administrativa e aplicava a mesma verificaçã
 
 ## 2. Identidade e sessões
 
-- A credencial `ADMIN_TOKEN` continua exclusivamente no Worker Secret.
+- A credencial `ADMIN_TOKEN` continua exclusivamente no Worker Secret. É utilizada como material de derivação da chave de cifragem MFA; o login legado apenas por token está desactivado por defeito (`FOUNDER_LEGACY_LOGIN_ENABLED=false`), e as contas Founder/operador exigem email, palavra-passe e MFA. A versão de produção só receberá este gate após validação e publicação autorizada.
 - Cada sessão continua a usar token aleatório e apenas o hash SHA-256 é persistido.
 - `admin_session_controls` associa a sessão a um papel e permite revogação sem alterar a tabela histórica `admin_sessions`.
 - Sessões antigas são reconciliadas como `founder`, preservando o acesso existente.

@@ -77,6 +77,14 @@ Produzem pesquisa, análises, rascunhos e recomendações dentro das competênci
 - Os 12 módulos empresariais permanecem em rascunho até exercício, avaliação e aprovação. O módulo pessoal mantém a sua identidade e âmbito separado.
 - O currículo adicionado não activa ferramentas, automatizações, campanhas, orçamento nem integração externa.
 
+## Aprovação e activação do currículo
+
+A interface de Formação disponibiliza dois passos distintos, exclusivos do Fundador:
+1. **Aprovar currículo:** apenas depois de existir uma avaliação mais recente com estado aprovado, nota igual ou superior ao mínimo do módulo, ausência explícita de falha crítica e avaliador de fornecedor diferente do fornecedor usado no exercício.
+2. **Activar currículo:** apenas depois da aprovação anterior e mantendo a mesma exigência de avaliação independente válida.
+
+A decisão fica registada em `approved_by`, `approved_at`, no estado do módulo e no histórico de eventos. Uma simulação isolada não activa o currículo; a decisão do Fundador é obrigatória. O sistema não declara certificação profissional externa nem concede permissões de ferramentas através desta aprovação.
+
 ## Critérios para declarar formação operacional
 
 1. Exercícios práticos executados com os providers autorizados e sem fallback pago.
@@ -84,3 +92,15 @@ Produzem pesquisa, análises, rascunhos e recomendações dentro das competênci
 3. Correcções críticas concluídas e nova avaliação aprovada.
 4. Currículo e evidências registados na D1; estados de módulo alterados apenas após validação do Fundador.
 5. Nenhuma execução externa sensível sem aprovação específica.
+
+## Aplicação no trabalho normal dos agentes
+
+O contrato comercial específico de cada função é incluído no contexto normal de execução, não apenas nos exercícios de formação. Cada agente recebe missão, aplicações, limites de autoridade, política de medição, gates de aprovação e falhas críticas relevantes para a sua função. Os 12 agentes empresariais recebem o âmbito comercial da Pechoty; `FOUNDER_ADVISOR` recebe um contrato separado, limitado à actividade pessoal do Fundador.
+
+Este contexto operacional não equivale a currículo certificado. A certificação continua dependente de exercício, avaliação independente, nota mínima e decisão do Fundador.
+
+## Objectivos por função e metas mensuráveis
+
+Cada perfil recebe objectivos operacionais próprios no contexto normal de execução: MOTHER consolida o scorecard comercial e coordena o fluxo entre agentes; SCOUT e RESEARCH validam procura e oportunidades; MARKETING e CREATOR trabalham aquisição e conversão; SALES qualifica e conduz propostas; PRODUCER e OPERATIONS asseguram viabilidade e entrega; ANALYST mede economia unitária; SUPPORT e COMMUNITY protegem adopção e retenção; ADMIN mantém a integridade documental; FOUNDER_ADVISOR trabalha exclusivamente oportunidades pessoais.
+
+O sistema não inventa quotas, metas de receita, volume de leads ou percentagens. Cada indicador começa com `target_value=null` e `baseline_required`; o valor-alvo só é definido depois de existir baseline real, capacidade de entrega e aprovação do Fundador. Os objectivos são direcção de trabalho, não resultados observados.

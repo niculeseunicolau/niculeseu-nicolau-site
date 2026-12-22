@@ -108,8 +108,11 @@ export function normalizeExecutionChannel(value) {
 export function resolveExecutionChannel({ requestedChannel, agentCode, modelClass, title, description } = {}) {
   const explicit = normalizeExecutionChannel(requestedChannel);
   const code = String(agentCode || "").trim().toUpperCase();
+  if (!AGENT_CAPABILITY_MATRIX[code]) {
+    throw new Error("AGENT_PROFILE_NOT_REGISTERED: " + (code || "unknown"));
+  }
   if (explicit) {
-    if (!AGENT_CAPABILITY_MATRIX[code]?.includes(explicit)) {
+    if (!AGENT_CAPABILITY_MATRIX[code].includes(explicit)) {
       throw new Error("AGENT_CHANNEL_NOT_AUTHORIZED: " + code + ":" + explicit);
     }
     return explicit;
@@ -247,10 +250,29 @@ export function modelAllowedForChannel(channel, provider, model) {
     return value === expected;
   }
   if (provider === "zai") {
-    return ["glm-4.7-flash", "glm-4.5-flash"].includes(value);
+    return value === expected;
   }
   if (provider === "openrouter") return lane === "standard" ? value === "z-ai/glm-5.3:free" : value === "nvidia/nemotron-3-ultra-550b-a55b:free";
   return false;
+}
+
+export function buildGeminiModelTestOptions(env) {
+  return [
+    { model: "gemini-3.5-flash-lite", channel: "standard" },
+    { model: "gemini-3.8-flash", channel: "advanced" }
+  ].map(option => {
+    const configured = providerCredentialIsPresent(env, "gemini");
+    const freeOnly = providerBillingIsFree(env, "gemini");
+    const allowed = modelAllowedForChannel(option.channel, "gemini", option.model);
+    const freeQuotaConfirmed = modelFreeQuotaIsConfirmed(env, "gemini", option.channel, option.model);
+    const eligible = configured && freeOnly && allowed && freeQuotaConfirmed;
+    const blockedReason = !configured ? "GEMINI_API_KEY_MISSING"
+      : !freeOnly ? "GEMINI_FREE_ONLY_POLICY_NOT_CONFIRMED"
+      : !allowed ? "MODEL_NOT_ALLOWED_FOR_CHANNEL"
+      : !freeQuotaConfirmed ? "MODEL_FREE_QUOTA_NOT_CONFIRMED"
+      : null;
+    return { ...option, free_quota_confirmed: freeQuotaConfirmed, eligible, blocked_reason: blockedReason };
+  });
 }
 
 export function providerCredentialIsPresent(env, provider) {

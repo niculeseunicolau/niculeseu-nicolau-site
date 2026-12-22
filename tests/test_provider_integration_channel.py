@@ -29,7 +29,7 @@ class ProviderIntegrationChannelTests(unittest.TestCase):
         self.assertIn("data-provider-model-select=\"'+x[1]+'", ADMIN)
         self.assertIn('["OpenRouter · Free","openrouter",i.openrouter', ADMIN)
         self.assertIn('model_test_options:geminiModelTestOptions', WORKER)
-        self.assertIn('free_model_daily_requests:openrouterQuota.status==="available"?', WORKER)
+        self.assertIn('free_model_daily_requests:quota.status==="available"?', WORKER)
         self.assertIn('model_test_options:[', WORKER)
         self.assertIn('NVIDIA Free: pedidos registados', WORKER)
 

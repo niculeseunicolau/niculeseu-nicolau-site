@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } from "../worker/commercial-training.js";
+import { buildCommercialExecutionContract, getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } from "../worker/commercial-training.js";
 
 const ROLES = [
   "ADMIN", "ANALYST", "COMMUNITY", "CREATOR", "FOUNDER_ADVISOR", "MARKETING",
@@ -46,4 +46,23 @@ test("commercial KPI definitions distinguish revenue, margin, CAC and ROAS", () 
 test("unknown role does not receive a fabricated commercial curriculum", () => {
   assert.equal(getCommercialGrowthCurriculum("UNKNOWN"), null);
   assert.equal(getCommercialGrowthPracticeCase("UNKNOWN"), null);
+});
+
+test("role-specific commercial execution contracts are available to all business agents and the personal advisor", () => {
+  for (const role of ROLES) {
+    const contract = buildCommercialExecutionContract(role);
+    assert.ok(contract, role + " has an execution contract");
+    assert.match(contract, /DIRECÇÃO COMERCIAL E MONETIZAÇÃO/);
+    assert.match(contract, /OBJECTIVOS DE NEGÓCIO DA FUNÇÃO/);
+    assert.match(contract, /target_value=null/);
+    assert.match(contract, /Vendas e negociação/);
+    assert.match(contract, /Monetização e desenvolvimento de negócio/);
+    assert.match(contract, /DEFINIÇÕES DE INDICADORES/);
+    assert.match(contract, /GATES DE APROVAÇÃO/);
+    assert.match(contract, /FALHAS CRÍTICAS A EVITAR/);
+  }
+  assert.match(buildCommercialExecutionContract("FOUNDER_ADVISOR"), /âmbito pessoal/);
+  assert.match(buildCommercialExecutionContract("MOTHER"), /autoridade de orquestração empresarial/);
+  assert.ok(getCommercialGrowthCurriculum("MOTHER").business_objectives.length >= 3);
+  assert.match(getCommercialGrowthCurriculum("MOTHER").target_policy, /baseline real/);
 });

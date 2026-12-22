@@ -1,9 +1,9 @@
 # Pechoty Entertainment — Arquitectura Operacional dos Agentes (Fase 2)
 
-**Estado:** proposta arquitectural para validação do Fundador  
-**Pré-requisito:** Fase 1 — modelo organizacional e operacional, integrada na branch principal.  
-**Âmbito:** identidade funcional dos agentes, autoridade, especializações, colaboração, memória, avaliação e regras de execução.  
-**Fora do âmbito:** provisionamento de agentes, criação/alteração de tabelas, filas, automações, credenciais ou integrações. Esses elementos só serão definidos na Fase 3, depois da aprovação desta arquitectura.
+**Estado:** APROVADA PELO FUNDADOR · FASE 2 ENCERRADA (21-12-2026)
+**Pré-requisito:** Fase 1 — modelo organizacional e operacional concluída.
+**Âmbito:** identidade funcional dos agentes, autoridade, especializações, colaboração, memória, avaliação e regras de execução.
+**Decisão de dimensionamento:** exactamente 12 agentes empresariais, mais o `FOUNDER_ADVISOR` pessoal e isolado. As especializações abaixo são competências e domínios de trabalho distribuídos pelos agentes existentes, não identidades adicionais. A Fase 3 traduz esta arquitectura em runtime, dados, permissões, execução e integrações, sem duplicar agentes.
 
 ---
 
@@ -13,7 +13,7 @@
 2. A IA Mãe coordena o sistema. Não executa obrigatoriamente todo o trabalho nem substitui especialistas.
 3. Cada tarefa tem **um único agente responsável**. Colaboradores, revisor e aprovador são papéis separados e explícitos.
 4. Marketing e Vendas são equipas multidisciplinares. Cada uma começa com especializações distintas; não se presume que um único agente consiga pesquisar, planear, produzir, executar e avaliar tudo com qualidade.
-5. Os papéis descritos neste documento são capacidades lógicas. O número de instâncias activas será decidido pela carga, simultaneidade, risco e custo operacional. Não existe quota fixa de agentes.
+5. A equipa empresarial mantém exactamente 12 agentes: `MOTHER`, `SCOUT`, `RESEARCH`, `ANALYST`, `MARKETING`, `CREATOR`, `SALES`, `SUPPORT`, `COMMUNITY`, `PRODUCER`, `OPERATIONS` e `ADMIN`. O `FOUNDER_ADVISOR` é uma instância pessoal adicional, exclusiva do Fundador, e não integra o roster empresarial. Não criar agentes adicionais para representar competências.
 6. Os agentes não podem aprovar o próprio trabalho quando a tarefa exige revisão independente.
 7. Nenhum agente pode publicar, assumir compromissos externos, assinar contratos, efectuar pagamentos, contratar serviços ou alterar credenciais sem autorização humana específica.
 8. Modelos e fornecedores são substituíveis. A identidade, memória, regras, permissões e histórico do agente não podem depender de um único modelo.
@@ -60,7 +60,7 @@ Não pode:
 
 ## 3. Equipas e perfis funcionais
 
-Os perfis seguintes definem especializações necessárias. A criação de instâncias separadas depende de volume e simultaneidade. Um agente pode acumular funções de baixo risco apenas quando as competências são compatíveis e não existe conflito entre execução e revisão.
+Os perfis seguintes definem domínios de competência e especializações necessárias, não novos agentes. As competências são mapeadas para os 12 agentes existentes; revisão e aprovação continuam a ser papéis separados. Um agente pode acumular funções compatíveis, mas nunca pode aprovar o próprio trabalho quando a revisão independente é exigida.
 
 ### 3.1 Inteligência, Mercado e Estratégia
 
@@ -183,6 +183,25 @@ Nenhum indicador pode ser apresentado como real sem fonte, período, definição
 
 A revisão é independente da execução sempre que o risco o justifique. O revisor pode bloquear a passagem de estado e encaminhar para o Fundador.
 
+### 3.10 Mapa vinculativo dos agentes existentes
+
+| Código | Responsabilidade primária | Competências integradas |
+|---|---|---|
+| `MOTHER` | Direcção, governação e orquestração | Estratégia, triagem, planeamento, delegação, supervisão e escalonamento |
+| `SCOUT` | Inteligência de mercado e oportunidades | Angola/PALOP/global, concorrência, fontes, oportunidades e prospecção documental |
+| `RESEARCH` | Pesquisa aplicada e ideação | Síntese de fontes, validação, ideias, scoring, briefings e prompts |
+| `ANALYST` | Finanças, métricas e análise | Tesouraria analítica, custos, margens, KPI, dados e auditoria de números |
+| `MARKETING` | Marca e crescimento | Posicionamento, campanhas, canais, calendário e análise de crescimento |
+| `CREATOR` | Copywriting e direcção editorial | Textos, guiões, storytelling, prompts e adaptação de conteúdo |
+| `SALES` | Desenvolvimento comercial | Qualificação, propostas preliminares, negociação preparada, pipeline e CRM |
+| `SUPPORT` | Atendimento e resolução | Triagem de pedidos, suporte, resolução e escalonamento |
+| `COMMUNITY` | Redes sociais e comunidade | Escuta social, moderação assistida e rascunhos de resposta por canal |
+| `PRODUCER` | Produção multimédia | Produção audiovisual, edição, áudio e controlo de entregáveis multimédia |
+| `OPERATIONS` | Operações, jurídico e conformidade | Legal Operations, pesquisa jurídica angolana, risco e processos internos |
+| `ADMIN` | Administração e documentação | Gestão documental, recursos, registos e apoio administrativo |
+
+`FOUNDER_ADVISOR` permanece separado: estratégia pessoal, oportunidades e metas do Fundador, com dados pessoais isolados e execução manual iniciada pelo Fundador. Não recebe tarefas empresariais automáticas nem partilha memória pessoal com o roster empresarial.
+
 ## 4. Matriz de colaboração e passagem de trabalho
 
 | Fluxo | Responsável primário | Colaboração obrigatória | Controlo / aprovação |
@@ -293,9 +312,9 @@ Não definir metas numéricas sem uma linha de base real. Criar, dividir, fundir
 
 ## 11. Critérios de aceitação da Fase 2
 
-A Fase 2 só pode ser considerada aprovada quando o Fundador validar:
+A aprovação do Fundador foi dada nesta execução em 21-12-2026. O contrato aceite é:
 - A autoridade e os limites da IA Mãe.
-- As equipas e os perfis especializados necessários.
+- As competências e os perfis especializados distribuídos pelos 12 agentes empresariais, sem criar identidades adicionais.
 - A separação entre execução, revisão e aprovação.
 - Os fluxos de colaboração e as regras de passagem.
 - O contrato obrigatório e o protocolo comum de execução.
@@ -303,6 +322,14 @@ A Fase 2 só pode ser considerada aprovada quando o Fundador validar:
 - A arquitectura de memória e a política de fontes.
 - Os critérios de selecção de modelos e avaliação dos agentes.
 
-## 12. Bloqueio de implementação até aprovação
+## 12. Encerramento da Fase 2 e transição
 
-Este documento não autoriza a criação de agentes, tabelas, filas, cron jobs, workflows, integrações, segredos ou alterações de produção. Depois da aprovação da Fase 2, a Fase 3 deverá traduzir esta arquitectura num desenho técnico único: identidade e registo de agentes, permissões, tarefas, memória, eventos, execução, observabilidade, recuperação de falhas e testes de aceitação. A implementação deve preservar os recursos existentes, evitar duplicações e respeitar a política de custo zero/limites gratuitos aprovada pelo Fundador.
+**Fase 2 encerrada e aprovada pelo Fundador em 21-12-2026.** A autorização é para avançar para a Fase 3 no repositório local autorizado, preservando os 12 agentes empresariais e o `FOUNDER_ADVISOR` pessoal. A aprovação não autoriza por si só alterações em produção, aplicação de migrations D1, alteração de Secrets/billing, activação de fornecedores com custo, publicação externa ou deploy. Esses actos continuam sujeitos às autorizações específicas e aos critérios de segurança da Fase 3.
+
+A Fase 3 concretiza esta arquitectura em runtime, dados, permissões, tarefas, memória, eventos, execução, observabilidade, recuperação de falhas e testes. Deve reutilizar recursos existentes, manter histórico e provar cada capacidade antes de a classificar como operacional.
+
+
+### Evidência de encerramento
+
+- `tests/test_phase2_agent_roster.py`: 3/3 testes aprovados em 21-12-2026; confirma 12 agentes empresariais sem duplicados, `FOUNDER_ADVISOR` separado e mapa documental consistente.
+- Não foram criadas novas identidades de agentes nem alterados dados de produção para encerrar a Fase 2.

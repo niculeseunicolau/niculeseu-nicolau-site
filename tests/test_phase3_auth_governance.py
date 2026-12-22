@@ -1,0 +1,51 @@
+from pathlib import Path
+import tomllib
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class Phase3AuthGovernanceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.worker = (ROOT / "worker/index.js").read_text(encoding="utf-8")
+        cls.admin = (ROOT / "admin.html").read_text(encoding="utf-8")
+        cls.config = tomllib.loads((ROOT / "wrangler.toml").read_text(encoding="utf-8"))
+
+    def test_password_only_founder_legacy_login_is_fail_closed(self):
+        route = self.worker.split('if(url.pathname==="/api/auth/login"', 1)[1].split('if(url.pathname==="/api/auth/logout"', 1)[0]
+        gate = 'FOUNDER_LEGACY_LOGIN_ENABLED||"").trim().toLowerCase()!=="true"'
+        self.assertIn(gate, route)
+        self.assertLess(route.index(gate), route.index('constantEqual(password,env.ADMIN_TOKEN)'))
+        self.assertEqual(self.config["vars"]["FOUNDER_LEGACY_LOGIN_ENABLED"], "false")
+        self.assertEqual(self.config["previews"]["vars"]["FOUNDER_LEGACY_LOGIN_ENABLED"], "false")
+
+    def test_founder_and_operator_account_login_require_totp_or_recovery_code(self):
+        route = self.worker.split('if(loginBody.email){', 1)[1].split('if(String(env.FOUNDER_LEGACY_LOGIN_ENABLED', 1)[0]
+        self.assertIn('user.mfa_enabled)!==1', route)
+        self.assertIn('verifyTotp(secret,code)', route)
+        self.assertIn('tokenHash("recovery:"+code.toUpperCase())', route)
+        self.assertIn('createAdminSession(env,user.role,user.id,user.id,true)', route)
+
+    def test_security_audit_actor_type_preserves_authenticated_non_founder_role(self):
+        audit = self.worker.split("async function logSecurity(env,event){", 1)[1].split("const statuses=", 1)[0]
+        self.assertIn('event.actor_type==="founder"&&event.role&&event.role!=="founder"?event.role', audit)
+        self.assertIn('.bind(uuid(),event.type,actorType,event.actor_id||null,event.role||null', audit)
+
+    def test_document_deletion_uses_destructive_permission_not_read_permission(self):
+        self.assertIn('if(m==="DELETE"&&/^\\/api\\/admin\\/documents\\/[0-9a-f-]{36}$/i.test(path))return "tasks.archive";', self.worker)
+
+    def test_unregistered_admin_routes_and_methods_fail_closed(self):
+        self.assertIn('if(!url.pathname.startsWith("/api/admin/"))return json({error:"Not found."},404);', self.worker)
+        self.assertIn('const requiredPermission=permissionFor(request.method,url.pathname);', self.worker)
+        self.assertIn('if(!requiredPermission||!await hasPermission(env,session.role,requiredPermission)){', self.worker)
+        self.assertIn('reason:requiredPermission||"route_not_registered"', self.worker)
+        self.assertIn('return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);', self.worker)
+
+    def test_login_ui_requires_an_account_email(self):
+        self.assertIn('id="loginEmail" class="field" type="email" autocomplete="username" placeholder="nome@empresa.com" required', self.admin)
+        self.assertNotIn('deixe vazio para o fundador', self.admin.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -39,7 +39,7 @@ Fuso horário: `Africa/Luanda`.
 - Os horários são definidos no código, não editáveis no painel.
 - O Cron de cinco minutos limita a cadência; não significa execução contínua.
 - Esta alteração não liga fornecedores, não altera credenciais, quotas, bindings ou D1.
-- A disponibilidade de Gemini, Groq, Workers AI e Tavily continua dependente das credenciais, permissões e limites efectivos de cada fornecedor.
+- A disponibilidade de Gemini, Z.AI, OpenRouter, Workers AI e Tavily depende das credenciais, permissões, quotas, billing e políticas de dados efectivos; Groq foi retirado do runtime.
 - A implementação em GitHub não equivale a deploy em produção. O deploy exige validação e verificação separadas.
 
 ## Validação

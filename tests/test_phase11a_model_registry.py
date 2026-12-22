@@ -24,10 +24,8 @@ class Phase11AModelRegistryTests(unittest.TestCase):
     def test_free_quota_confirmation_is_required_for_routing(self):
         self.assertIn('configuredValue(flags[0]) !== "true" || configuredValue(flags[1]) !== "free"', self.mothership)
         self.assertIn('modelFreeQuotaIsConfirmed(env, provider, channel, model)', self.mothership)
-        for flag in (
-            "GEMINI_FREE_QUOTA_CONFIRMED",
-        ):
-            self.assertIn(flag + ' = "false"', self.wrangler)
+        for flag in ("GEMINI_FREE_QUOTA_CONFIRMED", "ZAI_FREE_QUOTA_CONFIRMED"):
+            self.assertIn(flag + ' = "true"', self.wrangler)
 
     def test_groq_and_workers_ai_are_removed_from_active_routing(self):
         self.assertNotIn('groq: "', self.mothership)
@@ -64,8 +62,12 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         parsed = tomllib.loads(self.wrangler)
         production_policy = json.loads(parsed["vars"]["OPENROUTER_POLICY_JSON"])
         preview_policy = json.loads(parsed["previews"]["vars"]["OPENROUTER_POLICY_JSON"])
-        self.assertTrue(production_policy["standard_model_free_confirmed"])
-        self.assertTrue(production_policy["advanced_model_free_confirmed"])
+        self.assertEqual(production_policy["billing_mode"], "unknown")
+        self.assertFalse(production_policy["free_quota_confirmed"])
+        self.assertFalse(production_policy["paid_overage_disabled"])
+        self.assertFalse(production_policy["standard_model_free_confirmed"])
+        self.assertFalse(production_policy["advanced_model_free_confirmed"])
+        self.assertFalse(production_policy["standard_zdr_confirmed"])
         self.assertFalse(production_policy["nemotron_data_policy_accepted"])
         self.assertFalse(preview_policy["standard_model_free_confirmed"])
         self.assertFalse(preview_policy["advanced_model_free_confirmed"])
@@ -85,7 +87,9 @@ class Phase11AModelRegistryTests(unittest.TestCase):
         self.assertIn('GEMINI_ADVANCED_MODEL = "gemini-3.8-flash"', self.wrangler)
         self.assertIn('GEMINI_FREE_QUOTA_CONFIRMED = "true"', self.wrangler)
         self.assertIn('GEMINI_BILLING_MODE = "free"', self.wrangler)
+        self.assertIn('GEMINI_PAID_OVERAGE_DISABLED = "true"', self.wrangler)
         self.assertIn('GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "true"', self.wrangler)
+        self.assertIn('GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED = "true"', self.wrangler)
         self.assertIn('GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED = "false"', self.wrangler)
 
     def test_gemini_lite_is_standard_and_flash_38_is_advanced(self):

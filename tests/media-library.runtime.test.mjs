@@ -261,7 +261,7 @@ test("expired multipart uploads are aborted and marked failed without deleting a
       return { abort: async () => { aborted = { key, uploadId }; } };
     }
   };
-  const result = await expireStaleMediaUploads({ DB: database }, {
+  const result = await expireStaleMediaUploads({ DB: database, MEDIA_MULTIPART_CLEANUP_ENABLED: "true" }, {
     mediaBucket,
     now: new Date("2026-12-17T20:00:00.000Z"),
     logEvent: async (_env, event) => events.push(event)
@@ -284,7 +284,7 @@ test("missing multipart sessions are quarantined instead of assuming the object 
       return { abort: async () => { throw new Error("B2_S3_ABORT_MULTIPART_UPLOAD_FAILED:404:NoSuchUpload"); } };
     }
   };
-  const result = await expireStaleMediaUploads({ DB: database }, {
+  const result = await expireStaleMediaUploads({ DB: database, MEDIA_MULTIPART_CLEANUP_ENABLED: "true" }, {
     mediaBucket,
     now: new Date("2026-12-17T20:00:00.000Z"),
     logEvent: async (_env, event) => events.push(event)
@@ -302,7 +302,7 @@ test("permission failures preserve expired upload state for a later safe retry",
       return { abort: async () => { throw new Error("B2_S3_ABORT_MULTIPART_UPLOAD_FAILED:403:AccessDenied"); } };
     }
   };
-  const result = await expireStaleMediaUploads({ DB: database }, {
+  const result = await expireStaleMediaUploads({ DB: database, MEDIA_MULTIPART_CLEANUP_ENABLED: "true" }, {
     mediaBucket,
     now: new Date("2026-12-17T20:00:00.000Z"),
     logEvent: async (_env, event) => events.push(event)
@@ -315,7 +315,7 @@ test("permission failures preserve expired upload state for a later safe retry",
 
 test("no stale uploads is a clean no-op", async () => {
   const database = fakeCleanupDb([]);
-  const result = await expireStaleMediaUploads({ DB: database }, {
+  const result = await expireStaleMediaUploads({ DB: database, MEDIA_MULTIPART_CLEANUP_ENABLED: "true" }, {
     mediaBucket: { resumeMultipartUpload() { throw new Error("must not be called"); } },
     now: new Date("2026-12-17T20:00:00.000Z")
   });
@@ -536,4 +536,73 @@ test("large assets are not read into memory during manual integrity verification
  assert.equal(response.status,413);
  assert.equal((await response.json()).error,"MEDIA_PROVENANCE_HASH_SIZE_LIMIT");
  assert.equal(f.getReads(),0);
+});
+
+
+function b2CleanupFixture({ assets = [staleUploadAsset], lockChanges = 1 } = {}) {
+  const calls = [];
+  const DB = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async all() { calls.push({ kind: 'select', sql, args }); return { results: assets }; },
+        async run() {
+          calls.push({ kind: sql.includes('b2_storage_write_locks') ? 'lock' : 'update', sql, args });
+          if (sql.startsWith('INSERT OR IGNORE INTO b2_storage_write_locks')) return { meta: { changes: lockChanges } };
+          return { meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+  const env = { DB, MEDIA_MULTIPART_CLEANUP_ENABLED: 'true', MEDIA_STORAGE_PROVIDER: 'backblaze_b2', B2_S3_ENDPOINT: 'https://s3.eu-central-003.backblazeb2.com', B2_REGION: 'eu-central-003', B2_BUCKET_NAME: 'pechoty2', B2_KEY_ID: 'test-id', B2_APPLICATION_KEY: 'test-secret', B2_STORAGE_USAGE_VERIFIED: 'true', B2_OTHER_BUCKETS_BYTES: '0', B2_MULTIPART_CLEANUP_ENABLED: 'true' };
+  return { env, DB, calls };
+}
+
+test('multipart cleanup is disabled by policy unless explicitly approved for the storage provider', async () => {
+  const fixture = b2CleanupFixture();
+  fixture.env.MEDIA_MULTIPART_CLEANUP_ENABLED = 'false';
+  let aborted = false;
+  const result = await expireStaleMediaUploads(fixture.env, { mediaBucket: { resumeMultipartUpload() { return { abort: async () => { aborted = true; } }; } } });
+  assert.equal(result.status, 'disabled_by_policy');
+  assert.equal(aborted, false);
+  assert.equal(fixture.calls.length, 0);
+});
+
+test('B2 expired multipart cleanup refuses to run without account-wide usage attestation', async () => {
+  const fixture = b2CleanupFixture();
+  fixture.env.B2_STORAGE_USAGE_VERIFIED = 'false';
+  let aborted = false;
+  const result = await expireStaleMediaUploads(fixture.env, { mediaBucket: { resumeMultipartUpload() { return { abort: async () => { aborted = true; } }; } } });
+  assert.equal(result.status, 'blocked_usage_unverified');
+  assert.equal(aborted, false);
+  assert.equal(fixture.calls.length, 0);
+});
+
+test('B2 expired multipart cleanup requires the shared D1 write lease', async () => {
+  const fixture = b2CleanupFixture({ lockChanges: 0 });
+  let aborted = false;
+  const result = await expireStaleMediaUploads(fixture.env, { mediaBucket: { resumeMultipartUpload() { return { abort: async () => { aborted = true; } }; } } });
+  assert.equal(result.status, 'blocked_write_lock_unavailable');
+  assert.equal(aborted, false);
+  assert.ok(fixture.calls.some(call => call.sql.startsWith('INSERT OR IGNORE INTO b2_storage_write_locks')));
+});
+
+test('approved B2 multipart cleanup holds and releases the shared D1 write lease', async () => {
+  const fixture = b2CleanupFixture();
+  let aborted = false;
+  const result = await expireStaleMediaUploads(fixture.env, { mediaBucket: { resumeMultipartUpload() { return { abort: async () => { aborted = true; } }; } } });
+  assert.equal(result.status, 'ok');
+  assert.equal(result.expired, 1);
+  assert.equal(aborted, true);
+  assert.ok(fixture.calls.some(call => call.sql.startsWith("DELETE FROM b2_storage_write_locks WHERE lock_key=\'global\' AND token=?")));
+});
+
+
+test('R2 multipart cleanup also remains disabled unless the global maintenance flag is enabled', async () => {
+  const database = fakeCleanupDb([staleUploadAsset]);
+  let aborted = false;
+  const result = await expireStaleMediaUploads({ DB: database, MEDIA_BUCKET: {}, MEDIA_STORAGE_PROVIDER: 'r2', MEDIA_MULTIPART_CLEANUP_ENABLED: 'false' }, { mediaBucket: { resumeMultipartUpload() { return { abort: async () => { aborted = true; } }; } } });
+  assert.equal(result.status, 'disabled_by_policy');
+  assert.equal(aborted, false);
 });

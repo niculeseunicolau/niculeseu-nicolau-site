@@ -97,12 +97,15 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
     def test_autonomy_metric_requires_latest_scheduled_run_independent_pass_and_no_human_review(self):
         source = WORKER.read_text(encoding="utf-8")
         import re
-        match = re.search(r'const summary=await env\.DB\.prepare\("([^"]+)"\)\.first\(\);', source)
-        self.assertIsNotNone(match, "overview metrics SQL must remain directly testable")
-        sql = match.group(1)
+        marker = 'const summary=await env.DB.prepare("WITH active_tasks'
+        self.assertIn(marker, source, "overview metrics SQL must remain directly testable")
+        sql_start = source.index(marker) + len('const summary=await env.DB.prepare("')
+        sql_end = source.index('").bind(session.role==="founder"?1:0).first()', sql_start)
+        sql = source[sql_start:sql_end]
         db = sqlite3.connect(":memory:")
         db.executescript("""
-        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,attempt_count INTEGER,created_at TEXT,completed_at TEXT,archived_at TEXT);
+        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,attempt_count INTEGER,created_at TEXT,completed_at TEXT,archived_at TEXT,agent_id TEXT);
+        CREATE TABLE agents(id TEXT PRIMARY KEY,code TEXT);
         CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT,finished_at TEXT,trigger_type TEXT);
         CREATE TABLE task_verifications(id INTEGER PRIMARY KEY,task_id TEXT,run_id TEXT,status TEXT,verifier_type TEXT,created_at TEXT);
         """)
@@ -118,7 +121,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
             ("old-created","completed","passed",1,"2000-01-01T00:00:00.000Z",now,None),
             ("legacy-manual","completed","needs_human_review",1,now,None,None),
         ]
-        db.executemany("INSERT INTO tasks VALUES(?,?,?,?,?,?,?)", tasks)
+        db.executemany("INSERT INTO tasks(id,status,verification_status,attempt_count,created_at,completed_at,archived_at) VALUES(?,?,?,?,?,?,?)", tasks)
         runs = [
             ("run-auto","auto",now,now,"scheduler"),
             ("run-manual","manual",now,now,"manual"),
@@ -135,7 +138,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
             ("review","run-review","needs_human_review","independent_agent",now),
         ]
         db.executemany("INSERT INTO task_verifications(task_id,run_id,status,verifier_type,created_at) VALUES(?,?,?,?,?)", verifications)
-        row = db.execute(sql).fetchone()
+        row = db.execute(sql, (0,)).fetchone()
         self.assertEqual(row[0], 6, "archived tasks must not inflate the active 30-day creation cohort")
         self.assertEqual(row[1], 6, "completion window must use completed_at or the latest run finish timestamp")
         self.assertEqual(row[6], 3, "independent verification must be tied to the latest completed run")
@@ -176,11 +179,12 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         sql = sql.replace('"+dependencyReadySql("p")+")', dependency_ready + ")")
         db = sqlite3.connect(":memory:")
         db.executescript("""
-        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,archived_at TEXT);
+        CREATE TABLE tasks(id TEXT PRIMARY KEY,status TEXT,verification_status TEXT,archived_at TEXT,agent_id TEXT);
+        CREATE TABLE agents(id TEXT PRIMARY KEY,code TEXT);
         CREATE TABLE task_runs(id TEXT PRIMARY KEY,task_id TEXT,started_at TEXT);
         CREATE TABLE task_verifications(task_id TEXT,run_id TEXT,verifier_type TEXT,status TEXT);
         CREATE TABLE task_dependencies(id TEXT PRIMARY KEY,task_id TEXT,depends_on_task_id TEXT);
-        INSERT INTO tasks VALUES
+        INSERT INTO tasks(id,status,verification_status,archived_at) VALUES
           ('ready','pending','pending',NULL),
           ('blocked','pending','pending',NULL),
           ('waiting','pending','pending',NULL),
@@ -196,7 +200,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         INSERT INTO task_runs VALUES('review-run','done','2026-12-18T08:00:00.000Z');
         INSERT INTO task_verifications VALUES('done','review-run','deterministic','passed');
         """)
-        row = db.execute(sql).fetchone()
+        row = db.execute(sql, (0,)).fetchone()
         self.assertEqual(row[0], 3, "only non-archived pending tasks belong in the active queue")
         self.assertEqual(row[1], 2)
         self.assertEqual(row[2], 1)
@@ -210,7 +214,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         worker = WORKER.read_text(encoding="utf-8")
         admin = (ROOT / "admin.html").read_text(encoding="utf-8")
         self.assertIn("CASE WHEN ?='founder' THEN h.payload_json ELSE NULL END AS payload_json", worker)
-        self.assertIn('.bind(session.role).all()', worker)
+        self.assertIn('.bind(session.role,session.role).all()', worker)
         self.assertIn('currentSessionRole==="founder"&&payloadValid', admin)
         self.assertIn('JSON.parse(a.payload_json||"{}")', admin)
         self.assertIn('Detalhes reservados ao Fundador.', admin)
@@ -224,7 +228,7 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
         marker = 'env.DB.prepare("SELECT h.id,h.action_type,h.title,CASE WHEN ?='
         self.assertIn(marker, source)
         sql_start = source.index(marker) + len('env.DB.prepare("')
-        sql_end = source.index('").bind(session.role).all()', sql_start)
+        sql_end = source.index('").bind(session.role,session.role).all()', sql_start)
         sql = source[sql_start:sql_end]
         db = sqlite3.connect(":memory:")
         db.executescript("""
@@ -241,8 +245,8 @@ class Phase12OperationalGovernanceTests(unittest.TestCase):
           'approval-1','hash','2099-12-31T23:59:59.000Z'
         );
         """)
-        founder = db.execute(sql, ("founder",)).fetchone()
-        auditor = db.execute(sql, ("auditor",)).fetchone()
+        founder = db.execute(sql, ("founder", "founder")).fetchone()
+        auditor = db.execute(sql, ("auditor", "auditor")).fetchone()
         self.assertEqual(founder[3], '{"amount":100,"currency":"AOA"}')
         self.assertIsNone(auditor[3], "non-founder roles must not receive approval payloads")
         self.assertEqual(founder[-1], "bound")

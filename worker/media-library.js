@@ -1,4 +1,4 @@
-import { resolveMediaBucket, checkB2StorageHeadroom, isBackblazeB2Active } from "./media-storage.js";
+import { acquireB2StorageWriteLock, releaseB2StorageWriteLock, resolveMediaBucket, checkB2StorageHeadroom, isBackblazeB2Active, b2StorageUsageVerified } from "./media-storage.js";
 import { createMediaProvenanceManifest, MEDIA_PROVENANCE_MAX_HASH_BYTES } from "./media-provenance.js";
 import { MEDIA_LIMITS, mediaCapabilityStatus } from "./media.js";
 import { syncPrivateMediaToCloudinary, cloudinaryConfigured } from "./cloudinary.js";
@@ -206,20 +206,26 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    if(existing.status==="pending_upload"&&existing.upload_id&&Date.parse(existing.upload_expires_at)>Date.now())return reply(json,{asset_id:existing.id,upload_id:existing.upload_id,part_size:MAX_PART,reused:true,expires_at:existing.upload_expires_at},200);
    return reply(json,{error:"MEDIA_IDEMPOTENCY_KEY_CONSUMED",status:existing.status},409);
   }
-  const capacity=await checkB2StorageHeadroom(env,env.DB,size);
-  if(!capacity.allowed)return reply(json,{error:capacity.reason||"B2_FREE_STORAGE_GUARD_LIMIT_REACHED",storage:capacity},capacity.reason?503:413);
-  const metadata={};if(kind==="image"&&dimensionsValid)metadata.image_dimensions=dimensions;
-  const id=crypto.randomUUID(),objectKey="library/"+kind+"/"+id+"/"+filename,expiresAt=new Date(Date.now()+60*60*1000).toISOString();
-  let upload;try{upload=await mediaBucket.createMultipartUpload(objectKey,{httpMetadata:{contentType:type,cacheControl:"private, no-store"},customMetadata:{owner_id:owner,asset_id:id,kind}})}catch(error){return reply(json,{error:"MEDIA_MULTIPART_CREATE_FAILED",detail:String(error.message||error).slice(0,160)},503)}
+  const lockRequired=isBackblazeB2Active(env);
+  const b2Lock=lockRequired?await acquireB2StorageWriteLock(env.DB,owner):null;
+  if(lockRequired&&!b2Lock)return reply(json,{error:"B2_STORAGE_WRITE_LOCK_UNAVAILABLE_OR_BUSY"},503);
   try{
-   await env.DB.prepare("INSERT INTO media_library_assets(id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status,upload_expires_at,metadata_json,parent_asset_id,is_derived) VALUES(?,?,?,?,?,?,?,?,?,'pending_upload',?,?,?,?)").bind(id,owner,kind,objectKey,type,filename,size,key,upload.uploadId,expiresAt,JSON.stringify(metadata),parentId,isDerived?1:0).run();
-   await audit(logSecurity,env,session,"media.upload_started",{id},key,{kind,content_type:type,size_bytes:size});
-  }catch(error){
-   await mediaBucket.resumeMultipartUpload(objectKey,upload.uploadId).abort().catch(()=>{});
-   await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(id,owner).run().catch(()=>{});
-   return reply(json,{error:"MEDIA_UPLOAD_START_FAILED",detail:String(error.message||error).slice(0,160)},503);
-  }
-  return reply(json,{asset_id:id,upload_id:upload.uploadId,part_size:MAX_PART,expires_at:expiresAt,reused:false},201);
+   const capacity=await checkB2StorageHeadroom(env,env.DB,size);
+   if(!capacity.allowed)return reply(json,{error:capacity.reason||"B2_FREE_STORAGE_QUOTA_GUARD_LIMIT_REACHED",storage:capacity},capacity.reason?503:413);
+   const metadata={};if(kind==="image"&&dimensionsValid)metadata.image_dimensions=dimensions;
+   const id=crypto.randomUUID(),objectKey="library/"+kind+"/"+id+"/"+filename,expiresAt=new Date(Date.now()+60*60*1000).toISOString();
+   let upload;try{upload=await mediaBucket.createMultipartUpload(objectKey,{httpMetadata:{contentType:type,cacheControl:"private, no-store"},customMetadata:{owner_id:owner,asset_id:id,kind}})}catch(error){return reply(json,{error:"MEDIA_MULTIPART_CREATE_FAILED",detail:String(error.message||error).slice(0,160)},503)}
+   try{
+    await env.DB.prepare("INSERT INTO media_library_assets(id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status,upload_expires_at,metadata_json,parent_asset_id,is_derived) VALUES(?,?,?,?,?,?,?,?,?,'pending_upload',?,?,?,?)").bind(id,owner,kind,objectKey,type,filename,size,key,upload.uploadId,expiresAt,JSON.stringify(metadata),parentId,isDerived?1:0).run();
+    await audit(logSecurity,env,session,"media.upload_started",{id},key,{kind,content_type:type,size_bytes:size});
+   }catch(error){
+    await mediaBucket.resumeMultipartUpload(objectKey,upload.uploadId).abort().catch(()=>{});
+    await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(id,owner).run().catch(()=>{});
+    return reply(json,{error:"MEDIA_UPLOAD_START_FAILED",detail:String(error.message||error).slice(0,160)},503);
+   }
+   return reply(json,{asset_id:id,upload_id:upload.uploadId,part_size:MAX_PART,expires_at:expiresAt,reused:false},201);
+  }finally{if(b2Lock)await releaseB2StorageWriteLock(env.DB,b2Lock);}
+
  }
  const assetId=part?p[5]:complete?p[5]:content?p[5]:remove?p[5]:getDrafts?p[5]:retryWorkflow?p[5]:verifyIntegrity?p[5]:null;
  const asset=assetId?await getAsset(env,assetId,owner):null;
@@ -432,6 +438,10 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
 
 export async function expireStaleMediaUploads(env,{mediaBucket=resolveMediaBucket(env),now=new Date(),limit=20,logEvent}={}){
  if(!env?.DB||!mediaBucket||typeof mediaBucket.resumeMultipartUpload!=="function")return {status:"unavailable",processed:0,expired:0,quarantined:0,skipped:0,errors:[]};
+ const b2Cleanup=isBackblazeB2Active(env);
+ if(String(env.MEDIA_MULTIPART_CLEANUP_ENABLED||"").trim().toLowerCase()!=="true")return {status:"disabled_by_policy",processed:0,expired:0,quarantined:0,skipped:0,errors:[],reason:"MEDIA_MULTIPART_CLEANUP_NOT_APPROVED"};
+ if(b2Cleanup&&String(env.B2_MULTIPART_CLEANUP_ENABLED||"").trim().toLowerCase()!=="true")return {status:"disabled_by_policy",processed:0,expired:0,quarantined:0,skipped:0,errors:[],reason:"B2_MULTIPART_CLEANUP_NOT_APPROVED"};
+ if(b2Cleanup&&!b2StorageUsageVerified(env))return {status:"blocked_usage_unverified",processed:0,expired:0,quarantined:0,skipped:0,errors:[],reason:"B2_ACCOUNT_USAGE_NOT_VERIFIED"};
  const timestamp=(now instanceof Date?now:new Date(now)).toISOString();
  const batchLimit=Math.max(1,Math.min(100,Math.floor(Number(limit)||20)));
  let assets;
@@ -443,10 +453,16 @@ export async function expireStaleMediaUploads(env,{mediaBucket=resolveMediaBucke
  }
  let expired=0,quarantined=0,skipped=0;
  const errors=[];
+ let b2Lock=null;
+ if(b2Cleanup&&assets.length){
+  b2Lock=await acquireB2StorageWriteLock(env.DB,"media-upload-cleanup",900);
+  if(!b2Lock)return {status:"blocked_write_lock_unavailable",processed:0,expired:0,quarantined:0,skipped:assets.length,errors:[],reason:"B2_STORAGE_WRITE_LOCK_UNAVAILABLE"};
+ }
  const record=async(event,asset,payload,message)=>{
   if(typeof logEvent!=="function")return;
   try{await logEvent(env,{department:"Sistema",type:event,actor_type:"system",actor_id:"media-upload-cleanup",entity_type:"media_asset",entity_id:asset.id,message,payload:{asset_id:asset.id,...payload}})}catch{}
  };
+ try{
  for(const asset of assets){
   try{
    await mediaBucket.resumeMultipartUpload(asset.object_key,asset.upload_id).abort();
@@ -468,6 +484,9 @@ export async function expireStaleMediaUploads(env,{mediaBucket=resolveMediaBucke
     await record("media.upload_expiry_cleanup_failed",asset,{upload_expires_at:asset.upload_expires_at,error:reason,parts_retained:true},"Não foi possível abortar a sessão multipart expirada; será tentado novamente.");
    }
   }
+ }
+ }finally{
+  if(b2Lock)await releaseB2StorageWriteLock(env.DB,b2Lock);
  }
  return {status:errors.length?"partial":"ok",processed:assets.length,expired,quarantined,skipped,errors};
 }

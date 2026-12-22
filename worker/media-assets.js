@@ -1,5 +1,5 @@
 import { validateMediaAsset } from "./media.js";
-import { resolveMediaBucket, checkB2StorageHeadroom } from "./media-storage.js";
+import { acquireB2StorageWriteLock, releaseB2StorageWriteLock, isBackblazeB2Active, resolveMediaBucket, checkB2StorageHeadroom } from "./media-storage.js";
 
 const MAX_BYTES = Object.freeze({ image: 10 * 1024 * 1024, audio: 25 * 1024 * 1024 });
 const TYPES = Object.freeze({
@@ -92,49 +92,56 @@ export async function handleMediaAssetRequest({ env, request, url, session, json
       return response(json, { asset: existing, reused: true }, 200);
     }
 
-    const capacity = await checkB2StorageHeadroom(env, env.DB, validated.size_bytes);
-    if (!capacity.allowed) {
-      return response(json, {
-        error: capacity.reason || "B2_FREE_STORAGE_GUARD_LIMIT_REACHED",
-        storage: capacity
-      }, capacity.reason ? 503 : 413);
-    }
-    const id = crypto.randomUUID();
-    const key = "media/" + kind + "/" + id;
-    await mediaBucket.put(key, validated.bytes, {
-      httpMetadata: { contentType: validated.content_type, cacheControl: "private, no-store" },
-      customMetadata: { owner_id: ownerId, asset_id: id, kind, sha256: digest }
-    });
+    const lockRequired = isBackblazeB2Active(env);
+    const b2Lock = lockRequired ? await acquireB2StorageWriteLock(env.DB, ownerId) : null;
+    if (lockRequired && !b2Lock) return response(json, { error: "B2_STORAGE_WRITE_LOCK_UNAVAILABLE_OR_BUSY" }, 503);
     try {
-      const inserted = await env.DB.prepare(
-        "INSERT OR IGNORE INTO media_assets(id,owner_id,kind,object_key,content_type,size_bytes,sha256,idempotency_key,status) VALUES(?,?,?,?,?,?,?,?, 'stored')"
-      ).bind(id, ownerId, kind, key, validated.content_type, validated.size_bytes, digest, idempotencyKey).run();
-      if (Number(inserted.meta?.changes || 0) !== 1) {
-        await mediaBucket.delete(key).catch(() => {});
-        const raced = await findExisting(env, ownerId, idempotencyKey);
-        if (raced && raced.sha256 === digest) return response(json, { asset: raced, reused: true }, 200);
-        return response(json, { error: "MEDIA_IDEMPOTENCY_CONFLICT" }, 409);
+      const capacity = await checkB2StorageHeadroom(env, env.DB, validated.size_bytes);
+      if (!capacity.allowed) {
+        return response(json, {
+          error: capacity.reason || "B2_FREE_STORAGE_GUARD_LIMIT_REACHED",
+          storage: capacity
+        }, capacity.reason ? 503 : 413);
       }
-    } catch (error) {
-      await mediaBucket.delete(key).catch(() => {});
-      throw error;
-    }
-    try {
-      await logSecurity(env, {
-        type: "media.asset_uploaded", actor_type: "founder", actor_id: ownerId, role: session.role,
-        outcome: "success", resource_type: "media_asset", resource_id: id,
-        request_id: idempotencyKey, metadata: { kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest }
+      const id = crypto.randomUUID();
+      const key = "media/" + kind + "/" + id;
+      await mediaBucket.put(key, validated.bytes, {
+        httpMetadata: { contentType: validated.content_type, cacheControl: "private, no-store" },
+        customMetadata: { owner_id: ownerId, asset_id: id, kind, sha256: digest }
       });
-    } catch {
-      await env.DB.prepare(
-        "UPDATE media_assets SET status='quarantined' WHERE id=? AND owner_id=? AND status='stored'"
-      ).bind(id, ownerId).run().catch(() => {});
-      throw new Error("MEDIA_AUDIT_PERSISTENCE_FAILED");
+      try {
+        const inserted = await env.DB.prepare(
+          "INSERT OR IGNORE INTO media_assets(id,owner_id,kind,object_key,content_type,size_bytes,sha256,idempotency_key,status) VALUES(?,?,?,?,?,?,?,?, 'stored')"
+        ).bind(id, ownerId, kind, key, validated.content_type, validated.size_bytes, digest, idempotencyKey).run();
+        if (Number(inserted.meta?.changes || 0) !== 1) {
+          await mediaBucket.delete(key).catch(() => {});
+          const raced = await findExisting(env, ownerId, idempotencyKey);
+          if (raced && raced.sha256 === digest) return response(json, { asset: raced, reused: true }, 200);
+          return response(json, { error: "MEDIA_IDEMPOTENCY_CONFLICT" }, 409);
+        }
+      } catch (error) {
+        await mediaBucket.delete(key).catch(() => {});
+        throw error;
+      }
+      try {
+        await logSecurity(env, {
+          type: "media.asset_uploaded", actor_type: "founder", actor_id: ownerId, role: session.role,
+          outcome: "success", resource_type: "media_asset", resource_id: id,
+          request_id: idempotencyKey, metadata: { kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest }
+        });
+      } catch {
+        await env.DB.prepare(
+          "UPDATE media_assets SET status='quarantined' WHERE id=? AND owner_id=? AND status='stored'"
+        ).bind(id, ownerId).run().catch(() => {});
+        throw new Error("MEDIA_AUDIT_PERSISTENCE_FAILED");
+      }
+      return response(json, {
+        asset: { id, kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest, status: "stored" },
+        reused: false
+      }, 201);
+    } finally {
+      if (b2Lock) await releaseB2StorageWriteLock(env.DB, b2Lock);
     }
-    return response(json, {
-      asset: { id, kind, content_type: validated.content_type, size_bytes: validated.size_bytes, sha256: digest, status: "stored" },
-      reused: false
-    }, 201);
     } catch (error) {
       const code = String(error?.message || error);
       const status = code === "MEDIA_SIZE_LIMIT_EXCEEDED" ? 413
