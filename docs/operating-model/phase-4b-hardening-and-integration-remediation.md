@@ -37,9 +37,9 @@ A auditoria consultou apenas os nomes e tipos dos bindings do Worker; nenhum val
 
 Nomes presentes: `ADMIN_TOKEN`, `B2_APPLICATION_KEY`, `B2_KEY_ID`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `GEMINI_API_KEY`, `NOTION_API_KEY`, `NOTION_ID`, `OPENROUTER_API_KEY`, `TAVILY_API_KEY` e `ZAI_API_KEY`.
 
-Nomes WhatsApp ainda ausentes: `WHATSAPP_APP_SECRET` e `WHATSAPP_VERIFY_TOKEN`.
+O par WhatsApp ainda está ausente. Para respeitar o limite de bindings, esta revisão acrescenta suporte a um único Secret `WHATSAPP_WEBHOOK_SECRETS_JSON`, com objecto JSON contendo `app_secret` e `verify_token`. Os dois nomes legados `WHATSAPP_APP_SECRET` e `WHATSAPP_VERIFY_TOKEN` continuam compatíveis, mas não são necessários quando o Secret agregado está presente.
 
-Antes desta revisão, o Worker tinha 53 variáveis simples e 11 Secrets = 64 entradas. A inspecção de referências de runtime encontrou duas variáveis sem utilização no código: `GEMINI_MODEL` e `NANOBANANA_MODEL`. Foram retiradas de `wrangler.toml`; a configuração passa a 51 variáveis + 11 Secrets = 62. Isto liberta duas posições para os dois Secrets WhatsApp depois de a configuração revista ser publicada. A contagem de 62 é local até existir deploy confirmado; a produção continua com a configuração anterior enquanto a revisão não for publicada.
+Antes desta revisão, o Worker tinha 53 variáveis simples e 11 Secrets = 64 entradas. A inspecção de referências de runtime encontrou duas variáveis sem utilização no código: `GEMINI_MODEL` e `NANOBANANA_MODEL`. Foram retiradas de `wrangler.toml`; a configuração passa a 51 variáveis + 11 Secrets = 62. Isto liberta duas posições. Com o Secret agregado `WHATSAPP_WEBHOOK_SECRETS_JSON`, a activação WhatsApp consome apenas uma (51 variáveis + 12 Secrets = 63), deixando uma posição para a futura chave B2 read-only `B2_ACCOUNT_AUDIT_CREDENTIALS_JSON` (51 + 13 = 64). Esta segunda chave deve conter `keyId` e `applicationKey` de uma aplicação separada com permissões de inventário read-only. A contagem de 62 é local até existir deploy confirmado; a produção continua com a configuração anterior enquanto a revisão não for publicada.
 
 Não foi feita rotação de credenciais nesta revisão. Uma rotação do `ADMIN_TOKEN` exige primeiro um plano de re-encriptação dos segredos MFA cifrados, porque o token é material de derivação da chave; não deve ser rodado isoladamente.
 
@@ -82,7 +82,7 @@ O modelo de teste antigo `@cf/meta/llama-3.1-8b-fast-v2` não foi confirmado na 
 
 O bloqueio actual é correcto. `B2_STORAGE_USAGE_VERIFIED` permanece falso; o número `B2_OTHER_BUCKETS_BYTES=0` não constitui prova de ausência de dados noutros buckets. `checkB2StorageHeadroom()` só autoriza quando existe uma atestação explícita e um valor numérico validado, além da reconciliação entre D1 e o inventário versionado do bucket configurado.
 
-A chave actual não permite inferir o consumo global da conta porque está restrita ao bucket `pechoty2`. A auditoria completa requer uma segunda chave Backblaze, separada da chave de upload, com capacidades read-only para `listBuckets`, `readBuckets` e `listFiles` (e `listAllBucketNames` quando a chave tiver restrição por bucket e precisar de listar os nomes de todos os buckets). `readFiles` só deve ser adicionada se for necessário ler o conteúdo dos objectos; não é necessária para somar o tamanho das versões listadas. Não conceder `writeFiles`, `deleteFiles`, `writeBuckets`, `deleteBuckets` ou gestão de chaves a esta chave de auditoria.
+A chave actual não permite inferir o consumo global da conta porque está restrita ao bucket `pechoty2`. A auditoria completa requer uma segunda chave Backblaze, separada da chave de upload, com capacidades read-only para `listBuckets`, `readBuckets` e `listFiles` (e `listAllBucketNames` quando a chave tiver restrição por bucket e precisar de listar os nomes de todos os buckets). `readFiles` só deve ser adicionada se for necessário ler o conteúdo dos objectos; não é necessária para somar o tamanho das versões listadas. Não conceder `writeFiles`, `deleteFiles`, `writeBuckets`, `deleteBuckets` ou gestão de chaves a esta chave de auditoria. O par `keyId` + `applicationKey` será armazenado como um único Secret JSON `B2_ACCOUNT_AUDIT_CREDENTIALS_JSON`, preservando o limite de 64 bindings e separando a identidade read-only da chave actual de armazenamento.
 
 Para cada bucket, paginar `ListObjectVersions` até terminar e somar todas as versões; contabilizar separadamente delete markers, uploads multipart incompletos, versões retidas e buckets não usados pela aplicação. Comparar o inventário com as linhas D1 e reservas pendentes. Só depois recalcular a margem da conta e avaliar o bloqueio. Limpeza multipart deve permanecer separada da escrita normal, com relatório prévio e aprovação específica.
 
@@ -93,7 +93,7 @@ A produção não tem workspaces nem linhas `workspace_channels` para WhatsApp. 
 Sequência para activação:
 
 1. Publicar a configuração com 51 variáveis simples e 11 Secrets, preservando os 11 Secrets existentes.
-2. Configurar `WHATSAPP_APP_SECRET` e `WHATSAPP_VERIFY_TOKEN` directamente como Worker Secrets; não os enviar pelo chat nem os colocar em `wrangler.toml`.
+2. Criar o Secret `WHATSAPP_WEBHOOK_SECRETS_JSON` directamente na Cloudflare, com `app_secret` e `verify_token`; nunca os enviar pelo chat nem os colocar em `wrangler.toml`. Os dois Secrets individuais continuam aceites por compatibilidade, mas não são necessários.
 3. Criar o workspace real e mapear `workspace_channels.external_account_id` para o Phone Number ID correcto, com estado inicial `testing`.
 4. Configurar o callback Meta para `/api/webhooks/whatsapp`, subscrever `messages` e validar o GET challenge.
 5. Enviar uma mensagem de teste de uma conta autorizada e confirmar assinatura, deduplicação, persistência e fila de revisão. Só então marcar canal `active`.

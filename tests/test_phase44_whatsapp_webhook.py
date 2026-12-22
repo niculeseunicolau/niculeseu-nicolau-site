@@ -21,8 +21,10 @@ class WhatsAppInboundWebhookTests(unittest.TestCase):
         self.assertIn("X-Hub-Signature-256", route)
         self.assertIn('payload?.object!=="whatsapp_business_account"', route)
         self.assertIn("hub.verify_token", route)
-        self.assertIn("WHATSAPP_APP_SECRET", route)
-        self.assertIn("WHATSAPP_VERIFY_TOKEN", route)
+        self.assertIn("resolveWhatsAppWebhookSecrets(env)", route)
+        self.assertIn("WHATSAPP_WEBHOOK_SECRETS_JSON", MODULE)
+        self.assertIn("WHATSAPP_APP_SECRET", MODULE)
+        self.assertIn("WHATSAPP_VERIFY_TOKEN", MODULE)
         self.assertIn("WHATSAPP_WEBHOOK_SCHEMA_NOT_READY", route)
         self.assertIn("0044_whatsapp_inbound_webhook", route)
 
@@ -57,11 +59,12 @@ class WhatsAppInboundWebhookTests(unittest.TestCase):
 
     def test_workspace_channel_mapping_is_founder_only_and_secret_gated(self):
         self.assertIn("Only the Founder may configure WhatsApp channels.", WORKER)
-        self.assertIn("env.WHATSAPP_APP_SECRET&&env.WHATSAPP_VERIFY_TOKEN", WORKER)
+        self.assertIn("resolveWhatsAppWebhookSecrets(env).configured", WORKER)
         self.assertIn("meta_whatsapp_cloud", WORKER)
         self.assertIn("phone_number_id", ADMIN)
-        self.assertIn("WHATSAPP_APP_SECRET", ADMIN)
-        self.assertIn("WHATSAPP_VERIFY_TOKEN", ADMIN)
+        self.assertIn("WHATSAPP_WEBHOOK_SECRETS_JSON", WORKER)
+        self.assertIn("WHATSAPP_APP_SECRET", MODULE)
+        self.assertIn("WHATSAPP_VERIFY_TOKEN", MODULE)
 
     def test_migration_adds_whatsapp_thread_idempotency_without_outbound_permissions(self):
         self.assertIn("CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_whatsapp_external_thread", MIGRATION)

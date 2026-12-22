@@ -17,7 +17,7 @@ import { approvedKnowledgeScope } from "./knowledge-access.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText  } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
 import { testNotionConnection, searchNotion, readNotionPage } from "./notion.js";
-import { readWhatsAppRequestBody, verifyWhatsAppSignature, extractWhatsAppInboundMessages } from "./whatsapp.js";
+import { readWhatsAppRequestBody, verifyWhatsAppSignature, extractWhatsAppInboundMessages, resolveWhatsAppWebhookSecrets } from "./whatsapp.js";
 import { decideTrainingModuleStatus, trainingRunIsApprovalReady } from "./training-governance.js";
 import { cloudinaryConfigured, syncPrivateMediaToCloudinary } from "./cloudinary.js";
 import { listPlatformServiceCatalog } from "./platform-service-catalog.js";
@@ -1345,8 +1345,9 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   }catch{return json({status:"unavailable"},503)}
  }
  if(url.pathname==="/api/webhooks/whatsapp"&&request.method==="GET"){
-  const verifyToken=String(env.WHATSAPP_VERIFY_TOKEN||"");
-  if(!verifyToken)return json({error:"WHATSAPP_WEBHOOK_NOT_CONFIGURED"},503);
+  const whatsappSecrets=resolveWhatsAppWebhookSecrets(env);
+  const verifyToken=whatsappSecrets.verifyToken;
+  if(!whatsappSecrets.configured)return json({error:"WHATSAPP_WEBHOOK_NOT_CONFIGURED"},503);
   const mode=String(url.searchParams.get("hub.mode")||"");
   const token=String(url.searchParams.get("hub.verify_token")||"");
   const challenge=String(url.searchParams.get("hub.challenge")||"");
@@ -1354,8 +1355,9 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   return new Response(challenge,{status:200,headers:{...securityHeaders,"Content-Type":"text/plain; charset=utf-8"}});
  }
  if(url.pathname==="/api/webhooks/whatsapp"&&request.method==="POST"){
-  const appSecret=String(env.WHATSAPP_APP_SECRET||"");
-  if(!appSecret)return json({error:"WHATSAPP_WEBHOOK_NOT_CONFIGURED"},503);
+  const whatsappSecrets=resolveWhatsAppWebhookSecrets(env);
+  const appSecret=whatsappSecrets.appSecret;
+  if(!whatsappSecrets.configured)return json({error:"WHATSAPP_WEBHOOK_NOT_CONFIGURED"},503);
   let bodyResult;
   try{bodyResult=await readWhatsAppRequestBody(request,1048576)}catch{return json({error:"WHATSAPP_WEBHOOK_BODY_READ_FAILED"},400)}
   if(bodyResult.tooLarge)return json({error:"WHATSAPP_WEBHOOK_PAYLOAD_TOO_LARGE"},413);
@@ -1908,7 +1910,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    if(workspace.status!=="active")return json({error:"Activate the customer workspace before connecting WhatsApp."},409);
    const existing=await env.DB.prepare("SELECT workspace_id FROM workspace_channels WHERE channel='whatsapp' AND provider='meta_whatsapp_cloud' AND external_account_id=? AND workspace_id<>? LIMIT 1").bind(phoneNumberId,workspace.id).first();
    if(existing)return json({error:"WHATSAPP_PHONE_NUMBER_ALREADY_MAPPED"},409);
-   const secretsReady=Boolean(env.WHATSAPP_APP_SECRET&&env.WHATSAPP_VERIFY_TOKEN);
+   const secretsReady=resolveWhatsAppWebhookSecrets(env).configured;
    const channelStatus=secretsReady?"testing":"pending_setup";
    await env.DB.prepare("INSERT INTO workspace_channels(id,workspace_id,channel,provider,external_account_id,credential_reference,status,capabilities_json,last_verified_at) VALUES(?,?, 'whatsapp','meta_whatsapp_cloud',?,'worker_secrets:whatsapp',?,?,NULL) ON CONFLICT(workspace_id,channel) DO UPDATE SET provider=excluded.provider,external_account_id=excluded.external_account_id,credential_reference=excluded.credential_reference,status=excluded.status,capabilities_json=excluded.capabilities_json,last_verified_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(uuid(),workspace.id,phoneNumberId,channelStatus,JSON.stringify(secretsReady?["inbound_pending_verification","human_review"]:["inbound_pending_setup","human_review"])).run();
    await logEvent(env,{department:"Atendimento",type:"customer.whatsapp_channel_configured",actor_type:"founder",actor_id:session.actor_id,entity_type:"customer_workspace",entity_id:workspace.id,message:"Canal WhatsApp configurado para recepção e revisão humana",payload:{provider:"meta_whatsapp_cloud",phone_number_id_last4:phoneNumberId.slice(-4),secrets_ready:secretsReady,outbound_enabled:false}});
@@ -2903,10 +2905,10 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   const whatsappChannelStats=await env.DB.prepare("SELECT COUNT(*) AS mapped,SUM(CASE WHEN c.status='active' THEN 1 ELSE 0 END) AS verified FROM workspace_channels c JOIN client_workspaces w ON w.id=c.workspace_id WHERE c.channel='whatsapp' AND c.provider='meta_whatsapp_cloud' AND w.status='active'").first().catch(()=>({mapped:0,verified:0}));
   const whatsappSchema=await env.DB.prepare("SELECT 1 AS applied FROM d1_migrations WHERE migration_id='0044_whatsapp_inbound_webhook' LIMIT 1").first().catch(()=>null);
   const whatsappMigrationApplied=Boolean(whatsappSchema?.applied);
-  const whatsappSecretsReady=Boolean(env.WHATSAPP_APP_SECRET&&env.WHATSAPP_VERIFY_TOKEN);
+  const whatsappSecretsReady=resolveWhatsAppWebhookSecrets(env).configured;
   const whatsappVerifiedChannels=Number(whatsappChannelStats?.verified||0);
   const whatsappExecutionReady=whatsappSecretsReady&&whatsappMigrationApplied&&whatsappVerifiedChannels>0;
-  const whatsappStatus={configured:whatsappSecretsReady,secrets_ready:whatsappSecretsReady,migration_applied:whatsappMigrationApplied,channels_mapped:Number(whatsappChannelStats?.mapped||0),channels_verified:whatsappVerifiedChannels,execution_enabled:whatsappExecutionReady,inbound_enabled:whatsappExecutionReady,outbound_enabled:false,tested:whatsappExecutionReady,test_status:whatsappExecutionReady?"success":"not_tested",state:!whatsappSecretsReady?"NÃO CONFIGURADO · WEBHOOK INACTIVO":!whatsappMigrationApplied?"SCHEMA 0044 PENDENTE · WEBHOOK BLOQUEADO":Number(whatsappChannelStats?.mapped||0)===0?"SECRETS CONFIGURADOS · NENHUM CANAL MAPEADO":whatsappVerifiedChannels===0?"CANAL MAPEADO · À ESPERA DE EVENTO ASSINADO":"TESTADO · RECEPÇÃO DE ENTRADA ACTIVA",mode:"WhatsApp Cloud API · recepção assinada · fila de revisão humana · sem respostas ou envios automáticos",webhook_path:"/api/webhooks/whatsapp",required_secrets:["WHATSAPP_APP_SECRET","WHATSAPP_VERIFY_TOKEN"],required_migration:"0044_whatsapp_inbound_webhook"};
+  const whatsappStatus={configured:whatsappSecretsReady,secrets_ready:whatsappSecretsReady,migration_applied:whatsappMigrationApplied,channels_mapped:Number(whatsappChannelStats?.mapped||0),channels_verified:whatsappVerifiedChannels,execution_enabled:whatsappExecutionReady,inbound_enabled:whatsappExecutionReady,outbound_enabled:false,tested:whatsappExecutionReady,test_status:whatsappExecutionReady?"success":"not_tested",state:!whatsappSecretsReady?"NÃO CONFIGURADO · WEBHOOK INACTIVO":!whatsappMigrationApplied?"SCHEMA 0044 PENDENTE · WEBHOOK BLOQUEADO":Number(whatsappChannelStats?.mapped||0)===0?"SECRETS CONFIGURADOS · NENHUM CANAL MAPEADO":whatsappVerifiedChannels===0?"CANAL MAPEADO · À ESPERA DE EVENTO ASSINADO":"TESTADO · RECEPÇÃO DE ENTRADA ACTIVA",mode:"WhatsApp Cloud API · recepção assinada · fila de revisão humana · sem respostas ou envios automáticos",webhook_path:"/api/webhooks/whatsapp",required_secrets:["WHATSAPP_WEBHOOK_SECRETS_JSON"],legacy_compatible_secrets:["WHATSAPP_APP_SECRET","WHATSAPP_VERIFY_TOKEN"],required_migration:"0044_whatsapp_inbound_webhook"};
   return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane),openrouterQuota),integrations:{
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),model_test_options:geminiModelTestOptions,default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
