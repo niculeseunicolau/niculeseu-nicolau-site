@@ -1,0 +1,32 @@
+const SAFE_ERROR_CODES = new Set([
+ "AGENT_ACTION_PLAN_INVALID", "AGENT_DELIVERABLE_TYPE_INVALID", "AGENT_DELIVERABLE_INCOMPLETE",
+ "AGENT_TOOL_CALLS_INVALID", "AGENT_NOTES_INVALID", "AGENT_TOOL_NOT_AUTHORIZED",
+ "AGENT_TOOL_ARGUMENTS_INVALID", "AGENT_SYNTHESIS_TOOL_CALLS_REJECTED",
+ "INDEPENDENT_VERIFIER_SCHEMA_INVALID", "INDEPENDENT_VERIFIER_TIMEOUT",
+ "WEB_RESEARCH_ACTION_REQUIRED", "MEDIA_INSPECTION_REQUIRED", "VIDEO_PREPARATION_ARGUMENTS_INVALID",
+ "VIDEO_SCENE_INVALID", "VIDEO_SCENES_EXCEED_TOTAL_DURATION", "AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER",
+ "MODEL_FREE_QUOTA_NOT_CONFIRMED", "MODEL_NOT_ALLOWED_FOR_CHANNEL", "MODEL_DATA_POLICY_NOT_ACCEPTED",
+ "AI_PROVIDER_CIRCUIT_OPEN", "OPENROUTER_FREE_QUOTA_BLOCKED", "NANOBANANA_RESULT_URL_INVALID",
+ "NANOBANANA_RESULT_HOST_NOT_ALLOWED", "NANOBANANA_TASK_FAILED", "NANOBANANA_CREATE_OUTCOME_UNKNOWN",
+ "TAVILY_NOT_CONFIGURED", "NOTION_NOT_CONFIGURED", "NOTION_PAGE_ID_INVALID", "NOTION_PAGE_NOT_FOUND",
+ "NOTION_ACCESS_DENIED", "NOTION_RATE_LIMITED", "NOTION_REQUEST_FAILED", "PLATFORM_CATALOG_KIND_INVALID",
+ "RESEARCH_PROVIDER_NOT_CONFIGURED", "WEB_SEARCH_TOOL_NOT_GRANTED",
+ "TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH", "CRM_LEAD_DATA_NOT_PRESENT_IN_TASK",
+ "AGENT_TOOL_IMPLEMENTATION_MISSING", "MEDIA_FINAL_SIZE_MISMATCH", "MEDIA_JOB_AGENT_NOT_ACTIVE",
+ "MEDIA_JOB_IDEMPOTENCY_CONFLICT", "MEDIA_PART_SIZE_INVALID", "MEDIA_PART_BODY_INVALID", "OPERATION_FAILED"
+]);
+
+export function summarizeOperationalError(error) {
+ const status = Number.isInteger(error?.status) ? error.status : null;
+ const raw = String(error?.message || error || "").slice(0, 2000);
+ const provider = String(error?.provider || "").toLowerCase();
+ if (status !== null && /^[a-z0-9_-]{1,32}$/.test(provider)) return `${provider.toUpperCase()}_HTTP_${status}`;
+ if (/^NOTION_(401|403|404|429)_/i.test(raw.trim())) return `NOTION_HTTP_${raw.trim().match(/^NOTION_(401|403|404|429)_/i)[1]}`;
+ if (/\b(?:timed?\s*out|timeout|aborted)\b/i.test(raw)) return "PROVIDER_TIMEOUT";
+ if (/\b(?:network|fetch failed|connection reset|socket hang up|dns)/i.test(raw)) return "NETWORK_ERROR";
+ if (/\b(?:not defined|is not a function|cannot read properties|undefined is not)/i.test(raw)) return "RUNTIME_REFERENCE_ERROR";
+ const code = raw.trim().match(/^([A-Z][A-Z0-9_]{2,79})(?=[:\s]|$)/)?.[1];
+ if (code && SAFE_ERROR_CODES.has(code)) return code;
+ if (status !== null) return `UPSTREAM_HTTP_${status}`;
+ return "OPERATION_FAILED";
+}

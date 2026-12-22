@@ -25,8 +25,9 @@ function runDisplayStatus(run){
  }
  return "active";
 }
-export async function handlePipelineRequest({env,request,url,session,json,logEvent}){
+export async function handlePipelineRequest({env,request,url,session,json,logEvent,summarizeOperationalError}){
  const path=url.pathname;
+ const safeError=typeof summarizeOperationalError==="function"?summarizeOperationalError:()=>"OPERATION_FAILED";
  if(path==="/api/admin/pipelines"&&request.method==="GET"){
   try{
    const [templates,runs]=await Promise.all([
@@ -40,7 +41,7 @@ export async function handlePipelineRequest({env,request,url,session,json,logEve
     for(const step of result.results||[])(grouped[step.pipeline_run_id]||(grouped[step.pipeline_run_id]=[])).push(step);
    }
    return json({templates:(templates.results||[]).map(t=>({...t,definition:safeParse(t.definition_json,{steps:[]})})),runs:rows.map(r=>({...r,display_status:runDisplayStatus(r),steps:grouped[r.id]||[]})),can_create:session.role==="founder",can_review:session.role==="founder"});
-  }catch(error){return json({error:"Pipeline migration 0024 not applied or schema unavailable",detail:String(error.message||error).slice(0,180)},503)}
+  }catch(error){return json({error:"Pipeline migration 0024 not applied or schema unavailable",detail:safeError(error)},503)}
  }
  if(path==="/api/admin/pipelines"&&request.method==="POST"){
   if(session.role!=="founder")return json({error:"Only Founder may start a production pipeline."},403);
@@ -74,14 +75,14 @@ export async function handlePipelineRequest({env,request,url,session,json,logEve
    await logEvent(env,{department:"Direcção",type:"pipeline.created",actor_type:"founder",actor_id:session.actor_id,entity_type:"pipeline_run",entity_id:runId,message:"Fluxo de produção iniciado: "+title,payload:{template_key:templateKey,template_version:template.version,task_ids:taskIds,external_effects:false}});
    return json({ok:true,id:runId,status:"active",template_key:templateKey,task_ids:taskIds,idempotent_reuse:false},201);
   }catch(error){
-   const message=String(error.message||error);
-   if(message.includes("UNIQUE constraint failed")){
+   const rawMessage=String(error.message||error);
+   if(rawMessage.includes("UNIQUE constraint failed")){
     try{
      const recovered=await env.DB.prepare("SELECT id,status FROM pipeline_runs WHERE idempotency_key=?").bind(idempotencyKey).first();
      if(recovered)return json({ok:true,id:recovered.id,status:recovered.status,idempotent_reuse:true},200);
     }catch{}
    }
-   return json({error:"Unable to start pipeline",detail:message.slice(0,220)},503);
+   return json({error:"Unable to start pipeline",detail:safeError(error)},503);
   }
  }
  const review=path.match(/^\/api\/admin\/pipelines\/([0-9a-f-]{36})\/(approve|reject)$/i);
@@ -100,7 +101,7 @@ export async function handlePipelineRequest({env,request,url,session,json,logEve
    if(Number(changed.meta?.changes||0)!==1)return json({error:"Pipeline run changed during review. Reload and retry."},409);
    await logEvent(env,{department:"Direcção",type:"pipeline."+decision,actor_type:"founder",actor_id:session.actor_id,entity_type:"pipeline_run",entity_id:run.id,message:"Fundador "+(decision==="approve"?"aprovou":"rejeitou")+" a revisão interna do fluxo: "+run.title,payload:{note,external_effects:false}});
    return json({ok:true,id:run.id,status,external_effects:false});
-  }catch(error){return json({error:"Unable to review pipeline run",detail:String(error.message||error).slice(0,180)},503)}
+  }catch(error){return json({error:"Unable to review pipeline run",detail:safeError(error)},503)}
  }
  return null;
 }

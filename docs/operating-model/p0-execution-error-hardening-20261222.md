@@ -1,0 +1,34 @@
+# P0 — Hardening de erros e executor de ferramentas
+
+Data: 2026-12-22
+Estado: implementado e validado localmente; ainda não integrado nem publicado.
+
+## Alterações
+
+- Introduzido `summarizeOperationalError`, com lista de códigos operacionais permitidos e classificação genérica para mensagens desconhecidas, timeouts, falhas de rede, referências de runtime e HTTP de fornecedores.
+- Aplicada a sanitização aos registos e respostas revistos do executor de tarefas, execuções de ferramentas, verificação independente, saúde de fornecedores, automação, media, Notion, pipelines e rotas de atendimento/CRM.
+- `pipelines.js` recebe o sanitizador por injecção de dependência, preservando o loader isolado usado pelos testes.
+- Exportado `executeAgentTool` para permitir teste directo do executor real sem chamar fornecedores ou alterar a D1 de produção.
+- Criados testes de execução `document.create`, repetição idempotente, rejeição de argumentos divergentes, sanitização de mensagens e falha de pipeline sem exposição de dados privados.
+
+## Evidência local
+
+- Node: 294 testes, 294 aprovados, 0 falhas.
+- Python: 329 testes, 329 aprovados, 0 falhas.
+- `node --check` em todos os `worker/*.js` e `app.js`: aprovado.
+- `bash -n scripts/final-validation.sh`: aprovado.
+- `git diff --check`: aprovado.
+- Teste isolado do executor: documento criado uma vez; chamada repetida reutilizou o resultado; argumentos diferentes com a mesma chave foram rejeitados.
+- Cópia de segurança da árvore de trabalho: `backups/production/phase4b-local-safety/working-tree-20261222T2223Z/`; hashes registados no terminal e arquivo TAR verificado.
+
+## Limites e pendências não declaradas como concluídas
+
+- O teste do executor usa D1 simulada isolada. Não é prova de execução real na D1/Worker de produção.
+- Não foram reprocessadas tarefas históricas, nem alterados registos de produção.
+- A reconciliação PCA/identidade ainda requer validação ponta-a-ponta com a sessão MFA real e perfis segregados.
+- O modelo comercial/knowledge oficial, percurso lead→contrato→entrega→aceitação→financeiro, UI executiva, marketplace/RH, notificações/mapas, MCP e integrações sociais ainda não estão certificados.
+- Não foi feito deploy, migração, alteração de secrets, configuração de fornecedores, publicação ou activação de automações.
+
+## Decisão
+
+Este checkpoint fecha apenas a parcela local de sanitização de erros e demonstração isolada do executor. Não autoriza anúncio de prontidão operacional nem substitui a validação de produção, E2E, red team, rollback e aprovação do Fundador.

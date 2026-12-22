@@ -1,3 +1,4 @@
+import { summarizeOperationalError } from "./operational-errors.js";
 import { checkNanoBananaImageTask, createNanoBananaImageTask, nanoBananaReadiness } from "./nano-banana.js";
 import { resolveMediaBucket, checkB2StorageHeadroom } from "./media-storage.js";
 import { validateMediaAsset } from "./media.js";
@@ -156,7 +157,7 @@ async function storeGeneratedImage({ env, session, job, resultUrl, credits, logS
 async function markJobError(env, id, code, detail) {
   await env.DB.prepare(
     "UPDATE media_generation_jobs SET error_code=?,error_text=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE id=?"
-  ).bind(String(code).slice(0, 120), String(detail || code).slice(0, 500), id).run();
+  ).bind(String(code).slice(0, 120), summarizeOperationalError(detail || code).slice(0, 500), id).run();
 }
 
 export async function handleNanoBananaJobRequest({ env, request, url, session, json, logSecurity, fetchImpl }) {
@@ -199,7 +200,7 @@ export async function handleNanoBananaJobRequest({ env, request, url, session, j
     try {
       created = await createNanoBananaImageTask(env, parse(job.input_json, {}), { fetchImpl });
     } catch (error) {
-      const code = String(error?.message || error);
+      const code = summarizeOperationalError(error);
       // A timeout or malformed response can occur after the provider accepted and charged the request.
       // Never retry create automatically; the remote outcome must be reconciled manually.
       await env.DB.prepare(
@@ -234,7 +235,7 @@ export async function handleNanoBananaJobRequest({ env, request, url, session, j
       try {
         providerResult = await checkNanoBananaImageTask(env, job.provider_operation_id, { fetchImpl });
       } catch (error) {
-        const code = String(error?.message || error);
+        const code = summarizeOperationalError(error);
         await markJobError(env, id, code, code);
         return reply(json, { error: code, status: "processing", retry_allowed: true }, 502);
       }
@@ -247,9 +248,9 @@ export async function handleNanoBananaJobRequest({ env, request, url, session, j
       if (providerResult.status === "failed") {
         await env.DB.prepare(
           "UPDATE media_generation_jobs SET status='failed',error_code='NANOBANANA_TASK_FAILED',error_text=?,finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),version=version+1 WHERE id=? AND status='processing'"
-        ).bind(String(providerResult.failed_reason || "NANOBANANA_TASK_FAILED").slice(0, 500), id).run();
+        ).bind(summarizeOperationalError(providerResult.failed_reason || "NANOBANANA_TASK_FAILED").slice(0, 500), id).run();
         await logSecurity(env, { type: "media.nano_banana_task_failed", actor_type: "founder", actor_id: session.actor_id, role: session.role, outcome: "error", resource_type: "media_generation_job", resource_id: id });
-        return reply(json, { id, status: "failed", error: providerResult.failed_reason }, 200);
+        return reply(json, { id, status: "failed", error: "NANOBANANA_TASK_FAILED" }, 200);
       }
       if (providerResult.results.length !== 1) {
         await markJobError(env, id, "NANOBANANA_RESULT_COUNT_UNSUPPORTED", "A integração suporta exactamente uma imagem por tarefa nesta versão.");
@@ -283,7 +284,7 @@ export async function handleNanoBananaJobRequest({ env, request, url, session, j
       } catch { completionAuditRecorded = false; }
       return reply(json, { id, status: "completed", output_asset: asset, credits_charged: credits, completion_audit_recorded: completionAuditRecorded }, 200);
     } catch (error) {
-      const code = String(error?.message || error);
+      const code = summarizeOperationalError(error);
       await markJobError(env, id, code, code);
       return reply(json, { id, status: "validating", error: code, output_host: error?.output_host || null, retry_allowed: true, note: "O resultado remoto foi preservado no registo do trabalho; repetir esta verificação não cria uma nova geração." }, 503);
     }

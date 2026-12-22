@@ -1,3 +1,4 @@
+import { summarizeOperationalError } from "./operational-errors.js";
 import { acquireB2StorageWriteLock, releaseB2StorageWriteLock, resolveMediaBucket, checkB2StorageHeadroom, isBackblazeB2Active, b2StorageUsageVerified } from "./media-storage.js";
 import { createMediaProvenanceManifest, MEDIA_PROVENANCE_MAX_HASH_BYTES } from "./media-provenance.js";
 import { MEDIA_LIMITS, mediaCapabilityStatus } from "./media.js";
@@ -60,13 +61,13 @@ export function classifyMediaStorageFailure(error) {
   return {
    ...common,
    error:"MEDIA_STORAGE_PROVIDER_ERROR",
-   detail:("Falha do Backblaze na operação "+operation+" (HTTP "+status+"). "+serviceCode+" "+serviceMessage).trim().slice(0,240),
+   detail:"Falha do Backblaze na operação "+operation+" (HTTP "+status+"). "+(serviceCode&&/^[A-Za-z0-9_ -]{1,80}$/.test(serviceCode)?serviceCode:"UPSTREAM_ERROR"),
    retryable:status===408||status===429||status>=500
   };
  }
  return {
   error:"MEDIA_UPLOAD_COMPLETION_FAILED",
-  detail:message.slice(0,180),
+  detail:summarizeOperationalError(error),
   retryable:false,
   preserve_upload_state:true
  };
@@ -214,14 +215,14 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    if(!capacity.allowed)return reply(json,{error:capacity.reason||"B2_FREE_STORAGE_QUOTA_GUARD_LIMIT_REACHED",storage:capacity},capacity.reason?503:413);
    const metadata={};if(kind==="image"&&dimensionsValid)metadata.image_dimensions=dimensions;
    const id=crypto.randomUUID(),objectKey="library/"+kind+"/"+id+"/"+filename,expiresAt=new Date(Date.now()+60*60*1000).toISOString();
-   let upload;try{upload=await mediaBucket.createMultipartUpload(objectKey,{httpMetadata:{contentType:type,cacheControl:"private, no-store"},customMetadata:{owner_id:owner,asset_id:id,kind}})}catch(error){return reply(json,{error:"MEDIA_MULTIPART_CREATE_FAILED",detail:String(error.message||error).slice(0,160)},503)}
+   let upload;try{upload=await mediaBucket.createMultipartUpload(objectKey,{httpMetadata:{contentType:type,cacheControl:"private, no-store"},customMetadata:{owner_id:owner,asset_id:id,kind}})}catch(error){return reply(json,{error:"MEDIA_MULTIPART_CREATE_FAILED",detail:summarizeOperationalError(error)},503)}
    try{
     await env.DB.prepare("INSERT INTO media_library_assets(id,owner_id,kind,object_key,content_type,original_filename,size_bytes,idempotency_key,upload_id,status,upload_expires_at,metadata_json,parent_asset_id,is_derived) VALUES(?,?,?,?,?,?,?,?,?,'pending_upload',?,?,?,?)").bind(id,owner,kind,objectKey,type,filename,size,key,upload.uploadId,expiresAt,JSON.stringify(metadata),parentId,isDerived?1:0).run();
     await audit(logSecurity,env,session,"media.upload_started",{id},key,{kind,content_type:type,size_bytes:size});
    }catch(error){
     await mediaBucket.resumeMultipartUpload(objectKey,upload.uploadId).abort().catch(()=>{});
     await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(id,owner).run().catch(()=>{});
-    return reply(json,{error:"MEDIA_UPLOAD_START_FAILED",detail:String(error.message||error).slice(0,160)},503);
+    return reply(json,{error:"MEDIA_UPLOAD_START_FAILED",detail:summarizeOperationalError(error)},503);
    }
    return reply(json,{asset_id:id,upload_id:upload.uploadId,part_size:MAX_PART,expires_at:expiresAt,reused:false},201);
   }finally{if(b2Lock)await releaseB2StorageWriteLock(env.DB,b2Lock);}
@@ -235,7 +236,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   const number=Number(p[7]),totalParts=Math.ceil(asset.size_bytes/MAX_PART),expected=Math.min(MAX_PART,asset.size_bytes-(number-1)*MAX_PART);
   if(!Number.isInteger(number)||number<1||number>totalParts||expected<1)return reply(json,{error:"MEDIA_PART_NUMBER_INVALID"},422);
   if(expected<MIN_PART&&number!==totalParts)return reply(json,{error:"MEDIA_PART_TOO_SMALL"},422);
-  let bytes;try{bytes=await readPart(request,expected)}catch(error){return reply(json,{error:String(error.message||error)},422)}
+  let bytes;try{bytes=await readPart(request,expected)}catch(error){return reply(json,{error:summarizeOperationalError(error)},422)}
   try{
    const upload=mediaBucket.resumeMultipartUpload(asset.object_key,asset.upload_id),result=await upload.uploadPart(number,bytes);
    await env.DB.prepare("INSERT INTO media_library_upload_parts(asset_id,part_number,etag,size_bytes) VALUES(?,?,?,?) ON CONFLICT(asset_id,part_number) DO UPDATE SET etag=excluded.etag,size_bytes=excluded.size_bytes").bind(asset.id,number,result.etag,bytes.byteLength).run();
@@ -316,12 +317,12 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
     }catch(error){
      metadata.analysis={state:"stored_only",reason:"MEDIA_ANALYSIS_QUEUE_FAILED",reason_label:"Ficheiro guardado; o encaminhamento para análise falhou e precisa de ser repetido.",updated_at:new Date().toISOString()};
      await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(JSON.stringify(metadata),asset.id,owner).run().catch(()=>{});
-     workflow={queued:false,error:String(error.message||error).slice(0,180),retry_required:true};
+     workflow={queued:false,error:summarizeOperationalError(error),retry_required:true};
     }
    }else if(asset.kind==="audio")workflow={queued:false,reason:audioBlockedReason};else if(completionOptions.defer_analysis===true)workflow={queued:false,reason:"ANALYSIS_DEFERRED_FOR_NORMALIZATION"}
    return reply(json,{asset:{id:asset.id,status:"stored",kind:asset.kind,content_type:asset.content_type,size_bytes:asset.size_bytes,original_filename:asset.original_filename,sha256:provenance.asset.sha256,integrity_status:provenance.integrity.status,manifest_sha256:provenance.manifest_sha256},cloudinary:cloudinarySync,workflow},201);
   }catch(error){
-   const message=String(error.message||error);
+   const message=summarizeOperationalError(error);
    if(message==="MEDIA_FILE_SIGNATURE_MISMATCH"){await mediaBucket.delete(asset.object_key).catch(()=>{});await env.DB.prepare("UPDATE media_library_assets SET status='failed',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(asset.id).run().catch(()=>{});return reply(json,{error:message},415)}
    const failure=classifyMediaStorageFailure(error);
    return reply(json,{...failure,upload_state:asset.status==="pending_upload"?"pending_upload":asset.status},503);
@@ -346,7 +347,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    await audit(logSecurity,env,session,mismatch?"media.asset_integrity_mismatch":"media.asset_integrity_verified",asset,request.headers.get("X-Request-Id"),{previous_sha256:previous,observed_sha256:observed,manifest_sha256:provenance.manifest_sha256,integrity_status:provenance.integrity.status,quarantined:mismatch});
    return reply(json,{ok:!mismatch,asset_id:asset.id,status:nextStatus,hash_match:!mismatch,sha256:mismatch?previous:observed,observed_sha256:observed,manifest_sha256:provenance.manifest_sha256,integrity_status:mismatch?"mismatch_quarantined":"verified"},mismatch?409:200);
   }catch(error){
-   const message=String(error.message||error).slice(0,240);
+   const message=summarizeOperationalError(error);
    if(message==="MEDIA_FILE_SIGNATURE_MISMATCH")return reply(json,{error:message,detail:"A assinatura do ficheiro não corresponde ao tipo registado. O original foi preservado; peça revisão antes de o utilizar."},415);
    if(message==="MEDIA_AUDIT_PERSISTENCE_FAILED")return reply(json,{error:message},503);
    return reply(json,{error:"MEDIA_INTEGRITY_VERIFICATION_FAILED",detail:message},503);
@@ -383,7 +384,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
   if(asset.status==="stored"||asset.status==="quarantined"){
    if(!mediaBucket||typeof mediaBucket.delete!=="function")return reply(json,{error:"MEDIA_STORAGE_NOT_CONFIGURED"},503);
    await env.DB.prepare("UPDATE media_library_assets SET status='quarantined',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status IN ('stored','quarantined')").bind(asset.id,owner).run();
-   try{await mediaBucket.delete(asset.object_key)}catch(error){return reply(json,{error:"MEDIA_DELETE_RECOVERY_REQUIRED",detail:String(error.message||error).slice(0,160)},503)}
+   try{await mediaBucket.delete(asset.object_key)}catch(error){return reply(json,{error:"MEDIA_DELETE_RECOVERY_REQUIRED",detail:summarizeOperationalError(error)},503)}
   }
   const changed=await env.DB.prepare("UPDATE media_library_assets SET status='deleted',upload_id=NULL,upload_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=? AND status IN ('pending_upload','quarantined','failed')").bind(asset.id,owner).run();
   if(Number(changed.meta?.changes||0)!==1)return reply(json,{error:"MEDIA_DELETE_STATE_CONFLICT"},409);
@@ -400,7 +401,7 @@ export async function handleMediaLibraryRequest({env,request,url,session,json,lo
    metadata.analysis={state:"queued",reason:null,reason_label:"Análise encaminhada para a fila de trabalho.",updated_at:new Date().toISOString()};
    await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND owner_id=?").bind(JSON.stringify(metadata),asset.id,owner).run();
    return reply(json,{workflow},200);
-  }catch(error){return reply(json,{error:"MEDIA_WORKFLOW_QUEUE_FAILED",detail:String(error.message||error).slice(0,180)},503)}
+  }catch(error){return reply(json,{error:"MEDIA_WORKFLOW_QUEUE_FAILED",detail:summarizeOperationalError(error)},503)}
  }
  if(getDrafts){
   const [analysis,drafts]=await Promise.all([
@@ -449,7 +450,7 @@ export async function expireStaleMediaUploads(env,{mediaBucket=resolveMediaBucke
   const result=await env.DB.prepare("SELECT id,object_key,upload_id,upload_expires_at FROM media_library_assets WHERE status='pending_upload' AND upload_id IS NOT NULL AND upload_expires_at IS NOT NULL AND upload_expires_at<=? ORDER BY upload_expires_at LIMIT ?").bind(timestamp,batchLimit).all();
   assets=result.results||[];
  }catch(error){
-  return {status:"schema_unavailable",processed:0,expired:0,quarantined:0,skipped:0,errors:[String(error?.message||error).slice(0,180)]};
+  return {status:"schema_unavailable",processed:0,expired:0,quarantined:0,skipped:0,errors:[summarizeOperationalError(error)]};
  }
  let expired=0,quarantined=0,skipped=0;
  const errors=[];
@@ -472,8 +473,9 @@ export async function expireStaleMediaUploads(env,{mediaBucket=resolveMediaBucke
     await record("media.upload_expired_aborted",asset,{upload_expires_at:asset.upload_expires_at,parts_retained:true},"Sessão multipart expirada e abortada; histórico preservado.");
    }else skipped++;
   }catch(error){
-   const reason=String(error?.message||error).slice(0,300);
-   if(/NoSuchUpload|No\s+such\s+upload|\b404\b/i.test(reason)){
+   const rawReason=String(error?.message||error).slice(0,300);
+   const reason=summarizeOperationalError(error);
+   if(/NoSuchUpload|No\s+such\s+upload|\b404\b/i.test(rawReason)){
     const changed=await env.DB.prepare("UPDATE media_library_assets SET status='quarantined',upload_id=NULL,upload_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='pending_upload' AND upload_id=? AND upload_expires_at<=?").bind(asset.id,asset.upload_id,timestamp).run().catch(()=>({meta:{changes:0}}));
     if(Number(changed.meta?.changes||0)===1){
      quarantined++;

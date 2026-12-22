@@ -66,7 +66,7 @@ async function call(ctx, method, path, body) {
   const response = await handlePipelineRequest({
     env: ctx.env, request, url: new URL(request.url), session: ctx.session,
     json: (data, status = 200) => new Response(JSON.stringify(data), { status }),
-    logEvent: ctx.logEvent
+    logEvent: ctx.logEvent, summarizeOperationalError: () => "OPERATION_FAILED"
   });
   return { status: response.status, body: await response.json() };
 }
@@ -155,4 +155,16 @@ test("event-log failure is never reported as successful creation", async () => {
   });
   assert.equal(result.status, 503);
   assert.equal(result.body.ok, undefined);
+});
+
+
+test("pipeline failures expose only a sanitized operational category", async () => {
+  const ctx = harness({ failBatch: true });
+  ctx.env.DB.batch = async () => { throw new Error("Authorization: Bearer do-not-leak user@example.com"); };
+  const result = await call(ctx, "POST", "/api/admin/pipelines", {
+    template_key: "sample_pipeline", title: "Valid title", objective: "A sufficiently detailed objective", idempotency_key: "request-safe-error"
+  });
+  assert.equal(result.status, 503);
+  assert.equal(result.body.detail, "OPERATION_FAILED");
+  assert.doesNotMatch(JSON.stringify(result.body), /Bearer|do-not-leak|@/);
 });

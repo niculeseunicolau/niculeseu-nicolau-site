@@ -9,6 +9,7 @@ import { inspectLinkedMedia } from "./media-inspect.js";
 import { synthesizeAudioForTask } from "./media-synthesis.js";
 import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
+import { summarizeOperationalError } from "./operational-errors.js";
 import { parseAgentActionPlan, buildToolResultSynthesisPrompt } from "./agent-output.js";
 import { parseFounderPlanningCommand, buildFounderPlanningInstruction } from "./planning-modes.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
@@ -593,7 +594,7 @@ async function loadAgentTools(env,agentId,channel="standard",agentCode=""){
  const result=await env.DB.prepare("SELECT c.tool_key,c.description,c.input_schema_json,c.risk_level FROM agent_tool_catalog c JOIN agent_tool_permissions p ON p.tool_key=c.tool_key WHERE p.agent_id=? AND p.permission='allow' AND p.enabled=1 AND c.enabled=1 AND c.requires_human_approval=0 ORDER BY c.tool_key").bind(agentId).all();
  return filterChannelTools(result.results||[],agentCode,channel,env);
 }
-async function executeAgentTool(env,agent,task,runId,call,callIndex){
+export async function executeAgentTool(env,agent,task,runId,call,callIndex){
  const toolKey=call.tool,args=call.arguments||{},canonical=stableJson(args);
  const argsHash=await tokenHash(canonical),idempotencyKey=await tokenHash(task.id+":"+callIndex+":"+toolKey);
  const summary=JSON.stringify({argument_names:Object.keys(args).sort()});
@@ -756,7 +757,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
   throw new Error("AGENT_TOOL_IMPLEMENTATION_MISSING: "+toolKey);
  }catch(error){
   await env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text=?,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
-   .bind(String(error.message||error).slice(0,1000),existing.id).run().catch(()=>{});
+   .bind(summarizeOperationalError(error),existing.id).run().catch(()=>{});
   throw error;
  }
 }
@@ -826,7 +827,7 @@ async function runModel(env,provider,model,prompt,options={}){
     await recordProviderHealth(env,candidate,channel,false,Date.now()-startedAt,error);
     await recordProviderUsage(env,{provider:candidate,model:candidateModel||"unknown",channel,outcome:"failed",input_characters:String(prompt||"").length,output_characters:0,usage:null,duration_ms:Date.now()-startedAt}).catch(()=>false);
    }
-   errors.push({provider:candidate,message:String(error.message||error).slice(0,240),category:classifyProviderError(error)});
+   errors.push({provider:candidate,message:summarizeOperationalError(error),category:classifyProviderError(error)});
    if(!allowFallback)throw error;
   }
  }
@@ -930,7 +931,7 @@ async function verifyIndependently(env,task,criteria,deliverable,runId,executorP
   await env.DB.prepare("UPDATE task_verifications SET status=?,result_json=? WHERE id=? AND verifier_type='independent_agent'").bind(status,JSON.stringify(result),verificationId).run();
   return result;
  }catch(error){
-  const result={status:"needs_human_review",reason:String(error.message||error).slice(0,180),verifier:"independent_agent",daily_limit:dailyLimit};
+  const result={status:"needs_human_review",reason:summarizeOperationalError(error),verifier:"independent_agent",daily_limit:dailyLimit};
   await env.DB.prepare("UPDATE task_verifications SET status='needs_human_review',result_json=? WHERE id=? AND verifier_type='independent_agent'").bind(JSON.stringify(result),verificationId).run().catch(()=>{});
   return result;
  }
@@ -1094,7 +1095,7 @@ async function executeTask(env,taskId,triggerType="manual",actorRole=null){
   await env.DB.prepare("INSERT INTO department_messages(id,department,sender_agent_id,task_id,message) VALUES(?,?,?,?,?)").bind(uuid(),agent.department,agent.agent_id,taskId,"Entrega submetida para verificação: "+task.title+"\n"+outputText.slice(0,12000)).run();
   return json({ok:true,task_id:taskId,run_id:runId,agent:agent.name,execution_channel:runtime.channel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null,tool_executions:toolResults,result:outputText,verification,attempt,correlation_id:task.correlation_id||null});
  }catch(error){
-  const message=String(error.message||error).slice(0,1000);
+  const message=summarizeOperationalError(error);
   console.error(JSON.stringify({
    event:"task_execution_failed",
    task_id:String(taskId),
@@ -1113,17 +1114,17 @@ async function executeTask(env,taskId,triggerType="manual",actorRole=null){
    await env.DB.prepare("UPDATE media_asset_analyses SET status='failed',review_note=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,1000),mediaLink.analysis_id).run().catch(()=>{});
    const asset=await env.DB.prepare("SELECT metadata_json FROM media_library_assets WHERE id=?").bind(mediaLink.asset_id).first().catch(()=>null);
    let metadata={};try{metadata=JSON.parse(asset?.metadata_json||"{}")}catch{}
-   metadata.analysis={state:"failed",reason:"MEDIA_ANALYSIS_EXECUTION_FAILED",reason_label:"A análise do ficheiro falhou. O original permanece guardado e a tarefa pode ser revista.",detail:message.slice(0,180),updated_at:new Date().toISOString()};
+   metadata.analysis={state:"failed",reason:"MEDIA_ANALYSIS_EXECUTION_FAILED",reason_label:"A análise do ficheiro falhou. O original permanece guardado e a tarefa pode ser revista.",detail:message,updated_at:new Date().toISOString()};
    await env.DB.prepare("UPDATE media_library_assets SET metadata_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(metadata),mediaLink.asset_id).run().catch(()=>{});
   }
   if(mediaLink?.draft_id)await env.DB.prepare("UPDATE media_asset_drafts SET status='failed',metadata_json=json_set(metadata_json,'$.execution_error',?),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.slice(0,500),mediaLink.draft_id).run().catch(()=>{});
-  await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message.slice(0,300),trigger:triggerType}}).catch(()=>{});
+  await logEvent(env,{type:"task.execution_failed",entity_type:"task",entity_id:taskId,message:"Falha na execução da tarefa",payload:{run_id:runId,error:message,trigger:triggerType}}).catch(()=>{});
   const failedTask=await env.DB.prepare("SELECT t.id,t.title,t.attempt_count,t.max_attempts,t.status,t.last_error,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first().catch(()=>null);
   const terminalFailure=failedTask&&failedTask.status==="failed"&&(Number(failedTask.attempt_count||0)>=Number(failedTask.max_attempts||3)||String(failedTask.last_error||"").startsWith("PERMANENT:"));
   if(terminalFailure&&failedTask.code&&failedTask.code!=="MOTHER"&&agentExecutionPolicy(env).automaticRecovery){
-   await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":final",title:"Rever trabalho não concluído",priority:"high",description:"O trabalho "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") terminou sem sucesso após esgotar as tentativas permitidas ou por um bloqueio definitivo. Erro técnico: "+message.slice(0,500)+". Identifica a causa em linguagem clara, classifica o que pode ser corrigido e prepara uma recomendação. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem uma nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
+   await enqueueEventTask(env,"MOTHER",{eventKey:"recovery:"+taskId+":final",title:"Rever trabalho não concluído",priority:"high",description:"O trabalho "+taskId+" ("+String(failedTask.title||"").slice(0,140)+") terminou sem sucesso após esgotar as tentativas permitidas ou por um bloqueio definitivo. Erro técnico: "+message.slice(0,500)+". Identifica a causa em linguagem clara, classifica o que pode ser corrigido e prepara uma recomendação. Não alteres permissões, não executes acções externas e não declares a recuperação concluída sem uma nova execução verificada."}).catch(error=>logEvent(env,{type:"event.recovery_dispatch_failed",message:"Falha ao encaminhar diagnóstico à IA Mãe",payload:{task_id:taskId,error:summarizeOperationalError(error)}}).catch(()=>{}));
   }
-  return json({error:"Task execution failed",detail:message.slice(0,500),run_id:runId},502);
+  return json({error:"Task execution failed",detail:message,run_id:runId},502);
  }
 }
 const AGENT_WORK_SCHEDULES = {
@@ -1154,8 +1155,8 @@ async function processScheduledTasks(env,cron){
  const minute=luandaMinuteOfDay();
  const hour=Math.floor(minute/60);
  const retention=await cleanupOperationalRetention(env).catch(error=>{
-  logEvent(env,{type:"retention.cleanup_failed",message:"Falha na rotina de retenção de 30 dias",payload:{error:String(error?.message||error).slice(0,180)}}).catch(()=>{});
-  return {error:String(error?.message||error).slice(0,180)};
+  logEvent(env,{type:"retention.cleanup_failed",message:"Falha na rotina de retenção de 30 dias",payload:{error:summarizeOperationalError(error)}}).catch(()=>{});
+  return {error:summarizeOperationalError(error)};
  });
  if(hour<7||hour>=23)return {skipped:"outside_operating_window",hour,minute,retention};
  const executionPolicy=agentExecutionPolicy(env);
@@ -1188,7 +1189,7 @@ async function processScheduledTasks(env,cron){
  await syncAgentAutomationRuns(env).catch(()=>false);
  return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,retention,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
-export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{})));},async fetch(request,env){
+export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:summarizeOperationalError(error)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
  if(url.pathname==="/health"&&request.method==="GET"){
   try{
@@ -1417,7 +1418,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    }
    return json({ok:true,received,queued,duplicates,unmapped,ignored,outbound_enabled:false});
   }catch(error){
-   await logEvent(env,{department:"Atendimento",type:"customer.whatsapp_webhook_processing_failed",actor_type:"system",actor_id:"whatsapp-webhook",message:"Falha no encaminhamento de uma mensagem WhatsApp para revisão humana",payload:{error:String(error.message||error).slice(0,160)}}).catch(()=>{});
+   await logEvent(env,{department:"Atendimento",type:"customer.whatsapp_webhook_processing_failed",actor_type:"system",actor_id:"whatsapp-webhook",message:"Falha no encaminhamento de uma mensagem WhatsApp para revisão humana",payload:{error:summarizeOperationalError(error)}}).catch(()=>{});
    return json({error:"WHATSAPP_WEBHOOK_PROCESSING_FAILED"},503);
   }
  }
@@ -1593,7 +1594,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const id=uuid();
    const saved=await createOrReuseLead(env,{id,name,email,company:null,service,message,locale,source:"website",utm_source:hasAttribution?utmSource:null,utm_medium:hasAttribution?utmMedium:null,utm_campaign:hasAttribution?utmCampaign:null,utm_content:hasAttribution?utmContent:null,utm_term:hasAttribution?utmTerm:null,landing_path:hasAttribution?landingPath:null,consent_status:"granted",privacy_notice_version:"2026-12-18-v2"});
    if(saved.created){
-    await enqueueEventTask(env,"SALES",{eventKey:"lead:"+saved.id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+saved.id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:saved.id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
+    await enqueueEventTask(env,"SALES",{eventKey:"lead:"+saved.id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+saved.id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:saved.id,error:summarizeOperationalError(error)}}).catch(()=>{}));
     return json({ok:true,reference:saved.id,duplicate:false},201);
    }
    return json({ok:true,duplicate:true},200);
@@ -1651,7 +1652,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
      title:urgentClinical?"Revisão humana urgente de Webchat":"Revisão humana de mensagem Webchat",
      priority:urgentClinical?"urgent":"normal",
      description:"Mensagem recebida pelo Webchat do negócio "+workspace.name+". Conversa interna: "+conversation.id+". Mensagem: "+inboundMessageId+". Conteúdo: "+message.slice(0,1200)+". Prepare apenas uma proposta interna de resposta com base em informação aprovada. Não envie mensagens, não confirme marcações e não assuma compromissos externos."
-    }).catch(error=>{logEvent(env,{type:"event.webchat_dispatch_failed",message:"Falha ao encaminhar mensagem para revisão humana",payload:{conversation_id:conversation.id,inbound_message_id:inboundMessageId,error:String(error.message||error).slice(0,180)}}).catch(()=>{});return {queued:false,reason:"dispatch_failed"};});
+    }).catch(error=>{logEvent(env,{type:"event.webchat_dispatch_failed",message:"Falha ao encaminhar mensagem para revisão humana",payload:{conversation_id:conversation.id,inbound_message_id:inboundMessageId,error:summarizeOperationalError(error)}}).catch(()=>{});return {queued:false,reason:"dispatch_failed"};});
     const reviewQueued=reviewResult?.queued===true;
     await env.DB.prepare("UPDATE customer_conversations SET status=CASE WHEN status='escalated' OR ?=1 THEN 'escalated' ELSE 'waiting_team' END,last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(urgentClinical?1:0,conversation.id).run();
     const answer=urgentClinical
@@ -1699,7 +1700,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  if(mediaJobsResponse)return mediaJobsResponse;
  const mediaResponse=await handleMediaAssetRequest({env,request,url,session,json,logSecurity});
  if(mediaResponse)return mediaResponse;
- const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent});
+ const pipelineResponse=await handlePipelineRequest({env,request,url,session,json,logEvent,summarizeOperationalError});
  if(pipelineResponse)return pipelineResponse;
  const automationResponse=await handleAgentAutomationRequest({env,request,url,json,session,enqueueTask:(agentCode,details)=>enqueueEventTask(env,agentCode,details),logEvent});
  if(automationResponse)return automationResponse;
@@ -1836,7 +1837,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    if(Number(updated.meta?.changes||0)!==1)return json({error:"TRAINING_MODULE_STATE_CONFLICT"},409);
    await logEvent(env,{department:module.code==="FOUNDER_ADVISOR"?"Fundador":"Formação",type:"agent.training_module_"+decisionResult.nextStatus,actor_type:"founder",actor_id:session.actor_id,entity_type:"agent_training_module",entity_id:module.id,message:"Fundador "+(decisionResult.nextStatus==="approved"?"aprovou o currículo de ":"activou o currículo de ")+module.name,payload:{agent_code:module.code,module_key:module.module_key,version:module.version,latest_run_id:latestRun.id,score:Number(latestRun.score),minimum_score:Number(module.minimum_score),decision}});
    return json({ok:true,agent_code:module.code,module_id:module.id,status:decisionResult.nextStatus,latest_run_id:latestRun.id,score:Number(latestRun.score)},200);
-  }catch(error){return json({error:"TRAINING_MODULE_DECISION_FAILED",detail:String(error.message||error).slice(0,180)},503)}
+  }catch(error){return json({error:"TRAINING_MODULE_DECISION_FAILED",detail:summarizeOperationalError(error)},503)}
  }
  const trainingMatch=url.pathname.match(/^\/api\/admin\/training\/([A-Z0-9_-]+)\/practice$/i);
  if(trainingMatch&&request.method==="POST"){
@@ -1875,13 +1876,13 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      evaluated=evaluation.evaluated;assessment=evaluation.assessment;evaluationRepaired=evaluation.format_repaired;
      break;
     }catch(error){
-     const detail=String(error.message||error).slice(0,220);
+     const detail=summarizeOperationalError(error);
      evaluatorErrors.push(evaluatorProvider+": "+detail);
     }
    }
    if(!evaluated){
     await logEvent(env,{department:module.domain,type:"agent.training.evaluation_failed",actor_type:"system",actor_id:module.agent_id,entity_type:"agent_training",entity_id:module.id,message:"Avaliação independente não produziu uma avaliação estruturada válida",payload:{providers:evaluatorErrors}}).catch(()=>{});
-    return json({error:"INDEPENDENT_EVALUATOR_UNAVAILABLE",message:"Os fornecedores alternativos não conseguiram produzir uma avaliação estruturada válida. Nenhuma avaliação foi registada.",detail:evaluatorErrors.join(" | ")},503);
+    return json({error:"INDEPENDENT_EVALUATOR_UNAVAILABLE",message:"Os fornecedores alternativos não conseguiram produzir uma avaliação estruturada válida. Nenhuma avaliação foi registada.",detail:evaluatorErrors.map(item=>item.split(": ")[0]+": "+item.split(": ").slice(1).join(": ")).join(" | ")},503);
    }
    const score=Math.round(assessment.score);
    const critical=Boolean(assessment.critical_failure);
@@ -1915,7 +1916,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    await env.DB.prepare("INSERT INTO workspace_channels(id,workspace_id,channel,provider,external_account_id,credential_reference,status,capabilities_json,last_verified_at) VALUES(?,?, 'whatsapp','meta_whatsapp_cloud',?,'worker_secrets:whatsapp',?,?,NULL) ON CONFLICT(workspace_id,channel) DO UPDATE SET provider=excluded.provider,external_account_id=excluded.external_account_id,credential_reference=excluded.credential_reference,status=excluded.status,capabilities_json=excluded.capabilities_json,last_verified_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(uuid(),workspace.id,phoneNumberId,channelStatus,JSON.stringify(secretsReady?["inbound_pending_verification","human_review"]:["inbound_pending_setup","human_review"])).run();
    await logEvent(env,{department:"Atendimento",type:"customer.whatsapp_channel_configured",actor_type:"founder",actor_id:session.actor_id,entity_type:"customer_workspace",entity_id:workspace.id,message:"Canal WhatsApp configurado para recepção e revisão humana",payload:{provider:"meta_whatsapp_cloud",phone_number_id_last4:phoneNumberId.slice(-4),secrets_ready:secretsReady,outbound_enabled:false}});
    return json({ok:true,channel:"whatsapp",provider:"meta_whatsapp_cloud",status:channelStatus,secrets_ready:secretsReady,inbound_enabled:false,outbound_enabled:false,webhook_path:"/api/webhooks/whatsapp"});
-  }catch(error){return json({error:"WHATSAPP_CHANNEL_CONFIGURATION_FAILED",detail:String(error.message||error).slice(0,160)},503)}
+  }catch(error){return json({error:"WHATSAPP_CHANNEL_CONFIGURATION_FAILED",detail:summarizeOperationalError(error)},503)}
  }
  if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -2084,7 +2085,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      providers:{zai:{configured:Boolean(env.ZAI_API_KEY),execution_enabled:zaiEligible,standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash"}},
      database:{applied_migration_count:appliedMigrations.size,pending_migrations:pendingMigrations,production_migrations_blocked:pendingMigrations.length>0}
     });
-   }catch(error){return json({error:"Command centre data unavailable",detail:String(error.message||error).slice(0,180)},503)}
+   }catch(error){return json({error:"Command centre data unavailable",detail:summarizeOperationalError(error)},503)}
   }
   if(url.pathname==="/api/admin/overview"&&request.method==="GET"){
   try{
@@ -2122,7 +2123,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    if(Number(removed.meta?.changes||0)!==1)return json({error:"DOCUMENT_DELETE_STATE_CONFLICT"},409);
    await logSecurity(env,{type:"document.artifact_deleted",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"document_artifact",resource_id:document.id,request_id:request.headers.get("X-Request-Id")||request.headers.get("CF-Ray")||null,metadata:{task_id:document.task_id,task_history_preserved:true}});
    return json({deleted:true,document_id:document.id,task_history_preserved:true},200);
-  }catch(error){return json({error:"DOCUMENT_DELETE_FAILED",detail:String(error.message||error).slice(0,180)},503)}
+  }catch(error){return json({error:"DOCUMENT_DELETE_FAILED",detail:summarizeOperationalError(error)},503)}
  }
  if(documentMatch&&request.method==="GET"){
   try{
@@ -2166,7 +2167,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    if(Number(commands?.[0]?.meta?.changes||0)!==1||Number(commands?.[1]?.meta?.changes||0)!==1)return json({error:"Task review was already processed; refresh the task list."},409);
    await logEvent(env,{department:"Direcção",type:"task.human_verification_"+status,actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:taskId,message:"Revisão humana "+(decision==="approved"?"aprovou":"rejeitou")+" a entrega: "+task.title,payload:{decision,note,run_id:evidence.run_id}});
    return json({ok:true,task_id:taskId,verification_status:status,review});
-  }catch(error){return json({error:"Unable to record human verification.",detail:String(error.message||error).slice(0,300)},503)}
+  }catch(error){return json({error:"Unable to record human verification.",detail:summarizeOperationalError(error)},503)}
  }
  const taskRetryMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/retry$/i);
  if(taskRetryMatch&&request.method==="POST"){
@@ -2190,7 +2191,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    await logEvent(env,{type:"task.failure_reopened",actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:task.id,message:"O Fundador reabriu um trabalho após registar a correcção: "+task.title,payload:{reason,previous_error:String(task.last_error||"").slice(0,500),previous_attempts:previousAttempts,attempt_history_preserved:true}});
    await logSecurity(env,{type:"task.failure_reopened",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"task",resource_id:task.id,reason,metadata:{attempt_history_preserved:true,previous_attempts:previousAttempts}});
    return json({ok:true,task_id:task.id,status:"pending",attempt_count:0,attempt_history_preserved:true});
-  }catch(error){return json({error:"Unable to reopen task.",detail:String(error.message||error).slice(0,250)},503)}
+  }catch(error){return json({error:"Unable to reopen task.",detail:summarizeOperationalError(error)},503)}
  }
  const taskArchiveMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})\/archive$/i);
  if(taskArchiveMatch&&request.method==="POST"){
@@ -2207,7 +2208,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    if(Number(changed.meta.changes)!==1)return json({error:"Task changed during archival; reload and retry."},409);
    await logEvent(env,{type:"task.archived",actor_type:"founder",actor_id:session.actor_id,entity_type:"task",entity_id:task.id,message:"Tarefa arquivada após triagem humana: "+task.title,payload:{reason}});
    return json({ok:true,task_id:task.id,archived:true,verification_status:"needs_human_review"});
-  }catch(error){return json({error:"Unable to archive task.",detail:String(error.message||error).slice(0,250)},503)}
+  }catch(error){return json({error:"Unable to archive task.",detail:summarizeOperationalError(error)},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -2225,7 +2226,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const id=uuid();
    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,execution_channel) VALUES(?,?,?,?,?,'pending','founder',?)").bind(id,title,description,agentId||null,priority,requestedChannel).run();
    return json({ok:true,id,execution_channel:requestedChannel},201);
-  }catch(error){return json({error:"Unable to create task",detail:String(error.message||error).slice(0,180)},503)}
+  }catch(error){return json({error:"Unable to create task",detail:summarizeOperationalError(error)},503)}
  }
  const taskMatch=url.pathname.match(/^\/api\/admin\/tasks\/([0-9a-f-]{36})$/i);
  if(taskMatch&&request.method==="PATCH"){
@@ -2257,7 +2258,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    const result=await runModel(env,requestedProvider,getProviderModel(env,requestedProvider,chatChannel==="advanced"?"complex":"fast",chatChannel),prompt,{allowFallback:requestedProvider==="gemini",channel:chatChannel,maxOutputTokens:channelPolicy(chatChannel).maxOutputTokens});
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content,model) VALUES(?,?,'model',?,?)").bind(uuid(),conversationId,result.answer,result.model).run();
    return json({conversation_id:conversationId,answer:result.answer,planning_mode:planningCommand.mode,next_command:planningCommand.mode==="grillme"?"/plan":planningCommand.mode==="plan"?"Aprovação explícita do Fundador":null,execution_channel:chatChannel,provider:result.provider,model:result.model,fallback_from:result.fallback_from||null});
-  }catch(error){return json({error:"Não foi possível processar a conversa com os fornecedores disponíveis.",detail:String(error.message||error).slice(0,400)},503)}
+  }catch(error){return json({error:"Não foi possível processar a conversa com os fornecedores disponíveis.",detail:summarizeOperationalError(error)},503)}
  }
  if(url.pathname==="/api/admin/orchestrate"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -2403,7 +2404,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     await logEvent(env,{type:"approval.decided",actor_type:"founder",entity_type:"approval",entity_id:approvalMatch[1],message:"Fundador "+status+" a aprovação"});
     await logSecurity(env,{type:"approval.decided",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"approval",resource_id:approvalMatch[1],request_id:request.headers.get("CF-Ray")||null,metadata:{decision:status,payload_hash:approval.payload_hash,created_tasks:createdTasks.length}});
     return json({ok:true,status,created_tasks:createdTasks.length,tasks:createdTasks});
-   }catch(error){await logEvent(env,{type:"approval.decision_failed",message:"Falha ao registar decisão de aprovação",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{});return json({error:"Unable to record decision",detail:String(error.message||error).slice(0,300)},503)}
+   }catch(error){await logEvent(env,{type:"approval.decision_failed",message:"Falha ao registar decisão de aprovação",payload:{error:summarizeOperationalError(error)}}).catch(()=>{});return json({error:"Unable to record decision",detail:summarizeOperationalError(error)},503)}
   }
  if(url.pathname==="/api/admin/department-messages"&&request.method==="GET"){
   const department=url.searchParams.get("department")||"";
@@ -2559,22 +2560,22 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   try{
    const r=await env.DB.prepare("SELECT id,title,campaign,objective,audience,scheduled_for,channels_json,content_json,source_references_json,status,approved_by,approved_at,created_by,created_at,updated_at FROM editorial_packages WHERE (?='' OR status=?) ORDER BY CASE status WHEN 'awaiting_approval' THEN 0 WHEN 'draft' THEN 1 WHEN 'rejected' THEN 2 ELSE 3 END,COALESCE(scheduled_for,created_at) ASC LIMIT 100").bind(status,status).all();
    return json({packages:r.results||[],can_write:session.role==="founder"||session.role==="operator",can_approve:session.role==="founder"});
-  }catch(error){return json({error:"Editorial package schema unavailable",detail:String(error.message||error).slice(0,200)},503)}
+  }catch(error){return json({error:"Editorial package schema unavailable",detail:summarizeOperationalError(error)},503)}
  }
  if(url.pathname==="/api/admin/editorial-packages"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  let item;try{item=normalizeEditorialPackage(body)}catch(error){return json({error:String(error.message||error)},422)}
+  let item;try{item=normalizeEditorialPackage(body)}catch(error){return json({error:summarizeOperationalError(error)},422)}
   const id=uuid(),status=body.submit_for_approval===true?"awaiting_approval":"draft";
   try{
    await env.DB.prepare("INSERT INTO editorial_packages(id,title,campaign,objective,audience,scheduled_for,channels_json,content_json,source_references_json,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(id,item.title,item.campaign||null,item.objective||null,item.audience||null,item.scheduledFor,JSON.stringify(item.channels),JSON.stringify(item.content),JSON.stringify(item.sourceReferences),status,session.actor_id).run();
    await logEvent(env,{department:"Marketing",type:"editorial.package.created",actor_type:session.role,actor_id:session.actor_id,entity_type:"editorial_package",entity_id:id,message:"Pacote editorial criado: "+item.title,payload:{channels:item.channels,status,scheduled_for:item.scheduledFor}});
    return json({ok:true,id,status},201);
-  }catch(error){return json({error:"Unable to save editorial package",detail:String(error.message||error).slice(0,220)},503)}
+  }catch(error){return json({error:"Unable to save editorial package",detail:summarizeOperationalError(error)},503)}
  }
  const editorialPackageMatch=url.pathname.match(/^\/api\/admin\/editorial-packages\/([0-9a-f-]{36})$/i);
  if(editorialPackageMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-  let item;try{item=normalizeEditorialPackage(body)}catch(error){return json({error:String(error.message||error)},422)}
+  let item;try{item=normalizeEditorialPackage(body)}catch(error){return json({error:summarizeOperationalError(error)},422)}
   try{
    const current=await env.DB.prepare("SELECT id,status,updated_at FROM editorial_packages WHERE id=?").bind(editorialPackageMatch[1]).first();
    if(!current)return json({error:"Editorial package not found"},404);
@@ -2585,7 +2586,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    if(Number(changed.meta.changes)!==1)return json({error:"Package changed during update. Reload and retry."},409);
    await logEvent(env,{department:"Marketing",type:"editorial.package.updated",actor_type:session.role,actor_id:session.actor_id,entity_type:"editorial_package",entity_id:current.id,message:"Pacote editorial actualizado: "+item.title,payload:{channels:item.channels,status:nextStatus}});
    return json({ok:true,id:current.id,status:nextStatus});
-  }catch(error){return json({error:"Unable to update editorial package",detail:String(error.message||error).slice(0,220)},503)}
+  }catch(error){return json({error:"Unable to update editorial package",detail:summarizeOperationalError(error)},503)}
  }
  const editorialDecisionMatch=url.pathname.match(/^\/api\/admin\/editorial-packages\/([0-9a-f-]{36})\/(approve|reject)$/i);
  if(editorialDecisionMatch&&request.method==="POST"){
@@ -2602,7 +2603,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    if(Number(changed.meta.changes)!==1)return json({error:"Package changed during decision. Reload and retry."},409);
    await logEvent(env,{department:"Marketing",type:"editorial.package."+decision,actor_type:"founder",actor_id:session.actor_id,entity_type:"editorial_package",entity_id:current.id,message:"Fundador "+(decision==="approve"?"aprovou":"rejeitou")+" o pacote editorial: "+current.title,payload:{note}});
    return json({ok:true,id:current.id,status:nextStatus,external_publish:false,billing_enabled:false});
-  }catch(error){return json({error:"Unable to decide editorial package",detail:String(error.message||error).slice(0,220)},503)}
+  }catch(error){return json({error:"Unable to decide editorial package",detail:summarizeOperationalError(error)},503)}
  }
  if(url.pathname==="/api/admin/social-hub"&&request.method==="GET"){
   try{
@@ -2613,7 +2614,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const channels=await env.DB.prepare("SELECT id,job_id,channel,status,external_post_id,public_url,scheduled_for,published_at,metrics_json,metrics_collected_at,failure_reason,updated_at FROM social_dispatch_channels ORDER BY updated_at DESC LIMIT 500").all();
    const grouped=new Map();for(const item of channels.results||[]){if(!grouped.has(item.job_id))grouped.set(item.job_id,[]);grouped.get(item.job_id).push(item)}
    return json({providers:providers.results||[],jobs:(jobs.results||[]).map(job=>({...job,channels:grouped.get(job.id)||[]})),can_create:session.role==="founder",can_authorize:session.role==="founder",can_record:session.role==="founder"});
-  }catch(error){return json({error:"Social Hub migration 0020 not applied",detail:String(error.message||error).slice(0,180)},503)}
+  }catch(error){return json({error:"Social Hub migration 0020 not applied",detail:summarizeOperationalError(error)},503)}
  }
  if(url.pathname==="/api/admin/social-hub/jobs"&&request.method==="POST"){
   if(session.role!=="founder")return json({error:"Only Founder may prepare social dispatch jobs."},403);
@@ -2642,7 +2643,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    for(const channel of channels)await env.DB.prepare("INSERT INTO social_dispatch_channels(id,job_id,channel,status,scheduled_for) VALUES(?,?,?,'awaiting_manual_handoff',?)").bind(uuid(),id,channel,item.scheduled_for).run();
    await logEvent(env,{department:"Marketing",type:"social.dispatch.prepared",actor_type:"founder",actor_id:session.actor_id,entity_type:"social_dispatch_job",entity_id:id,message:"Despacho social preparado para autorização: "+item.title,payload:{channels,scheduled_for:item.scheduled_for,provider:"metricool_manual",payload_hash:payloadHash}});
    return json({ok:true,id,status:"awaiting_founder_authorization",external_publish:false,idempotency_key:idempotencyKey},201);
-  }catch(error){return json({error:"Unable to prepare social dispatch.",detail:String(error.message||error).slice(0,250)},503)}
+  }catch(error){return json({error:"Unable to prepare social dispatch.",detail:summarizeOperationalError(error)},503)}
  }
  const socialAuthorizeMatch=url.pathname.match(/^\/api\/admin\/social-hub\/jobs\/([0-9a-f-]{36})\/authorize$/i);
  if(socialAuthorizeMatch&&request.method==="POST"){
@@ -2663,7 +2664,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    await logEvent(env,{department:"Marketing",type:"social.dispatch.authorized_manual_handoff",actor_type:"founder",actor_id:session.actor_id,entity_type:"social_dispatch_job",entity_id:job.id,message:"Fundador autorizou encaminhamento manual para as redes sociais: "+job.title,payload:{channels:JSON.parse(job.channels_json),scheduled_for:job.scheduled_for,provider:"metricool_manual",note,external_publish:false}});
    await logSecurity(env,{type:"social.dispatch.authorized_manual_handoff",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"social_dispatch_job",resource_id:job.id,reason:note,metadata:{channels:JSON.parse(job.channels_json),scheduled_for:job.scheduled_for,external_publish:false}});
    return json({ok:true,id:job.id,status:"authorized_manual_handoff",external_publish:false,billing_enabled:false});
-  }catch(error){return json({error:"Unable to authorize social handoff.",detail:String(error.message||error).slice(0,250)},503)}
+  }catch(error){return json({error:"Unable to authorize social handoff.",detail:summarizeOperationalError(error)},503)}
  }
  const socialResultMatch=url.pathname.match(/^\/api\/admin\/social-hub\/jobs\/([0-9a-f-]{36})\/channels\/(youtube|instagram|tiktok|facebook|pinterest)\/result$/i);
  if(socialResultMatch&&request.method==="POST"){
@@ -2692,7 +2693,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    await env.DB.prepare("UPDATE social_dispatch_jobs SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(nextStatus,job.id).run();
    await logEvent(env,{department:"Marketing",type:"social.dispatch.channel_result_recorded",actor_type:"founder",actor_id:session.actor_id,entity_type:"social_dispatch_job",entity_id:job.id,message:"Resultado externo registado para "+channel,payload:{channel,status,external_post_id:externalPostId||null,public_url:publicUrl||null,metrics_collected:Boolean(Object.keys(metrics).length),job_status:nextStatus}});
    return json({ok:true,job_id:job.id,channel,status,job_status:nextStatus,external_publish:false});
-  }catch(error){return json({error:"Unable to record social result.",detail:String(error.message||error).slice(0,250)},503)}
+  }catch(error){return json({error:"Unable to record social result.",detail:summarizeOperationalError(error)},503)}
  }
  if(url.pathname==="/api/admin/knowledge"&&request.method==="GET"){
   const department=url.searchParams.get("department")||"",status=url.searchParams.get("status")||"",type=url.searchParams.get("type")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100);
@@ -2832,7 +2833,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Notion: ligação autenticada e identidade da integração confirmadas",payload:{provider:"notion",capability:"read_only_search_and_page_content",writes_enabled:false}});
    return json({ok:true,provider:"notion",bot_name:result.bot_name,capability:result.capability,writes_enabled:false});
   }catch(error){
-   const detail=String(error?.message||error).slice(0,180);
+   const detail=summarizeOperationalError(error);
    await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Notion: teste de ligação falhou",payload:{provider:"notion",error:detail}}).catch(()=>{});
    return json({error:detail==="NOTION_NOT_CONFIGURED"?detail:"NOTION_CONNECTION_FAILED",detail},503);
   }
@@ -2843,7 +2844,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const result=await searchNotion(env,url.searchParams.get("q")||"");
    return json(result);
   }catch(error){
-   const detail=String(error?.message||error).slice(0,180);
+   const detail=summarizeOperationalError(error);
    return json({error:detail==="NOTION_NOT_CONFIGURED"?detail:"NOTION_SEARCH_FAILED",detail},503);
   }
  }
@@ -2853,8 +2854,8 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   try{
    return json(await readNotionPage(env,notionPageMatch[1]));
   }catch(error){
-   const detail=String(error?.message||error).slice(0,180);
-   const status=detail==="NOTION_NOT_CONFIGURED"?503:detail==="NOTION_PAGE_ID_INVALID"?422:detail==="NOTION_PAGE_NOT_FOUND"||detail.startsWith("NOTION_404_")?404:detail.startsWith("NOTION_401_")||detail.startsWith("NOTION_403_")?403:503;
+   const detail=summarizeOperationalError(error);
+   const status=detail==="NOTION_NOT_CONFIGURED"?503:detail==="NOTION_PAGE_ID_INVALID"?422:detail==="NOTION_PAGE_NOT_FOUND"||detail==="NOTION_HTTP_404"?404:detail==="NOTION_HTTP_401"||detail==="NOTION_HTTP_403"?403:detail==="NOTION_HTTP_429"?429:503;
    return json({error:detail.startsWith("NOTION_")?detail:"NOTION_PAGE_READ_FAILED",detail,writes_enabled:false},status);
   }
  }
@@ -2863,7 +2864,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const result=await listPlatformServiceCatalog(env,url.searchParams);
    return json(result);
   }catch(error){
-   const detail=String(error?.message||error);
+   const detail=summarizeOperationalError(error);
    if(detail==="PLATFORM_CATALOG_KIND_INVALID")return json({error:detail},422);
    return json({error:"PLATFORM_CATALOG_UNAVAILABLE"},503);
   }
@@ -2953,7 +2954,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    try{
     const result=await env.DB.prepare("SELECT c.*,(SELECT COUNT(*) FROM leads l WHERE l.utm_campaign=c.utm_campaign) AS attributed_leads FROM marketing_campaigns c ORDER BY c.created_at DESC LIMIT 100").all();
     return json({campaigns:(result.results||[]).map(c=>({...c,tracking_url:campaignTrackingUrl(c)})),metrics_source:"local D1; attributed leads are consented contact-form submissions; platform metrics are manually reported"});
-   }catch(error){return json({error:"CAMPAIGN_SCHEMA_NOT_READY",detail:String(error.message||error).slice(0,180)},503)}
+   }catch(error){return json({error:"CAMPAIGN_SCHEMA_NOT_READY",detail:summarizeOperationalError(error)},503)}
   }
   if(campaignPath&&request.method==="POST"){
    if(session.role!=="founder")return json({error:"Only the Founder may create campaigns."},403);
@@ -2974,7 +2975,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
     await env.DB.prepare("INSERT INTO marketing_campaigns(id,name,channel,objective,landing_url,utm_source,utm_medium,utm_campaign,utm_content,utm_term,budget_planned_aoa,status,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,'planned',?,?)").bind(id,name,channel,objective,landingUrl.toString(),utmSource,utmMedium,utmCampaign,utmContent||null,utmTerm||null,budget,notes||null,session.actor_id).run();
     const campaign={id,name,channel,objective,landing_url:landingUrl.toString(),utm_source:utmSource,utm_medium:utmMedium,utm_campaign:utmCampaign,utm_content:utmContent||null,utm_term:utmTerm||null,budget_planned_aoa:budget,status:"planned"};
     return json({ok:true,campaign,tracking_url:campaignTrackingUrl(campaign),external_campaign_created:false,advertising_activated:false},201);
-   }catch(error){return json({error:String(error.message||error).includes("UNIQUE")?"UTM_CAMPAIGN_ALREADY_EXISTS":"CAMPAIGN_CREATE_FAILED",detail:String(error.message||error).slice(0,180)},409)}
+   }catch(error){return json({error:String(error.message||error).includes("UNIQUE")?"UTM_CAMPAIGN_ALREADY_EXISTS":"CAMPAIGN_CREATE_FAILED",detail:summarizeOperationalError(error)},409)}
   }
   if(campaignMatch&&request.method==="PATCH"){
    if(session.role!=="founder")return json({error:"Only the Founder may update campaigns."},403);
@@ -3003,7 +3004,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
     const result=await env.DB.prepare("UPDATE marketing_campaigns SET "+updates.join(",")+" WHERE id=?").bind(...values,campaignMatch[1]).run();
     if(Number(result.meta?.changes||0)!==1)return json({error:"CAMPAIGN_NOT_FOUND"},404);
     return json({ok:true,id:campaignMatch[1]});
-   }catch(error){return json({error:"CAMPAIGN_UPDATE_FAILED",detail:String(error.message||error).slice(0,180)},503)}
+   }catch(error){return json({error:"CAMPAIGN_UPDATE_FAILED",detail:summarizeOperationalError(error)},503)}
   }
   if(url.pathname==="/api/admin/leads"&&request.method==="GET"){
   const status=url.searchParams.get("status")||"",q=(url.searchParams.get("q")||"").trim().slice(0,100),limit=Math.min(Math.max(Number(url.searchParams.get("limit")||100),1),200);
