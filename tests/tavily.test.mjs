@@ -21,6 +21,18 @@ test("Tavily Search uses keyless access before any account key", async () => {
   assert.equal(result.access_mode, "keyless");
 });
 
+test("Tavily keyless mode remains usable without an account API key", async () => {
+  let calls = 0;
+  const result = await requestTavily({}, "/search", { query: "Angola media market" }, async (_url, options) => {
+    calls += 1;
+    assert.equal(options.headers["X-Tavily-Access-Mode"], "keyless");
+    assert.equal(options.headers.Authorization, undefined);
+    return new Response(JSON.stringify({ results: [{ title: "Source", url: "https://example.org/a", content: "Evidence" }] }), { status: 200 });
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.access_mode, "keyless");
+});
+
 test("Tavily account-key fallback requires free quota and paid-overage protections", async () => {
   let calls = 0;
   const env = { TAVILY_API_KEY: "secret", TAVILY_FREE_QUOTA_CONFIRMED: "true", TAVILY_PAID_OVERAGE_DISABLED: "true" };

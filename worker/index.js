@@ -1,4 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
+import { hasVerifiedAdminSessionIdentity } from "./admin-session.js";
 import { dependencyReadySql, dependencyBlockedSql, formatDependencyContext } from "./dependency-gates.js";
 import { cleanupOperationalRetention } from "./retention.js";
 import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
@@ -27,6 +28,7 @@ import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgen
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, buildGeminiModelTestOptions, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, openRouterPolicyValue, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 import { requestTavily, buildTavilySearchResult, buildTavilyExtractResult, normalizeTavilyUrls, validateTavilySearchQuery, validateTavilyExtractQuery, searchTavilyDocs } from "./tavily.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
+const WORKERS_AI_FREE_TEST_MODEL = "@cf/zai-org/glm-4.7-flash";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
 const securityHeaders = {"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer","Strict-Transport-Security":"max-age=31536000; includeSubDomains","Cross-Origin-Resource-Policy":"same-site","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
 function json(data,status=200,extraHeaders={}){return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...securityHeaders,...cors,...extraHeaders}})}
@@ -87,23 +89,23 @@ async function decryptMfaSecret(ciphertext,ivHex,env){
  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:fromHex(ivHex)},key,fromHex(ciphertext));
  return new TextDecoder().decode(plain);
 }
-async function createAdminSession(env,role,actorId,userId=null,mfaVerified=false){
+async function createAdminSession(env,role,actorId,userId,mfaVerified){
+ if(typeof userId!=="string"||!userId.trim()||mfaVerified!==true)throw new Error("ADMIN_SESSION_REQUIRES_ACTIVE_IDENTITY_AND_MFA");
  const session=randomToken(32),hash=await tokenHash(session),expires=new Date(Date.now()+14*24*60*60*1000).toISOString();
  await env.DB.prepare("INSERT INTO admin_sessions(token_hash,expires_at) VALUES(?,?)").bind(hash,expires).run();
  try{
   await env.DB.prepare("INSERT INTO admin_session_controls(token_hash,role) VALUES(?,?)").bind(hash,role).run();
-  if(userId)await env.DB.prepare("INSERT INTO admin_session_identities(token_hash,user_id,mfa_verified) VALUES(?,?,?)").bind(hash,userId,mfaVerified?1:0).run();
+  await env.DB.prepare("INSERT INTO admin_session_identities(token_hash,user_id,mfa_verified) VALUES(?,?,1)").bind(hash,userId).run();
  }catch(e){await env.DB.prepare("DELETE FROM admin_sessions WHERE token_hash=?").bind(hash).run().catch(()=>{});throw e}
  return {session,hash,expires};
 }
 async function getSession(request,env){
  const token=cookieValue(request,"pechoty_session");if(!token)return null;
  const hash=await tokenHash(token);
- const row=await env.DB.prepare("SELECT s.token_hash,s.last_seen_at,c.role,i.user_id,i.mfa_verified,u.status AS user_status FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash LEFT JOIN admin_session_identities i ON i.token_hash=s.token_hash LEFT JOIN admin_users u ON u.id=i.user_id WHERE s.token_hash=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").bind(hash).first();
- if(!row)return null;
+ const row=await env.DB.prepare("SELECT s.token_hash,s.last_seen_at,c.role AS session_role,i.user_id,i.mfa_verified,u.status AS user_status,u.mfa_enabled AS user_mfa_enabled,u.role AS user_role FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash LEFT JOIN admin_session_identities i ON i.token_hash=s.token_hash LEFT JOIN admin_users u ON u.id=i.user_id WHERE s.token_hash=? AND s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").bind(hash).first();
+ if(!hasVerifiedAdminSessionIdentity(row))return null;
  await env.DB.prepare("UPDATE admin_sessions SET last_seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND last_seen_at<strftime('%Y-%m-%dT%H:%M:%fZ','now','-15 minutes')").bind(hash).run();
- if(row.user_id&&(row.user_status!=="active"||Number(row.mfa_verified)!==1))return null;
- return {token_hash:hash,role:row.role,actor_id:row.user_id||"founder",user_id:row.user_id||null};
+ return {token_hash:hash,role:row.session_role,actor_id:row.user_id,user_id:row.user_id};
 }
 async function hasPermission(env,role,permission){
  const row=await env.DB.prepare("SELECT enabled FROM role_permissions WHERE role=? AND permission_key=?").bind(role,permission).first();
@@ -2482,10 +2484,10 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     const freeConfirmed=String(env.WORKERS_AI_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true";
     const freePlan=String(env.WORKERS_AI_BILLING_MODE||"").toLowerCase()==="free";
     const noPaidOverage=String(env.WORKERS_AI_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true";
-    if(!freeConfirmed||!freePlan||!noPaidOverage)return json({error:"WORKERS_AI_FREE_ONLY_POLICY_NOT_CONFIRMED",model:"@cf/meta/llama-3.1-8b-fast-v2",binding_present:true,execution_enabled:false},409);
-    const model="@cf/meta/llama-3.1-8b-fast-v2";
+    if(!freeConfirmed||!freePlan||!noPaidOverage)return json({error:"WORKERS_AI_FREE_ONLY_POLICY_NOT_CONFIRMED",model:WORKERS_AI_FREE_TEST_MODEL,binding_present:true,execution_enabled:false},409);
+    const model=WORKERS_AI_FREE_TEST_MODEL;
     const started=Date.now();
-    const result=await env.AI.run(model,{prompt:"Responde apenas com o texto PECHOTY_WORKERS_AI_OK.",max_tokens:24});
+    const result=await env.AI.run(model,{messages:[{role:"user",content:"Responde apenas com o texto PECHOTY_WORKERS_AI_OK."}],max_tokens:24},{rejectIfBusy:true});
     const answer=typeof result==="string"?result:String(result?.response||result?.output||result?.text||"");
     if(!answer.trim())throw new Error("WORKERS_AI_EMPTY_RESPONSE");
     const latency=Date.now()-started;
@@ -2908,7 +2910,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane),openrouterQuota),integrations:{
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),model_test_options:geminiModelTestOptions,default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
-   tavily:{...tavilyStatus,keyless_tested:tavilyStatus.keyless_tested,mode:"Tavily Search/Extract keyless; chave de conta apenas com quota gratuita e bloqueio de cobrança confirmados",keyless_available:true,account_key_configured:Boolean(env.TAVILY_API_KEY),free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:true},
+   tavily:{...tavilyStatus,keyless_tested:tavilyStatus.keyless_tested,mode:"Tavily Search/Extract em modo keyless; chave de conta apenas com quota gratuita e bloqueio de cobrança confirmados",keyless_available:true,keyless_execution_enabled:true,keyless_uses_account_api_key:false,keyless_rate_limit_behavior:"fail_closed_without_account_key_fallback",account_key_configured:Boolean(env.TAVILY_API_KEY),account_key_free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",account_key_paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",account_key_execution_enabled:Boolean(env.TAVILY_API_KEY)&&String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true"&&String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",account_key_blocked_reason:Boolean(env.TAVILY_API_KEY)&&!(String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true"&&String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true")?"ACCOUNT_KEY_FREE_QUOTA_OR_PAID_OVERAGE_POLICY_NOT_CONFIRMED":null,free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_mode:String(env.TAVILY_API_KEY)&&String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true"&&String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true"?"keyless_then_account_free_key":"keyless_only",execution_enabled:true},
    openrouter:(()=>{
     const configured=Boolean(env.OPENROUTER_API_KEY);
     const quota=openrouterQuota||{status:"unavailable",reason:"OPENROUTER_ACCOUNT_QUOTA_NOT_CHECKED"};
@@ -2931,7 +2933,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    })(),
    backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=hasBackblazeB2Config(env),active=isBackblazeB2Active(env),usageVerified=b2StorageUsageVerified(env);return {provider:"backblaze_b2",configured,active,storage_usage_verified:usageVerified,other_bucket_bytes:usageVerified?Number(env.B2_OTHER_BUCKETS_BYTES):null,execution_enabled:configured,write_enabled:configured&&usageVerified,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":!usageVerified?"B2 CONFIGURADO · USO DA CONTA E VERSÕES NÃO AUDITADOS · ESCRITA BLOQUEADA":last?.status==="success"?"TESTADO · ESCRITA/LEITURA/REMOÇÃO":last?.status==="read_only"?"INVENTÁRIO DE VERSÕES E LEITURA TESTADOS · SÓ LEITURA":last?.status==="failed"?"AUDITORIA READ-ONLY · INDISPONÍVEL":last?.status==="partial"?"AUDITORIA PARCIAL · VALIDAÇÃO PENDENTE":active?"B2 PRIMÁRIO · AUDITORIA SÓ LEITURA PENDENTE":"B2 DISPONÍVEL PARA AUDITORIA READ-ONLY",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Auditoria read-only de versões e leitura pendente."};})(),
    cloudinary:(()=>{const last=latest.cloudinary||null,configured=cloudinaryConfigured(env);return {provider:"cloudinary",configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · SINCRONIZAÇÃO PRIVADA":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · QUOTA LIVE CHECK ANTES DO UPLOAD",mode:"B2 → Cloudinary · authenticated delivery · sem URL pública",usage_check_required:true,free_plan_only:true};})(),
-   workers_ai:(()=>{const last=latest.workers_ai||null,configured=Boolean(env.AI&&typeof env.AI.run==="function"),freeConfirmed=String(env.WORKERS_AI_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",freePlan=String(env.WORKERS_AI_BILLING_MODE||"").toLowerCase()==="free",noPaidOverage=String(env.WORKERS_AI_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",policyConfirmed=freeConfirmed&&freePlan&&noPaidOverage;return {provider:"workers_ai",configured,execution_enabled:configured&&policyConfirmed,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,policy_confirmed:policyConfirmed,state:!configured?"BINDING AI NÃO CONFIGURADO":!policyConfirmed?"BINDING PRESENTE · BLOQUEADO ATÉ CONFIRMAR PLANO FREE E LIMITE SEM CUSTOS":"PRONTO PARA TESTE REAL · SEM FALLBACK",model:"@cf/meta/llama-3.1-8b-fast-v2",daily_free_allocation_neurons:10000};})(),
+   workers_ai:(()=>{const last=latest.workers_ai||null,configured=Boolean(env.AI&&typeof env.AI.run==="function"),freeConfirmed=String(env.WORKERS_AI_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",freePlan=String(env.WORKERS_AI_BILLING_MODE||"").toLowerCase()==="free",noPaidOverage=String(env.WORKERS_AI_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",policyConfirmed=freeConfirmed&&freePlan&&noPaidOverage;return {provider:"workers_ai",configured,execution_enabled:configured&&policyConfirmed,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,policy_confirmed:policyConfirmed,state:!configured?"BINDING AI NÃO CONFIGURADO":!policyConfirmed?"BINDING PRESENTE · BLOQUEADO ATÉ CONFIRMAR PLANO FREE E LIMITE SEM CUSTOS":"PRONTO PARA TESTE REAL · SEM FALLBACK",model:WORKERS_AI_FREE_TEST_MODEL,daily_free_allocation_neurons:10000,free_plan_excess_behavior:"requests_fail_with_429_3036",paid_plan_excess_pricing_usd_per_1000_neurons:0.011};})(),
    whatsapp:whatsappStatus,
    notion:(()=>{const last=latest.notion||null,configured=Boolean(env.NOTION_API_KEY);return {configured,execution_enabled:configured,tested:Boolean(last),identity_tested:last?.status==="success",search_tested:false,page_read_tested:false,test_scope:"identity_only",test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"IDENTIDADE AUTENTICADA · PESQUISA/CONTEÚDO NÃO VALIDADOS":last?.status==="failed"?"TESTE DE IDENTIDADE FALHOU":"CONFIGURADO · TESTE DE IDENTIDADE PENDENTE",mode:"Pesquisa e pré-visualização de conteúdo de páginas autorizadas; somente leitura",writes_enabled:false,api_version:"2022-06-28",page_read_limits:{max_blocks:200,max_depth:2,max_requests:12}};})()
   }});
