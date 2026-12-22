@@ -83,3 +83,49 @@ assert.equal(writes,1);
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BackblazeVersionedUsageGuardTests(unittest.TestCase):
+    def test_backblaze_writes_require_versioned_bucket_usage_verification(self):
+        storage = (ROOT / "worker" / "media-storage.js").read_text(encoding="utf-8")
+        media = (ROOT / "worker" / "media.js").read_text(encoding="utf-8")
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
+        self.assertIn("B2_STORAGE_USAGE_VERIFIED", storage)
+        self.assertIn("B2_STORAGE_USAGE_NOT_VERIFIED", storage)
+        self.assertIn("media_storage_usage_verified", media)
+        self.assertIn("b2_versioned_storage_usage_unverified", worker)
+        self.assertIn('B2_STORAGE_USAGE_VERIFIED = "false"', wrangler)
+
+
+class BackblazeReadOnlyAuditTests(unittest.TestCase):
+    def test_b2_writes_require_the_expiring_d1_serialization_lease(self):
+        migration = (ROOT / "migrations" / "0045_b2_storage_write_lock.sql").read_text(encoding="utf-8")
+        storage = (ROOT / "worker" / "media-storage.js").read_text(encoding="utf-8")
+        library = (ROOT / "worker" / "media-library.js").read_text(encoding="utf-8")
+        assets = (ROOT / "worker" / "media-assets.js").read_text(encoding="utf-8")
+        synthesis = (ROOT / "worker" / "media-synthesis.js").read_text(encoding="utf-8")
+        self.assertIn("CREATE TABLE IF NOT EXISTS b2_storage_write_locks", migration)
+        self.assertIn("acquireB2StorageWriteLock", storage)
+        self.assertIn("B2_STORAGE_WRITE_LOCK_UNAVAILABLE_OR_BUSY", library)
+        self.assertIn("B2_STORAGE_WRITE_LOCK_UNAVAILABLE_OR_BUSY", assets)
+        self.assertIn("B2_STORAGE_WRITE_LOCK_UNAVAILABLE_OR_BUSY", synthesis)
+
+    def test_b2_diagnostic_never_creates_or_deletes_objects(self):
+        worker = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
+        start = worker.index('if(provider==="backblaze_b2"){')
+        end = worker.index('if(provider==="cloudinary"){', start)
+        route = worker[start:end]
+        self.assertIn("getB2VersionedStorageUsage(env)", route)
+        self.assertIn("bucket.head(", route)
+        self.assertIn("bucket.get(", route)
+        self.assertIn('write_status:"not_tested"', route)
+        self.assertIn('delete_status:"not_tested"', route)
+        self.assertNotIn("bucket.put(", route)
+        self.assertNotIn("bucket.delete(", route)
+        self.assertNotIn("createMultipartUpload", route)
+
+    def test_b2_account_usage_and_other_bucket_attestation_default_closed(self):
+        wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
+        self.assertEqual(wrangler.count('B2_STORAGE_USAGE_VERIFIED = "false"'), 2)
+        self.assertEqual(wrangler.count('B2_OTHER_BUCKETS_BYTES = "0"'), 2)

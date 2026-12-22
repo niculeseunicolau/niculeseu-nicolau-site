@@ -24,7 +24,7 @@ class Phase21CommandCenterTests(unittest.TestCase):
         permissions = self.worker.split("function permissionFor", 1)[1].split("async function logSecurity", 1)[0]
         self.assertIn('if(m==="GET"&&path==="/api/admin/command-center")return "overview.read";', permissions)
 
-    def test_command_center_checks_the_complete_migration_chain_through_0034(self):
+    def test_command_center_checks_the_complete_migration_chain_through_0046(self):
         route = self.worker.split('if(url.pathname==="/api/admin/command-center"', 1)[1].split(
             'if(url.pathname==="/api/admin/overview"', 1
         )[0]
@@ -45,6 +45,18 @@ class Phase21CommandCenterTests(unittest.TestCase):
             "0032_operational_retention_traffic_and_governance",
             "0033_traffic_attribution_and_campaigns",
             "0034_provider_health_openrouter",
+            "0035_tavily_keyless_extract",
+            "0036_async_media_generation_jobs",
+            "0037_free_audio_transcription",
+            "0038_free_audio_synthesis",
+            "0039_disable_paid_gemini_tts",
+            "0040_restore_free_gemini_tts",
+            "0041_platform_service_catalog",
+            "0042_openrouter_free_request_guard",
+            "0043_audio_synthesis_catalog_reconciliation",
+            "0044_whatsapp_inbound_webhook",
+            "0045_b2_storage_write_lock",
+            "0046_founder_advisor_manual_only",
         ):
             self.assertIn(migration, route)
         self.assertIn("requiredMigrations.filter(id=>!appliedMigrations.has(id))", route)
@@ -58,6 +70,40 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertIn('tables.has("media_asset_analyses")', route)
         self.assertIn('tables.has("media_asset_drafts")', route)
         self.assertIn("mediaMigrationReady?await env.DB.prepare", route)
+
+    def test_gemini_integration_options_use_the_canonical_standard_advanced_policy(self):
+        integrations = self.worker.split('if(url.pathname==="/api/admin/integrations"', 1)[1]
+        self.assertIn("const geminiModelTestOptions=buildGeminiModelTestOptions(env);", integrations)
+        self.assertNotIn('model:"gemini-4-hydrogen"', integrations)
+        self.assertNotIn('model:"gemini-3.8-flash",channel:"standard"', integrations)
+
+    def test_command_center_exposes_audio_catalog_and_grant_readiness(self):
+        route = self.worker.split('if(url.pathname==="/api/admin/command-center"', 1)[1].split(
+            'if(url.pathname==="/api/admin/overview"', 1
+        )[0]
+        for marker in (
+            "audioReadiness",
+            "transcription_catalog_ready",
+            "transcription_enabled_grants",
+            "transcription_unexpected_grants",
+            "synthesis_catalog_ready",
+            "synthesis_producer_grants",
+            "synthesis_unexpected_grants",
+            "provider_calls_enabled:false",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, route)
+        self.assertIn("a.code IN ('SCOUT','RESEARCH','ANALYST','PRODUCER')", route)
+        self.assertIn("a.code='PRODUCER'", route)
+        self.assertIn("a.code<>'PRODUCER'", route)
+
+    def test_command_center_surfaces_audio_permission_gaps_without_running_providers(self):
+        loader = self.admin.split("async function loadCommandCenter()", 1)[1].split(
+            "async function requestCommandAiPlan()", 1
+        )[0]
+        self.assertIn("data.audio?.transcription_catalog_ready!==true", loader)
+        self.assertIn("data.audio?.synthesis_catalog_ready!==true", loader)
+        self.assertIn("chamadas a fornecedores continuam desligadas", loader)
 
     def test_command_center_ui_uses_live_endpoint_and_existing_pages(self):
         self.assertIn('id="commandCenter"', self.admin)
@@ -82,7 +128,11 @@ class Phase21CommandCenterTests(unittest.TestCase):
         self.assertIn("production_migrations_blocked", self.worker)
 
     def test_twelve_company_agents_plus_one_personal_advisor_remain_the_contract(self):
-        self.assertIn("roster_expected:13", self.worker)
+        self.assertIn("business_roster_expected:12", self.worker)
+        self.assertIn("personal_roster_expected:1", self.worker)
+        self.assertIn("FOUNDER_ADVISOR", self.worker)
+        self.assertIn("business_active", self.worker)
+        self.assertIn("personal_active", self.worker)
         self.assertIn("A Pechoty mantém 12 agentes empresariais e um especialista pessoal", self.worker)
 
     def test_qwen_and_ollama_are_absent_from_runtime_configuration(self):
@@ -108,8 +158,10 @@ class Phase21CommandCenterTests(unittest.TestCase):
 
     def test_notion_integration_is_restricted_to_authenticated_read_only_access(self):
         worker = self.worker
-        self.assertIn('import { testNotionConnection, searchNotion } from "./notion.js";', worker)
+        self.assertIn('import { testNotionConnection, searchNotion, readNotionPage } from "./notion.js";', worker)
         self.assertIn('path==="/api/admin/integrations/notion/search")return "integrations.read"', worker)
+        self.assertIn('notionPageMatch=url.pathname.match', worker)
+        self.assertIn('if(session.role!=="founder")return json({error:"NOTION_ACCESS_FOUNDER_ONLY"},403);', worker)
         self.assertIn('path==="/api/admin/integrations/notion/test")return "integrations.test"', worker)
         notion = (ROOT / "worker" / "notion.js").read_text(encoding="utf-8")
         self.assertIn('const NOTION_VERSION = "2022-06-28";', notion)

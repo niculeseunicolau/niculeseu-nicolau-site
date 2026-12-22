@@ -1,12 +1,14 @@
 # Pechoty Entertainment — Inventário e Matriz de Fechamento da Plataforma
 
-**Data da verificação:** 16 de Dezembro de 2026  
-**Branch de trabalho:** `docs/production-state-sync-20261216`  
-**Base verificada:** `main`, snapshot de produção às 19:01 UTC em 16-12-2026  
-**Âmbito:** inventário de leitura, consolidação e critérios de aceitação.  
+**Data da verificação:** 16 de Dezembro de 2026
+**Branch de trabalho:** `docs/production-state-sync-20261216`
+**Base verificada:** `main`, snapshot de produção às 19:01 UTC em 16-12-2026
+**Âmbito:** inventário de leitura, consolidação e critérios de aceitação.
 **Natureza desta entrega:** sincronização documental após as PRs #72 e #73; os parsers de fornecedores e a rota `/health` foram corrigidos e publicados. Esta actualização documental não altera D1, secrets, quotas ou R2.
 
-## 1. Resultado executivo
+> **Aviso de actualidade:** as secções 1–5 e os valores de produção associados são um snapshot histórico de 16-12-2026. Não foram revalidados em 21-12-2026. As secções 6–11 e, sobretudo, a secção 15 contêm a reconciliação mais recente do código local e prevalecem quando exista conflito. Não usar o snapshot histórico para inferir o estado actual de produção.
+
+## 1. Resultado executivo — snapshot histórico de 16-12-2026
 
 As PRs #72 (descodificação segura de respostas de IA), #73 (readiness da rota `/health`), #74/#75 (sincronização documental) e #76 (teste do canal correcto de IA) estão integradas na `main`. A CI de todas as PRs terminou em sucesso; o Pages publicou automaticamente o commit mais recente.
 
@@ -14,7 +16,7 @@ A aplicação privada possui **16 páginas internas** numa única shell administ
 
 **Não há nesta verificação nenhuma página certificada como FECHADA E VALIDADA.** A fonte estática e os testes de CI não substituem a navegação autenticada, o teste funcional de cada controlo e os percursos de ponta a ponta. A sessão de browser disponível devolveu `No SW`; por isso, a inspecção visual interactiva não foi concluída e não é apresentada como realizada.
 
-### 1.1 Produção confirmada
+### 1.1 Produção confirmada em 16-12-2026 (histórico)
 
 | Elemento | Evidência observada | Estado |
 |---|---|---|
@@ -35,13 +37,13 @@ A aplicação privada possui **16 páginas internas** numa única shell administ
 
 As consultas D1 desta auditoria foram de leitura (`changed_db=false`, `rows_written=0`). As migrations 0022–0027 já tinham timestamps de aplicação em produção às 18:46 UTC, antes desta execução; não foram aplicadas por esta auditoria.
 
-### 1.2 Divergência documental encontrada
+### 1.2 Divergência documental encontrada em 16-12-2026 (histórico)
 
 O `README.md` tinha IDs de deployment e estados de migrations desactualizados. Esta branch corrige a referência para o deployment Pages `099bd2ec…`, Worker versão 177 e ledger D1 até 0027; a alteração será publicada após CI e merge.
 
-## 2. Estado real das migrations
+## 2. Estado das migrations — snapshot de 16-12-2026
 
-O ledger de produção contém migrations até `0027_provider_resilience`. As seis migrations finais estão aplicadas e as respectivas tabelas foram consultadas directamente:
+No snapshot de 16-12-2026, o ledger de produção continha migrations até `0027_provider_resilience`. A situação das migrations 0044–0046 está reconciliada na secção 15 e não foi confirmada em produção. As seis migrations finais estão aplicadas e as respectivas tabelas foram consultadas directamente:
 
 | Migration | Objectivo | Evidência de produção | Estado |
 |---|---|---|---|
@@ -65,18 +67,18 @@ A ordem abaixo reproduz os grupos e botões da navegação em `admin.html`. A co
 | 1 | **Visão geral** — `overview` | Centro de comando; pipeline comercial, princípios, actividade, aprovações do Fundador; actualizar | `/api/admin/overview`, `/api/admin/events`, `/api/admin/approvals`, `/api/admin/metrics/autonomy` | MOTHER, ANALYST, OPERATIONS | **EM TESTES** — dados e API existem; falta navegação autenticada e validação dos números mostrados contra a fonte |
 | 2 | **Conversar com IA Mãe** — `chat` | Chat, escolha do canal Standard/Advanced, histórico, nova conversa e envio | `/api/admin/ai/chat` | MOTHER | **BLOQUEADA** — todos os fornecedores permanecem inelegíveis pela política de quota gratuita; não houve chamada real nesta verificação |
 | 3 | **Nave-mãe · Canais IA** — `mothership` | Estado dos canais, matriz agente/canal, matriz agente/ferramenta, uso de modelos e regras de encaminhamento | `/api/admin/mothership` | MOTHER, OPERATIONS, ANALYST | **BLOQUEADA** — migrations e telemetria estão prontas; nenhum fornecedor é elegível porque billing/quota/data-policy permanecem por confirmar |
-| 4 | **Equipa de agentes** — `agents` | Lista dos 12 agentes e respectivas configurações; actualizar | `/api/admin/agents` | OPERATIONS, MOTHER | **EM TESTES** — 12 registos activos confirmados na D1; falta provar a experiência autenticada e a competência individual em execução |
+| 4 | **Equipa de agentes** — `agents` | Lista dos 12 agentes e respectivas configurações; actualizar | `/api/admin/agents` | OPERATIONS, MOTHER | **PARCIAL · 12+1 SEGREGADOS** — 12 agentes empresariais e FOUNDER_ADVISOR pessoal são tratados separadamente no código; falta prova autenticada de execução individual com provider elegível |
 | 5 | **Salas virtuais** — `departments` | Equipas/agentes, produtividade, fila/bloqueios/evidências, aprovações, actividade e mensagens internas; centro de quotas | `/api/admin/department-messages`, `/api/admin/approvals`, `/api/admin/events`, `/api/admin/tasks`, `/api/admin/metrics/autonomy`, `/api/admin/mothership` | OPERATIONS, MOTHER, ADMIN | **EM TESTES** — persistência e permissões requerem teste de envio/leitura entre agentes; consumo/quotas não pode apresentar estimativas como valores reais |
 | 6 | **Memória empresarial** — `knowledge` | Base de conhecimento, memória operacional, rascunhos, revisão, histórico e proveniência | `/api/admin/knowledge`, `/api/admin/memory` | MOTHER, RESEARCH, ADMIN, OPERATIONS | **EM TESTES** — migrations 0011 e 0018/19 aplicadas conforme ledger; falta testar criação, aprovação, indexação, controlo de acesso e recuperação |
 | 7 | **Tarefas e execução** — `tasks` | Distribuição de objectivo pela IA Mãe, criação manual, fila, dependências, retry/revisão e fluxos reutilizáveis | `/api/admin/orchestrate`, `/api/admin/tasks`, `/api/admin/pipelines`, `/api/admin/approvals` | MOTHER, OPERATIONS, agentes atribuídos | **EM TESTES** — migration 0024 aplicada e cinco templates activos; execução autónoma continua bloqueada pela ausência de fornecedor elegível |
 | 8 | **Documentos gerados** — `documents` | Lista, abertura e pré-visualização de artefactos | `/api/admin/documents` | ADMIN, CREATOR, PRODUCER, OPERATIONS | **EM TESTES** — endpoint e migration 0018 existem; tabela `documents` tinha zero registos na consulta; falta percurso real de criação/abertura |
-| 9 | **Biblioteca multimédia** — `media` | Upload, lista, pré-visualização/reprodução e remoção auditada de imagens/áudio | `/api/admin/media-assets` | PRODUCER, CREATOR, ADMIN | **BLOQUEADA** — D1 0025/0026 aplicadas e tabelas prontas; R2 desactivado/403 e binding ausente impedem armazenamento e upload |
-| 10 | **CRM e leads** — `leads` | Lista e pesquisa/filtro de leads, estado comercial | `/api/admin/leads`; ferramentas `crm.lead.read` e `crm.lead.create` | SCOUT (identificação), SALES (qualificação), ANALYST (métricas) | **EM TESTES** — catálogo dá grants de leitura/criação a papéis definidos; D1 tinha zero leads; falta provar criação, origem, deduplicação e ciclo de actualização |
+| 9 | **Biblioteca multimédia** — `media` | Upload, lista, pré-visualização/reprodução e remoção auditada de imagens/áudio | `/api/admin/media-assets` | PRODUCER, CREATOR, ADMIN | **BLOQUEADA · B2 FAIL-CLOSED** — biblioteca e adaptador B2 existem; migration 0045 e atestação de consumo total da conta pendentes; diagnóstico read-only não valida escrita; uploads/locuções permanecem bloqueados |
+| 10 | **CRM e leads** — `leads` | Lista e pesquisa/filtro de leads, estado comercial | `/api/admin/leads`; ferramentas `crm.lead.read` e `crm.lead.create` | SCOUT (identificação), SALES (qualificação), ANALYST (métricas) | **PARCIAL · DEDUPE LOCAL IMPLEMENTADA** — criação Website/SALES usa inserção condicional por email+serviço e janela de retenção; faltam testes autenticados de ciclo CRM completo, origem/atribuição, estados e validação com utilizadores |
 | 11 | **Conteúdo e campanhas** — `editorial` | Pacote editorial com canal, audiência, objectivo, gancho, guião, legenda, prompts, fontes, tráfego pago e pedido de aprovação | `/api/admin/editorial-packages`, `/api/admin/approvals` | MARKETING, CREATOR, PRODUCER, ANALYST | **EM TESTES** — schema operacional 0019 existe; tabela tinha zero pacotes; não existe prova de geração multiformato, revisão e handoff completo |
 | 12 | **Hub Social** — `socialhub` | Preparar despacho, seleccionar canais, lista de provedores e fila por rede; registo manual do resultado | `/api/admin/social-hub`, `/api/admin/social-hub/jobs` | MARKETING, ADMIN, ANALYST | **BLOQUEADA** para publicação automática — migration 0020 suporta outbox e handoff manual; não prova autenticação oficial, agendamento externo ou publicação em rede |
-| 13 | **Integrações** — `integrations` | Cartões e estado para Gemini, Groq, Z.AI, Workers AI, Tavily, WhatsApp e Notion; teste de ligação onde existe adaptador | `/api/admin/integrations`, `/api/admin/integrations/test` | OPERATIONS, MOTHER | **BLOQUEADA** — Gemini/Groq sem quota gratuita confirmada, Z.AI sem `ZAI_API_KEY`, Workers AI sem política de custo confirmada; WhatsApp não tem webhook/envio implementados e Notion está “A integrar” |
-| 14 | **Formação dos agentes** — `training` | Currículos, casos práticos, treino e avaliação independente | `/api/admin/training`, `/api/admin/agents` | OPERATIONS, ANALYST, agente treinado e avaliador independente | **BLOQUEADA** — 12 módulos existem mas todos em `draft`; duas execuções de treino falharam; fornecedor/elegibilidade não estão disponíveis |
-| 15 | **Atendimento e marcações** — `customers` | Espaços de cliente, serviços, horários, webchat, pedidos de marcação e caixa de entrada/resposta | `/api/admin/customer-workspaces`, `/api/admin/department-messages` (mensagens internas), endpoints de atendimento/webchat/appointments no Worker | SUPPORT, COMMUNITY, SALES, ADMIN | **BLOQUEADA** como canal comercial activo — D1 tinha zero workspaces, conversas e marcações; webchat depende de modelo elegível; WhatsApp não está implementado |
+| 13 | **Integrações** — `integrations` | Estado de fornecedores, pesquisa e pré-visualização Notion read-only, webhook WhatsApp inbound com revisão humana e gates de custos | `/api/admin/integrations`, `/api/admin/integrations/test`, `/api/admin/integrations/notion/*`, `/api/webhooks/whatsapp` | OPERATIONS, MOTHER | **PARCIAL · PRODUÇÃO NÃO CERTIFICADA** — código local existe; Notion depende de Secret/acesso real; WhatsApp depende de migration 0044, Secrets e canal verificado; fornecedores dependem de quota/billing reais |
+| 14 | **Formação dos agentes** — `training` | Currículos, casos práticos, treino e avaliação independente | `/api/admin/training`, `/api/admin/agents` | OPERATIONS, ANALYST, agente treinado e avaliador independente | **BLOQUEADA POR PROVIDER** — currículos dos 12 agentes empresariais e percurso pessoal existem; módulos continuam em `draft` até exercícios e avaliação independente; sem provider gratuito elegível não se declara formação operacional |
+| 15 | **Atendimento e marcações** — `customers` | Espaços de cliente, serviços, horários, webchat, pedidos de marcação e caixa de entrada/resposta | `/api/admin/customer-workspaces`, `/api/admin/department-messages` (mensagens internas), endpoints de atendimento/webchat/appointments no Worker | SUPPORT, COMMUNITY, SALES, ADMIN | **PARCIAL · PRODUÇÃO PENDENTE** — webchat depende de modelo elegível; webhook WhatsApp inbound existe localmente mas aguarda migration 0044, Secrets e canal Meta verificado; envio externo continua desactivado |
 | 16 | **Segurança e permissões** — `security` | Contas/equipa, convites, MFA, sessões, papéis, permissões, auditoria e decisões internas | `/api/admin/security/overview`, `/api/admin/security/roles`, `/api/admin/security/agent-permissions`, `/api/admin/security/audit`, `/api/admin/users`, `/api/admin/users/invitations` | ADMIN, OPERATIONS; decisão final do Fundador | **EM TESTES** — controlos e rotas existem; falta teste autenticado de ponta a ponta para convite, MFA, recuperação, revogação e isolamento de papéis |
 
 ### 3.1 Interface pública e fluxos transversais
@@ -94,14 +96,14 @@ A interface contém referências a 54 caminhos de API distintos, incluindo auten
 
 | Dependência | Estado confirmado | Módulos afectados |
 |---|---|---|
-| Provider de texto | Gemini e Groq têm secrets; Workers AI tem binding; Z.AI está sem `ZAI_API_KEY`. Billing/quota/data-policy não confirmados; 0 fornecedores elegíveis | Chat, MOTHER, orquestração, treino, atendimento, execução de agentes |
-| Pesquisa web | Tavily com secret binding presente, mas `TAVILY_FREE_QUOTA_CONFIRMED=false` e `TAVILY_PAID_OVERAGE_DISABLED=false`; handler falha fechado | SCOUT, RESEARCH, CRM/prospecção |
+| Provider de texto | Snapshot histórico de 16-12-2026: Gemini/Groq com secret, Workers AI com binding e Z.AI sem `ZAI_API_KEY`; estado actual dos Secrets não foi revalidado. Groq foi entretanto removido; as flags de execução Gemini/Z.AI estão agora em `false/unknown` e nenhum provider está elegível sem confirmação de quota/billing/overage | Chat, MOTHER, orquestração, treino, atendimento, execução de agentes |
+| Pesquisa web | Search/Extract tentam primeiro o modo keyless documentado, sem API key e dentro de fair-use; a chave de conta só pode ser usada como fallback após quota gratuita e bloqueio de overage confirmados | SCOUT, RESEARCH, CRM/prospecção |
 | Pipeline reutilizável | Migration 0024 aplicada; 5 templates activos e tabelas presentes; sem execuções registadas | Tarefas e execução, produção, campanhas, serviço comercial |
 | Telemetria de provider | Migration 0023 aplicada; tabela presente, ainda sem linhas de utilização | Nave-Mãe, quotas e relatórios de uso |
 | Repository read tool | Migration 0022 aplicada; ferramenta activa e 6 grants presentes | SCOUT/RESEARCH/MOTHER e ferramenta interna de leitura |
 | Biblioteca privada | Migrations 0025/0026 e tabelas presentes; R2 e binding ausentes | Biblioteca multimédia, produção |
 | Redes sociais | Hub Social é outbox/handoff manual, sem execução automática validada | MARKETING, distribuição |
-| WhatsApp | A UI identifica que webhook/envio não estão implementados; não classificar como ligado | SUPPORT, COMMUNITY, atendimento |
+| WhatsApp | Webhook inbound assinado e fila de revisão humana no código local; migration 0044 e Secrets não certificados em produção; sem envio | SUPPORT, COMMUNITY, atendimento |
 | Notion | Cartão existente, backend reporta “A integrar” | Conhecimento e documentação |
 | APIs de Canva, Metricool, Make, Meta, TikTok, YouTube, Pinterest, ElevenLabs e Runway | Não aparecem como adapters executáveis nesta integração do Worker; conectores externos noutros contextos não são prova de ligação ao Worker | Design, distribuição, voz, imagem e vídeo |
 
@@ -135,7 +137,7 @@ Os 12 registos estão activos; a existência do registo e de uma lista de skills
 | MARKETING | Agente de Marketing | Estratégia de marca, campanha, calendário e plano de distribuição | Perfil genérico; deve ser dono do briefing/estratégia, sem publicação automática |
 | CREATOR | Agente de Criação | Copywriting, storytelling, headlines, ganchos, roteiros, legendas, CTA, páginas e mensagens por canal | `copywriting` já consta das skills, mas currículo continua draft; especialização ainda não certificada |
 | SALES | Agente Comercial | Qualificação, proposta em rascunho, objecções, follow-up e CRM | Playbook de vendas consta do histórico; não assume compromisso vinculativo nem envio externo |
-| SUPPORT | Agente de Atendimento | Recepção, resposta com contexto aprovado, qualificação e escalonamento | Webchat depende de modelo; WhatsApp ainda não implementado |
+| SUPPORT | Agente de Atendimento | Recepção, resposta com contexto aprovado, qualificação e escalonamento | Webchat depende de modelo elegível; WhatsApp inbound local aguarda activação e verificação em produção; sem envio |
 | COMMUNITY | Agente de Relacionamento | Pós-venda, comunidade, feedback, acompanhamento e retenção | Perfil existente; canais externos não ligados/testados |
 | PRODUCER | Agente de Produção | Roteiro, storyboard, briefings audiovisuais, organização de produção | `media.prepare_video` prepara um pacote; o próprio resultado declara `prepared_not_rendered` |
 | OPERATIONS | Agente de Operações | Coordenação, prazos, dependências, processos e evidências | Perfil e ferramentas internas existentes; falta validação do fluxo global |
@@ -143,78 +145,60 @@ Os 12 registos estão activos; a existência do registo e de uma lista de skills
 
 **Composição sugerida sem criar agentes:** MARKETING assume estratégia e calendário; CREATOR assume copywriting e criação textual; PRODUCER assume narrativa/storyboard e coordenação de produção; ANALYST faz QA/medição independente; SCOUT pesquisa oportunidades; RESEARCH valida evidências; SALES e SUPPORT/COMMUNITY cobrem os vários momentos comerciais; OPERATIONS/ADMIN controlam execução e registo; MOTHER orquestra.
 
-## 6. Nave-Mãe e catálogo de modelos
+## 6. Nave-Mãe e catálogo de modelos — estado actual do código local
 
-### 6.1 Canais existentes no código
+### 6.1 Canais no registry
 
-| Canal | Uso previsto | Policy actual | Elegibilidade em produção |
-|---|---|---|---|
-| Standard | Pesquisa, texto, síntese, classificação, CRM e tarefas correntes | Gemini `gemini-3.5-flash-lite`; Groq `openai/gpt-oss-20b`; Z.AI `glm-4.7-flash`; Workers AI `@cf/zai-org/glm-4.7-flash` | Todos inelegíveis: quota/billing/model flags false; Z.AI sem secret |
-| Advanced | Raciocínio, planeamento, análise complexa, código e trabalho multimédia | Gemini `gemini-3.8-flash`; Groq `openai/gpt-oss-20b`; Z.AI `glm-4.5-flash`; Workers AI `@cf/zai-org/glm-4.7-flash` | Todos inelegíveis: quota/billing/model flags false; Z.AI sem secret |
-
-O registry mantém `@cf/meta/llama-3.3-70b-instruct-fp8-fast` como fallback default, mas a policy activa dos canais Standard/Advanced selecciona explicitamente `@cf/zai-org/glm-4.7-flash`. O fallback Llama não é o modelo seleccionado enquanto a policy de canal estiver presente; ambos continuam inelegíveis até quota e billing gratuitos serem confirmados.
-
-### 6.2 Identificadores solicitados
-
-| Modelo pretendido | Verificação | Situação no código/runtime |
+| Canal | Modelos permitidos | Condições de execução |
 |---|---|---|
-| Gemini 3.5 Flash Lite | ID `gemini-3.5-flash-lite` listado oficialmente | No registry e no canal Standard; quota/data policy por confirmar |
-| Gemini 3.8 Flash | ID `gemini-3.8-flash` listado oficialmente | No registry/canal Advanced; quota/data policy por confirmar |
-| Gemini 4 Hydrogen | ID `gemini-4-hydrogen` listado oficialmente como Stable | Não registado nem permitido no router actual; handler chama `generateContent` e a allowlist de modelos recusa este ID |
-| Groq GPT-OSS 20B | `openai/gpt-oss-20b` suportado oficialmente | No registry; quota e limites da conta não confirmados |
-| Groq GPT-OSS 120B | `openai/gpt-oss-120b` suportado oficialmente | Ausente do registry e sem flag de quota individual; não é elegível |
-| Workers AI GLM-4.7-Flash | `@cf/zai-org/glm-4.7-flash` existe no catálogo da conta | ID na policy, mas o catálogo da conta apresenta preço por token; sem condição gratuita provada |
-| Workers AI Llama 3.3 70B | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` existe no catálogo | É default do registry; catálogo apresenta preço por token e flags estão fechadas |
-| FLUX.1 Schnell | `@cf/black-forest-labs/flux-1-schnell` consta no catálogo | Não existe adapter de geração ligado ao catálogo; quota/preço não confirmados |
-| Whisper | `@cf/openai/whisper` consta no catálogo | Não existe adapter de transcrição exposto; quota/preço não confirmados |
+| Standard | Gemini `gemini-3.5-flash-lite`; Z.AI `glm-4.7-flash`; OpenRouter `z-ai/glm-5.3:free` | Credencial, modelo exacto, quota gratuita, billing/overage e política de dados têm de passar individualmente. |
+| Advanced | Gemini `gemini-3.8-flash`; Z.AI `glm-4.5-flash`; OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free` | Mesmos gates; OpenRouter Advanced permanece limitado a dados públicos enquanto a política específica não for aceite. |
 
-O endpoint de Gemini usado em `worker/index.js` é `v1beta/models/{model}:generateContent`. A presença do ID Gemini 4 Hydrogen no catálogo não demonstra que o código actual o aceite: a allowlist em `mothership.js` admite apenas 3.5 Flash Lite e 3.8 Flash. A integração desse modelo exige alteração explícita e teste compatível, mantendo o custo fechado até verificação.
+Groq foi removido do registry, fallback e configuração activa. Os registos históricos D1 que ainda indiquem Groq são preservados para auditoria; a camada de routing não deve voltar a chamá-lo. Workers AI mantém binding/código de diagnóstico, mas não é elegível enquanto plano, quota e ausência de overage não forem confirmados. Gemini 4 Hydrogen não é permitido no router.
 
-O modelo Groq `llama-3.3-70b-versatile` ainda aparece em alguns registos D1 legados, embora Groq tenha anunciado o encerramento em **16 de Agosto de 2026**. O registry já o reconhece como legado e redirecciona a configuração de execução para GPT-OSS 20B; a informação persistida dos agentes deve ser reconciliada com o router central.
+### 6.2 Elegibilidade e evidência
 
-### 6.3 IAs de apoio / contingência
+A presença de um modelo no registry ou de um Secret no Worker não prova elegibilidade. A elegibilidade exige credencial, identificador permitido, quota específica, billing gratuito, overage desactivado e política de dados aplicável. Como a quota e o billing efectivos não foram revalidados, as flags de execução de Gemini e Z.AI em `[vars]` estão agora em `false/unknown`; Workers AI e OpenRouter também permanecem bloqueados. A Gemini 3.5 Flash-Lite foi reportada anteriormente como testada, mas isso não prova o estado actual do plano nem o overage da conta. Não foi feita chamada real de inferência nesta execução.
 
-A ordem de fornecedor pretendida é Gemini → Groq → Z.AI, com Workers AI como reserva adicional no router actual. A última IA suplente dedicada ainda não está identificada/configurada. O fallback só pode operar com secret, modelo permitido, billing gratuito e quota do modelo confirmados. Actualmente nenhum fornecedor está elegível; Z.AI tem flags de gratuitidade mas não possui `ZAI_API_KEY`.
+O circuito de saúde é persistido por fornecedor/canal e falha fechado quando o armazenamento de estado não está disponível. O verificador independente está desactivado por defeito (`INDEPENDENT_VERIFIER_ENABLED=false`, limite diário zero). Fallback só ocorre entre fornecedores que passam todos os gates; não existe fallback pago.
+
+### 6.3 Pesquisa e multimédia
+
+Tavily Search/Extract usam primeiro o modo keyless documentado, sem API key e dentro de fair-use. A chave de conta só pode ser usada como fallback depois de quota gratuita e bloqueio de overage explicitamente confirmados. O caminho keyless não foi testado contra o serviço externo nesta execução.
+
+Z.AI `glm-4.6v-flash` é um adaptador separado de visão e exige credencial, billing gratuito, overage desactivado e confirmação própria de quota do modelo. Transcrição Gemini e TTS Gemini têm gates adicionais de quota, política de dados e armazenamento privado. Geração de imagem/vídeo não está implementada como capacidade operacional.
 
 ## 7. SCOUT, copywriting e produção
 
-- **SCOUT:** o prompt do agente exige factos, hipóteses, fontes e datas; existe caso de treino de pesquisa de mercado. A ferramenta `web.search` precisa de Tavily e está bloqueada por quotas/política gratuita falsas. A escala definida no documento da Fase 10 é 07h00–09h00; cron a cada cinco minutos não significa pesquisa contínua. Não foi encontrada evidência de uma execução autónoma recorrente bem-sucedida nesta consulta.
-- **Copywriting:** CREATOR é o candidato correcto dentro dos 12 já existentes porque as skills D1 já incluem `copywriting`. Ainda falta especializar instruções, critérios de qualidade e casos de prática para headlines, storytelling, funis, objecções, CTAs, formatos e adaptação por canal; avaliar e certificar não pode ser substituído pela presença da palavra numa lista de skills.
-- **Vídeo:** `media.prepare_video` valida cenas, duração, prompts e especificação, mas devolve estado `prepared_not_rendered`. Não gera vídeo nem prova que Runway/Kling/CapCut estão ligados.
-- **Imagem/áudio:** `image.generate` e `audio.transcribe` estão desactivados/não implementados no runtime. Os grants por agente não os tornam operacionais.
-- **Voz:** nenhum adapter de voz/locução está registado no Worker. ElevenLabs/Suno não aparecem como integrações executáveis nesta aplicação.
+- **SCOUT:** pesquisa Search/Extract disponível pelo modo Tavily keyless, sujeito a fair-use e ao sucesso do fornecedor. A ferramenta exige fontes e datas e não pode inventar contactos, dimensão de mercado ou oportunidades. O agendamento diário não equivale a pesquisa contínua; não existe prova de execução autónoma externa bem-sucedida nesta execução.
+- **CREATOR:** copywriting, storytelling, funis, objecções, CTAs e adaptação por canal fazem parte do currículo e do contrato normal de execução. A certificação depende de exercício, avaliação independente e aprovação do Fundador.
+- **Vídeo:** `media.prepare_video` prepara um pacote de produção e devolve `prepared_not_rendered`; não renderiza vídeo.
+- **Visão:** análise de imagem/documentos/vídeo só pode chamar Z.AI GLM-4.6V quando todos os gates de quota/billing e o armazenamento privado passam.
+- **Áudio:** transcrição e síntese têm gates Gemini próprios. Com B2 write-lock activo e atestação de uso total pendente, a síntese WAV privada permanece bloqueada.
+- **Geração:** `image.generate` permanece explicitamente não implementado; geração de vídeo não tem renderer/API activo comprovado.
 
-## 8. Matriz de integrações e canais externos
+## 8. Matriz de integrações e canais externos — estado local, não certificação externa
 
-| Serviço/capacidade | Evidência observada | Estado real |
+| Serviço/capacidade | Evidência no código local | Limite/estado |
 |---|---|---|
-| Gemini | Secret binding presente; modelo Advanced `gemini-3.8-flash`; billing unknown, quota false e aceitação da política de dados false | CONFIGURADO · BLOQUEADO POR POLÍTICA/QUOTA |
-| Groq | Secret binding presente; modelo GPT-OSS 20B no registry; billing unknown e quota false | CONFIGURADO · BLOQUEADO POR POLÍTICA/QUOTA |
-| Z.AI | Flags gratuitas true e modelos definidos; `ZAI_API_KEY` ausente | NÃO CONFIGURADO · SEM CHAMADA REAL |
-| Workers AI | Binding `AI` presente; quota gratuita e ausência de overage false | CONFIGURADO · BLOQUEADO POR POLÍTICA/QUOTA |
-| Tavily | Secret binding presente; pesquisa e teste manual guardados por flags false | CONFIGURADO · BLOQUEADO POR POLÍTICA GRATUITA |
-| WhatsApp | UI declara webhook/envio não implementados | NÃO OPERACIONAL |
-| Notion | UI declara integração a integrar; endpoint reporta configured false | NÃO CONFIGURADO |
-| Canva, Metricool, Make, Meta, Instagram, Facebook, TikTok, YouTube, Pinterest | Sem adapter de Worker provado nesta aplicação | NÃO LIGADO AO WORKER |
-| ElevenLabs, Suno, Runway, Kling, CapCut | Sem adapter de Worker provado nesta aplicação | NÃO LIGADO AO WORKER |
+| Gemini | Modelos Standard/Advanced e gates de quota/billing/data policy | Credencial/quota efectiva não revalidada; nenhuma inferência real nesta execução |
+| Z.AI | GLM-4.7-Flash/4.5-Flash no router; GLM-4.6V no adaptador de visão | Quota de visão e estado real da chave não certificados nesta execução |
+| OpenRouter | Modelos free exactos, limite interno e verificação de quota de conta | Chave/quota actual não revalidadas; Advanced só dados públicos sem política aceite |
+| Groq | Removido do runtime e fallback | Apenas histórico de configuração/registos; não elegível |
+| Workers AI | Binding e caminho de diagnóstico preservados | Gated off até confirmação do plano Free, quota e overage |
+| Tavily | Search/Extract keyless; account-key fallback protegido por flags | Fair-use externo; sem teste real nesta execução |
+| WhatsApp Cloud API | Webhook inbound assinado, idempotência e fila de revisão humana | Migration 0044, Secrets Meta e canal não certificados em produção; sem envio automático |
+| Notion | Pesquisa e leitura read-only, paginada e limitada; rotas Founder-only | Secret/acesso real não confirmados; teste de ligação valida apenas identidade |
+| Backblaze B2 | Adapter S3, inventário versionado e diagnóstico read-only | Migration 0045 e atestação de consumo total pendentes; escritas bloqueadas |
+| Cloudinary | Adapter com verificação de uso antes de sincronizar | Conta/quotas e sincronização real não testadas nesta execução |
+| Metricool / Meta / TikTok / YouTube | Handoff manual e links externos | Sem publicação automática comprovada |
+| Canva / Adobe / HeyGen / Runway / Kling / CapCut | Não há prova de adapter activo no Worker nesta execução | Não classificar como integração operacional |
 
-O Social Hub é um registo/outbox e um fluxo de handoff manual. `Autorizar execução manual` não é publicar. A confirmação de publicação exige referência externa do post e URL pública. Não foram feitos testes nem publicações reais em redes sociais.
+O Social Hub é outbox/handoff manual. `Autorizar execução manual` não significa publicar. Uma publicação só é confirmada com referência externa do post e URL pública verificável.
 
 ## 9. Biblioteca multimédia — critérios de fechamento
 
-Estado actual: **BLOQUEADA POR ARMAZENAMENTO**. As migrations 0025/0026 e tabelas D1 estão aplicadas; R2 continua desactivado e sem binding.
-
-Para fechar este módulo, cumprir pela ordem:
-1. Descarregar o export SQL já gerado, conservar o ficheiro e calcular SHA-256.
-2. Restaurar o export numa D1 isolada e comparar esquema/contagens com produção.
-3. Obter aprovação expressa do Fundador para activar a subscrição R2, pois a franquia gratuita não impede overage.
-4. Activar R2, criar bucket privado e definir limites de armazenamento/uso no Worker.
-5. Configurar binding `MEDIA_BUCKET` e secrets S3 apenas por branch/PR; nunca expor credenciais.
-6. Validar upload, MIME/assinatura, tamanho, SHA-256, idempotência, propriedade, auditoria, leitura, reprodução, quarentena, remoção e recuperação.
-7. Testar falhas parciais D1/R2 e confirmar ausência de objectos órfãos/metadados sem ficheiro.
-8. Só depois mostrar `storage_ready=true` e marcar o módulo FECHADO E VALIDADO.
-
-A existência de uma franquia gratuita não é garantia de custo máximo zero se houver overage. Até haver controlo suficiente de custos, R2 permanece desligado.
+Estado actual: **BLOQUEADA PARA ESCRITA**. A biblioteca D1 e o adapter B2 existem; o diagnóstico disponível é read-only. A Fase 45 adiciona inventário de versões/delete markers, reserva de capacidade e lease D1; a limpeza automática de multipart também está desactivada por defeito e exige aprovação/lease. A migration `0045_b2_storage_write_lock` não está confirmada em produção e o consumo total dos outros buckets não está atestado. Não executar uploads, TTS, PutObject, DeleteObject ou multipart até que esses pré-requisitos sejam confirmados. O estado de leitura não deve ser apresentado como teste completo de integração.
 
 ## 10. Sequência de fechamento após este inventário
 
@@ -229,16 +213,16 @@ A existência de uma franquia gratuita não é garantia de custo máximo zero se
 9. **Testes integrados:** login/MFA, cada aba, os 12 agentes, router, ferramentas, persistência, permissões, falhas, recuperação e evidência.
 10. **Certificação:** cada aba só muda para FECHADA E VALIDADA depois de testes autenticados, evidência de dados/API, permissões, ligações, tratamento de erros e aceitação funcional.
 
-## 11. Registo de segurança desta auditoria
+## 11. Registo de segurança — execução de 21-12-2026
 
-- Nenhuma escrita D1 foi efectuada nesta execução; as migrations 0022–0027 já estavam aplicadas antes desta auditoria.
-- R2 não foi activado e nenhum bucket foi criado.
-- Nenhum secret foi lido ou exposto; os bindings foram preservados durante os uploads do Worker.
-- Nenhuma chamada de inferência Gemini, Groq, Z.AI ou Workers AI foi efectuada.
-- O endpoint `/health` foi consultado e confirmou as fases 21–27 prontas, com bloqueios explícitos de IA e R2.
-- O código de descodificação de respostas, readiness das fases 21–27 e teste de integração com canal ADVANCED por defeito estão no Worker versão 179, publicado pelo GitHub integration; o health endpoint foi consultado e devolveu `status=ok`.
-- Nenhuma consulta Tavily, mensagem WhatsApp/email, contacto de lead, publicação social, pagamento ou compromisso comercial foi executado.
-- A exportação SQL foi gerada, mas ainda não foi descarregada/restaurada; backup não certificado para recuperação.
+- Foram preservadas todas as alterações locais; não houve reset, clean, rebase ou mudança de branch.
+- Não foram aplicadas migrations em D1 de produção, alterados Secrets/billing, efectuadas escritas de produção ou executado deploy.
+- Não foram feitas chamadas reais de inferência Gemini, Z.AI, OpenRouter ou Workers AI.
+- Não foi feita pesquisa externa Tavily, mensagem WhatsApp/email, contacto de lead, publicação social, pagamento ou compromisso comercial.
+- Os testes locais usam mocks e SQLite local; não provam credenciais, quotas, partilhas externas, nem estado de Worker/Pages/D1 em produção.
+- A exportação SQL histórica de produção foi gerada mas não restaurada numa D1 isolada; a recuperação continua por certificar.
+- As migrations 0044, 0045 e 0046 existem no repositório local; a aplicação em produção não foi confirmada. Não inferir estado de produção a partir dos ficheiros locais.
+- A bateria global final permanece pendente.
 
 ## 12. Referências de código e fontes
 
@@ -267,3 +251,73 @@ A existência de uma franquia gratuita não é garantia de custo máximo zero se
 ---
 
 **Conclusão desta actualização:** o inventário reflecte o estado de produção após as PRs #72 e #73, incluindo migrations 0022–0027, Worker 177, Pages publicado e readiness real. A certificação visual/interactiva, a recuperação comprovada do backup, a activação segura de R2, as chamadas reais de fornecedores e os fluxos externos continuam pendentes; nenhuma página foi marcada como fechada apenas por existir no código ou passar CI.
+
+
+## 13. Adenda de reconciliação — 21 de Dezembro de 2026
+
+Esta adenda complementa o baseline histórico de 16 de Dezembro; não altera retroactivamente as observações daquele dia.
+
+### Backblaze B2 e protecção contra overage
+
+- O armazenamento configurado para o projecto é Backblaze B2, bucket privado pechoty2, região eu-central-003. A presença dos valores de configuração no wrangler.toml não prova que as credenciais actuais funcionem; nenhum secret foi lido.
+- A auditoria de integração é read-only: percorre todas as páginas de ListObjectVersions, conta versões retidas e marcadores de eliminação, verifica HeadObject e lê um byte de um activo D1 existente. Não cria, elimina nem altera objectos.
+- O estado desta auditoria é read_only e não pode ser apresentado como teste de escrita/remoção. O estado success fica reservado a um teste completo de escrita, leitura e remoção, que não foi executado nesta fase.
+- B2_STORAGE_USAGE_VERIFIED permanece false em produção e preview. B2_OTHER_BUCKETS_BYTES=0 é apenas um valor de configuração e não constitui, sem a atestação, prova de que não existem outros buckets.
+- A migration 0045_b2_storage_write_lock.sql cria um lease global, único e expirável em D1. A cadeia /health e o Command Center reconhecem a migration e a tabela b2_storage_write_locks.
+- A criação de uploads multipart, os activos directos e a síntese de áudio adquirem o lease e verificam a capacidade antes da escrita. Uploads multipart pendentes permanecem reservados em D1 durante a transferência. Se a migration, o lease, a atestação da conta ou o inventário falharem, a escrita é recusada.
+- A migration 0045 está apenas no working tree. Não foi aplicada em D1 de produção; os uploads B2 continuam bloqueados até à migração aprovada e à atestação manual do Fundador.
+- Os testes locais cobrem paginação do inventário, reconciliação de versões, lock exclusivo, falha fechada, escrita directa, multipart e TTS com mocks. Não provam conectividade real, permissões reais, billing da conta nem deploy.
+
+### Evidência local desta adenda
+
+- Node: 65 testes focados em armazenamento, biblioteca, activos e síntese de áudio aprovados.
+- Python: 27 testes focados em segurança multimédia, readiness e Command Center aprovados.
+- Sem chamadas reais a Gemini, B2, OpenRouter, Z.AI ou Workers AI; sem escrita D1 de produção, secrets, billing ou deploy.
+
+
+### Separação do FOUNDER_ADVISOR — 21 de Dezembro
+
+- O contexto do FOUNDER_ADVISOR é limitado a knowledge_items e operational_memory com access_level=restricted e department=Fundador.
+- O agente pessoal, as suas tarefas, documentos, eventos, aprovações, métricas, currículos, permissões e schedules não são apresentados a operadores; o Fundador mantém acesso.
+- A orquestração empresarial da IA Mãe exclui o agente pessoal. A criação e execução directa de tarefas pessoais é Founder-only.
+- O briefing pessoal é manual-only. A tarefa empresarial do CREATOR não depende nem lê o resultado do FOUNDER_ADVISOR.
+- A migration 0046_founder_advisor_manual_only.sql desactiva a schedule legada sem apagar dados. Está apenas no working tree e não foi aplicada em produção.
+
+
+## 15. Reconciliação das fases 44–48 — estado do código local em 21-12-2026
+
+Detalhe da Fase 47: `docs/operating-model/phase-47-notion-readonly.md`.
+
+Detalhe da Fase 48: `docs/operating-model/phase-48-crm-lead-deduplication.md`.
+
+Esta secção prevalece sobre descrições históricas anteriores quando exista conflito. Distingue implementação local de activação em produção: o código presente no repositório não prova que as migrações foram aplicadas, que os Secrets existem ou que os serviços externos foram testados.
+
+| Área | Implementação local verificada | Estado externo/produção | Limite operacional actual |
+|---|---|---|---|
+| WhatsApp Cloud API (Fase 44) | Webhook de entrada com verificação HMAC-SHA256, limite de corpo, idempotência, consentimento e fila de revisão humana | Migration 0044 e Secrets Meta não confirmados como aplicados/configurados em produção | Apenas recepção quando configurado; sem envio, resposta automática ou publicação |
+| Backblaze B2 (Fase 45) | Inventário de versões/delete markers, diagnóstico read-only, bloqueio fail-closed e lease D1 para escritas | Migration 0045 não aplicada; uso total da conta não atestado | Escritas e uploads permanecem bloqueados até confirmação de quota, binding, migração e capacidade |
+| FOUNDER_ADVISOR (Fase 46) | Agente pessoal manual-only, segregação de dados, exclusão de cron e controlos Founder-only | Migration 0046 não aplicada em produção | Não participa em scheduler, orquestração empresarial ou vistas de operadores |
+| Notion (Fase 47) | Pesquisa e leitura read-only de conteúdo de páginas, com paginação, profundidade, blocos e pedidos limitados | Secret NOTION_API_KEY e acesso real não confirmados; sem teste externo nesta fase | Só GET; sem criação, edição, arquivo ou eliminação de páginas |
+
+O adaptador Notion limita a leitura a 200 blocos, profundidade 2 e 12 pedidos por página, marca respostas truncadas e não segue links externos. A pesquisa apresenta apenas objectos `page`. A UI permite pré-visualizar conteúdo e abrir a página original. Pesquisa, teste de credencial e leitura de páginas são Founder-only até existir uma separação de permissões por workspace e âmbito de dados. A validação local usa respostas simuladas; não prova acesso real ao workspace Notion.
+
+A Fase 48 acrescenta deduplicação por email+serviço durante a retenção activa, preservando consentimento e evitando tarefas SALES duplicadas.
+
+A bateria global final permanece pendente. Não houve nesta etapa aplicação de migrações D1, alteração de Secrets, chamadas reais ao Notion, alterações de billing, deploy ou publicação.
+
+
+## Transição de fases — 21-12-2026
+
+A Fase 2 foi aprovada pelo Fundador e encerrada nesta data. O roster aprovado mantém 12 agentes empresariais (`MOTHER`, `SCOUT`, `RESEARCH`, `ANALYST`, `MARKETING`, `CREATOR`, `SALES`, `SUPPORT`, `COMMUNITY`, `PRODUCER`, `OPERATIONS`, `ADMIN`) e um `FOUNDER_ADVISOR` pessoal isolado. As competências especializadas não criam novos agentes. A Fase 3 está em execução local; não confundir código/migrations presentes no working tree com estado aplicado em produção. A validação integrada e a reconciliação Worker/Pages/D1 de produção continuam pendentes.
+
+
+## Snapshot de produção reconciliado — 21-12-2026
+
+Leitura read-only do Cloudflare confirmou: Pages `niculeseu-nicolau-site` com deployment canónico `success` no commit `cb29bad0b6a76cae4f92773402539fffdaec6e30`; Worker `niculeseu-company-api` versão 323 com 100% do tráfego; D1 `niculeseu-company-crm` com 67 tabelas e última migration aplicada `0042_openrouter_free_request_guard`. A D1 tem 12 agentes empresariais e `FOUNDER_ADVISOR`, todos activos, e uma conta Founder activa com MFA habilitado. As migrations 0043–0046 permanecem pendentes.
+
+O snapshot D1 apresenta 29 tarefas pendentes, 28 falhadas e 10 concluídas. Os dois schedules existentes estão desactivados e as três flags de scheduler/auto-recovery no Worker activo estão `false`, apesar do cron `*/5` continuar configurado. As falhas incluem quota/rate limit Gemini, 429 em OpenRouter/Z.AI, falhas de modelo e timeouts. A configuração activa do Worker ainda tem flags de quota/billing gratuitas em `true` e verificador independente ligado com limite 10/dia; são atestações versionadas, não verificação independente das contas. O working tree local já fecha estes gates, mas não foi publicado. Os Secrets de WhatsApp não constam da versão activa; os Secrets Notion estão presentes sem teste real; a atestação de uso total B2 não está presente. O gate local para login Founder por MFA ainda não foi publicado, pelo que o login legado continua disponível na versão activa.
+
+O código local fecha também o login legado do Fundador, obrigando ao fluxo de conta com MFA. A produção continua na versão 323 e não recebeu esta correcção. A política de 2FA da conta Cloudflare continua com `enforce_twofactor=false`, distinta do MFA da aplicação. Nenhum dado de produção, Secret, billing, migration ou deployment foi alterado durante a reconciliação.
+
+
+Verificações focadas em 21-12-2026: 50 testes Python e 94 testes Node passaram nos módulos de segurança, roster, providers, health, storage, WhatsApp, Notion e CRM. Sintaxe do Worker/app/admin inline JS, TOML e `git diff --check` também passaram. A suite global não foi executada nesta fase.

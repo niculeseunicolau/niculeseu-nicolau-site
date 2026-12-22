@@ -1,9 +1,9 @@
 # Pechoty Entertainment — Arquitectura Técnica de Execução (Fase 3)
 
-**Estado:** desenho técnico para validação do Fundador  
-**Base aprovada:** Fases 1 e 2 integradas na `main`.  
-**Âmbito:** arquitectura de runtime, dados, execução, segurança, modelos, integrações, observabilidade, recuperação e sequência de implementação.  
-**Fora do âmbito:** migrações executadas, criação/activação de agentes, filas, cron triggers, alteração de segredos ou mudanças de produção. A implementação só começa depois da aprovação deste desenho.
+**Estado:** APROVADO PARA EXECUÇÃO LOCAL · FASE 3 EM CURSO (21-12-2026)
+**Base aprovada:** Fase 1 concluída; Fase 2 aprovada pelo Fundador em 21-12-2026. A implementação decorre no working tree local da branch `main`.
+**Âmbito:** arquitectura de runtime, dados, execução, segurança, modelos, integrações, observabilidade, recuperação e sequência de implementação.
+**Limite de execução:** alterações locais aditivas e testes estão autorizados. Migrações em D1 de produção, alteração de Secrets/billing, activação de fornecedores, publicação externa e deploy permanecem bloqueados até validação integrada e aprovação específica.
 
 ---
 
@@ -17,7 +17,7 @@
 | Proxy | Pages Function `functions/api/[[path]].js` | Encaminha `/api/*` para o Worker |
 | API e runtime | Worker `niculeseu-company-api` | Autenticação, CRM, IA Mãe, agentes e operações |
 | Dados | D1 `niculeseu-company-crm` | Leads, agentes, tarefas, execuções, eventos e aprovações |
-| Inferência | Binding Workers AI, segredo Gemini e configuração Groq | Encaminhamento de pedidos para modelos, sujeito a teste funcional |
+| Inferência | Binding Workers AI e configuração histórica de Gemini/Groq; estado actual é definido pelo registry central Gemini/Z.AI/OpenRouter | Encaminhamento de pedidos para modelos, sujeito a teste funcional |
 | Código | `worker/index.js`, `wrangler.toml`, HTML/CSS/JS | Implementação actual |
 
 O repositório é uma aplicação estática com Pages Functions e Worker separado. Não existe evidência de uma aplicação Node/Next.js ou de um processo de build frontend obrigatório. A configuração actual do Worker usa `worker/index.js`, D1 e o binding `AI`.
@@ -38,15 +38,7 @@ Tabelas existentes:
 - `knowledge_items`
 - `human_approvals`
 
-Dados observados na consulta de leitura:
-- 12 registos de agentes, todos com estado `active`.
-- 0 tarefas registadas.
-- 0 execuções em `task_runs`.
-- 0 aprovações pendentes ou concluídas.
-- 1 evento operacional.
-- As tabelas operacionais e de sessão estão presentes.
-
-Os 12 registos são o catálogo legado inicial. Não constituem a decisão final de dimensionamento da Fase 2. Devem ser avaliados e mapeados para os perfis aprovados antes de qualquer activação ou criação adicional.
+Snapshot histórico anterior, não revalidado nesta execução: foi reportada uma D1 com 12 agentes empresariais e sem tarefas/execuções. Esse snapshot não deve ser tratado como estado actual da produção. O roster aprovado é de exactamente 12 agentes empresariais e um `FOUNDER_ADVISOR` pessoal, separado. A consulta read-only de produção em 21-12-2026 confirmou que a D1 `niculeseu-company-crm` está registada até à migration `0042_openrouter_free_request_guard`; as migrations 0043–0046 existem no working tree e continuam pendentes em produção. A D1 contém 67 tabelas, 13 agentes activos (12 empresariais + `FOUNDER_ADVISOR`) e uma conta de Fundador activa com MFA habilitado. Não foi feita qualquer escrita.
 
 ### 1.3 Capacidades já existentes no Worker
 
@@ -64,20 +56,22 @@ Rotas identificadas:
 - `/api/admin/events`
 - `/api/admin/knowledge`
 - `/api/admin/integrations` e `/api/admin/integrations/test`
+- `/api/admin/integrations/notion/search` e `/api/admin/integrations/notion/pages/:id` (read-only)
+- `/api/webhooks/whatsapp` (recepção assinada, sem outbound)
 - `/api/admin/leads`
 
-O endpoint de orquestração actual solicita ao modelo um plano JSON limitado a oito tarefas e regista tarefas pendentes. A execução de cada tarefa é iniciada explicitamente pelo painel. O código não apresenta um consumidor de filas nem um handler de execução agendada. Portanto, a operação actual é assistida e controlada, não autónoma em background.
+O endpoint de orquestração solicita um plano JSON, aplica os limites e controlos do Model Gateway e aguarda aprovação explícita antes de criar tarefas empresariais. O dispatcher e os schedules existem, mas a execução automática permanece condicionada por flags e políticas; o `FOUNDER_ADVISOR` é manual-only. Não classificar a plataforma como operação autónoma contínua enquanto os gates estiverem desactivados.
 
 ### 1.4 Limites e riscos identificados
 
-1. A tabela `tasks` não contém ainda campos estruturados para responsável de revisão, aprovador, prazo, dependências, risco, critérios de aceitação, evidências ou bloqueios.
-2. `task_runs` regista fornecedor, modelo, entrada, saída, erro e tempos, mas não implementa por si só leasing, idempotência ou política de retries.
-3. O catálogo `agents` guarda competências e instruções em JSON/texto, mas não tem uma matriz formal de permissões por ferramenta.
-4. Existem dois ficheiros com prefixo `0003`: `0003_admin_sessions.sql` e `0003_operational_intelligence.sql`. A D1 contém os objectos de ambos, mas não contém a tabela `d1_migrations`. A sequência histórica não deve ser inferida nem reaplicada.
-5. O endpoint público `/health` consulta e devolve contagens internas. Deve ser reduzido a um estado mínimo de disponibilidade, sem expor métricas internas.
-6. A API depende de segredos como `ADMIN_TOKEN` e `GEMINI_API_KEY`. A existência de referências a segredos no código/configuração não prova que cada segredo esteja actualmente definido ou funcional.
-7. O painel pode apresentar fornecedores como configurados por presença de binding/segredo; isso não substitui um teste real de inferência.
-8. A configuração de Workers Builds está a publicar correctamente o Worker. O estado terminal `stopped` com `build_outcome=success` é normal. Não é necessário alterar o comando de deploy por causa desse estado.
+1. O ciclo de tarefas já dispõe de estados, dependências, tentativas, retries, arquivo, verificação e revisão humana em migrations posteriores; a auditoria final deve testar os caminhos de concorrência e idempotência, não presumir que a presença de colunas garante comportamento correcto.
+2. `task_runs` conserva evidência de execução; a reserva e o dispatch são implementados por leases e mecanismos específicos no runtime. A prova final exige testes concorrentes e recuperação após falha.
+3. A matriz `agent_tool_permissions` e as verificações de permissões existem; o risco residual é confirmar que todas as rotas e ferramentas respeitam a mesma política, incluindo agentes pessoais.
+4. Existem dois ficheiros históricos com prefixo `0003`; não inferir nem reaplicar a sequência antiga. A tabela `d1_migrations` e o inventário real devem ser consultados antes de qualquer aplicação em produção.
+5. `/health` devolve estado técnico, migrations e blockers; a revisão final deve confirmar que não expõe dados pessoais, tokens, leads ou conteúdo de tarefas.
+6. A API depende de Worker Secrets. A existência de referências no código/configuração não prova que cada Secret esteja definido ou funcional; não revelar nem alterar Secrets nesta fase.
+7. O painel distingue configuração e teste, mas nenhuma inferência real foi feita nesta execução; não marcar fornecedor como operacional por presença de chave.
+8. O estado actual de produção Worker/Pages/D1 não foi reconciliado nesta execução. Não inferir sucesso de deploy a partir de registos históricos.
 
 ## 2. Arquitectura-alvo
 
@@ -184,8 +178,8 @@ Pedidos repetidos com o mesmo identificador de idempotência não podem criar du
 
 ### 4.4 Activação gradual
 
-Primeiro: execução manual e controlada no painel, com os novos registos e controlos.  
-Depois: despacho interno de tarefas elegíveis, com limites de concorrência e supervisão.  
+Primeiro: execução manual e controlada no painel, com os novos registos e controlos.
+Depois: despacho interno de tarefas elegíveis, com limites de concorrência e supervisão.
 Só posteriormente: agendamento e eventos automáticos, quando os testes de fiabilidade, custo e segurança estiverem aprovados.
 
 Não introduzir Cloudflare Queues, Durable Objects ou outro serviço apenas por preferência tecnológica. A solução inicial deve usar o que já existe e adicionar componentes só quando uma necessidade comprovada o justificar.
@@ -194,11 +188,11 @@ Não introduzir Cloudflare Queues, Durable Objects ou outro serviço apenas por 
 
 ### 5.1 Registo e reconciliação
 
-- Fazer inventário dos 12 agentes existentes e comparar cada um com os perfis aprovados na Fase 2.
-- Identificar correspondências, redundâncias, lacunas e funções que devem ser fundidas.
-- Preservar IDs e histórico dos agentes sempre que possível.
-- Não activar novos agentes nem alterar atribuições de modelo até aprovação do mapa de reconciliação.
-- Um perfil lógico não obriga a uma instância dedicada.
+- Roster empresarial fixo: `MOTHER`, `SCOUT`, `RESEARCH`, `ANALYST`, `MARKETING`, `CREATOR`, `SALES`, `SUPPORT`, `COMMUNITY`, `PRODUCER`, `OPERATIONS` e `ADMIN`.
+- `FOUNDER_ADVISOR` é a instância pessoal adicional, isolada e manual-only.
+- As especializações da Fase 2 são competências dentro destes agentes, não novas instâncias.
+- Preservar IDs, atribuições históricas e histórico sempre que possível; corrigir provider legado no runtime sem apagar registos históricos.
+- Não criar duplicados nem declarar um agente operacional apenas por estar `active` na D1.
 
 ### 5.2 Contrato de execução
 
@@ -215,13 +209,17 @@ A saída deve conter resultado, fontes quando aplicável, limitações, artefact
 
 ### 5.3 Adaptadores de modelos
 
-| Fornecedor | Situação observada | Papel previsto |
+| Fornecedor/integração | Situação no código local | Regra de execução |
 |---|---|---|
-| Gemini | Código e segredo referenciados; teste real ainda não comprovado nesta investigação | Modelo principal quando validado |
-| Groq | Adaptador no código; presença da chave não confirmada | Alternativa para tarefas adequadas, após teste |
-| Workers AI | Binding `AI` confirmado no build | Alternativa/fallback após teste funcional |
-| Ollama | Não existe adaptador activo confirmado neste Worker | Integração local futura, opcional |
-| Notion | Ainda não integrado no fluxo actual | Conector de conhecimento futuro, após definir permissões |
+| Gemini | Adaptador e catálogo presentes; quota/billing/overage não confirmados nesta execução | Gates `false/unknown`; não elegível até confirmação do Fundador |
+| Z.AI | Adaptador e catálogo presentes; estado da credencial e quota não revalidado | Gates `false/unknown`; não elegível até confirmação |
+| OpenRouter | Adaptador e guard de pedidos gratuitos presentes; conta e overage não confirmados | Bloqueado por defeito; não inferir gratuidade do sufixo `:free` |
+| Groq | Retirado do runtime activo; referências antigas apenas em migrations e histórico | Não elegível; manter histórico por auditoria |
+| Workers AI | Binding existe, mas plano/overage não confirmados | Desactivado e fora do fallback |
+| Tavily | Adapter keyless documentado; acesso real não foi testado nesta execução | Apenas caminho keyless permitido; sem chave paga |
+| Notion | Teste de identidade, pesquisa e leitura de páginas implementados em modo read-only | Não testado contra API real sem Secret; escrita proibida |
+| WhatsApp Cloud API | Webhook de entrada assinado e fila de revisão implementados | Sem envio outbound; secrets, mapping e evento real ainda por configurar/testar |
+| Backblaze B2 | Diagnóstico read-only, version inventory e write lock implementados | Escrita bloqueada até migration, atestação de uso e aprovação explícita |
 
 O Model Gateway deve aplicar timeout, limites de saída, tratamento de erros, fallback explícito, registo de fornecedor/modelo e controlo de dados enviados. Não colocar chaves no frontend, D1, GitHub ou logs.
 
@@ -229,16 +227,9 @@ O Model Gateway deve aplicar timeout, limites de saída, tratamento de erros, fa
 
 ### 6.1 Autenticação e autorização
 
-A implementação actual usa `ADMIN_TOKEN` para iniciar uma sessão, gera token aleatório, guarda o hash na tabela `admin_sessions` e envia cookie `HttpOnly`, `Secure`, `SameSite=Lax` com validade de 14 dias.
+O runtime suporta contas individuais com palavra-passe derivada por PBKDF2 e MFA TOTP (ou código de recuperação de utilização única), e conserva uma via legada de token administrativo para transição. No código local, essa via está agora fechada por defeito (`FOUNDER_LEGACY_LOGIN_ENABLED=false` em produção e preview); o Fundador deve autenticar-se pela conta com MFA. A consulta read-only confirmou uma conta `founder` activa com MFA habilitado. O Worker de produção actualmente activo é a versão 323, anterior a esta alteração, e ainda não recebeu o novo gate; a correcção só produzirá efeito em produção após validação e publicação autorizada. `ADMIN_TOKEN` continua a ser utilizado como material de derivação da chave de cifragem MFA, não como bypass no código local. As sessões usam tokens aleatórios cujo hash é guardado em D1, cookie `HttpOnly`, `Secure`, `SameSite=Lax`, validade absoluta de 14 dias e expiração por inactividade após 7 dias.
 
-Evolução necessária:
-- Verificar autenticação em todas as rotas administrativas.
-- Aplicar autorização por acção, papel e recurso, não apenas sessão válida.
-- Manter segredos exclusivamente nos Worker Secrets.
-- Nunca expor tokens, prompts sensíveis ou conteúdo secreto nos logs.
-- Proteger login contra tentativas abusivas e validar tamanho/forma dos pedidos.
-- Definir rotação e revogação de sessões e credenciais.
-- Não tratar CORS ou validação de Origin como substitutos de autenticação.
+Controlos implementados no código local: autenticação em rotas administrativas, permissões por acção/papel/recurso, MFA obrigatório para contas, rate limit de cinco tentativas falhadas por IP em 15 minutos, códigos de recuperação de utilização única, revogação e auditoria de sessões. A auditoria global de todas as rotas e a confirmação da conta MFA do Fundador em D1 de produção continuam pendentes; não alterar credenciais nesta etapa. Segredos permanecem exclusivamente nos Worker Secrets e CORS não substitui autenticação.
 
 ### 6.2 Portões de aprovação
 
@@ -253,15 +244,15 @@ Se o conteúdo mudar depois da aprovação, a autorização deixa de cobrir a no
 
 ### 6.3 Health e exposição pública
 
-O endpoint `/health` actual devolve contagens operacionais antes da validação de Origin. A versão futura deve devolver apenas disponibilidade mínima e não revelar número de agentes, leads, tarefas, execuções ou aprovações. Diagnósticos detalhados exigem sessão administrativa.
+O endpoint público `/health` verifica D1, migrations, tabelas e gates, mas devolve apenas `{"status":"ok"}`, `{"status":"degraded"}` ou `{"status":"unavailable"}`. Não expõe checks internos, nomes de migrations/tabelas em falta, blockers, contagens, fornecedores ou mensagens de erro. Os detalhes de readiness ficam em `/api/admin/command-center`, protegido por sessão e permissões.
 
 ## 7. Integrações e limites de custo
 
 - Cloudflare Pages, Workers e D1 permanecem a base.
-- Groq, Gemini e Workers AI são activados apenas após teste real e confirmação de limites/condições.
+- Gemini, Z.AI e OpenRouter só são activados após confirmação de credenciais, quotas, billing/overage e política de dados. Groq está retirado; Workers AI permanece bloqueado até confirmação do plano e overage.
 - Ollama é opcional e só funciona quando houver um executor local seguro e disponível.
-- Notion só entra depois de definir quais dados podem ser sincronizados e qual é a fonte de verdade.
-- WhatsApp não deve ser apresentado como activo até webhook, envio, recepção, consentimento e testes completos estarem concluídos.
+- Notion tem adaptador read-only para pesquisa e conteúdo de páginas, mas não foi validado contra workspace real; não sincroniza nem escreve.
+- WhatsApp tem webhook inbound assinado e revisão humana; não existe envio outbound e a integração não deve ser apresentada como activa sem secrets, mapping e evento real testado.
 - Não contratar planos, activar funcionalidades pagas, criar serviços com custo ou exceder quotas sem aprovação expressa.
 - Cada integração deve ter estado: não configurada, configurada, testada, activa, degradada ou suspensa. Configurada não significa testada.
 
@@ -288,20 +279,20 @@ Painel deve separar:
 
 Não apresentar contadores simulados nem inferir actividade a partir de agentes activos. Métricas sem fonte devem ser assinaladas como indisponíveis.
 
-## 9. Sequência de implementação após aprovação
+## 9. Sequência de implementação da Fase 3
 
-| Etapa | Trabalho | Critério de saída |
+| Etapa | Estado local actual | Pendência/critério de saída |
 |---|---|---|
-| 3A — Baseline | Backup, inventário final, testes de health/auth e reconciliação dos 12 agentes | Estado inicial reproduzível e sem divergências |
-| 3B — Dados | Migração aditiva, versionada e testada; compatibilidade do painel | Esquema validado, dados preservados e rollback documentado |
-| 3C — Segurança | Autorização, permissões, aprovação ligada à versão e health mínimo | Testes de acesso e bloqueio aprovados |
-| 3D — Execução | Reserva, idempotência, retries, dependências e evidências | Tarefa real concluída com rastreabilidade |
-| 3E — Orquestração | IA Mãe delega perfis correctos e trata dependências | Plano convertido em tarefas válidas, sem duplicação |
-| 3F — Modelos | Testes reais de Gemini, Groq e Workers AI e fallback | Matriz de fornecedores confirmada por evidência |
-| 3G — Memória | Políticas de acesso, proveniência, versões e pesquisa | Conhecimento consultado apenas por agentes autorizados |
-| 3H — Automação | Activação gradual de eventos/agendamento | Execução recuperável, observável e dentro dos limites gratuitos |
+| 3A — Baseline | Inventário local e commit base registados; roster de 12+1 confirmado por teste | Backup e reconciliação de produção Worker/Pages/D1 ainda pendentes |
+| 3B — Dados | Migrations 0043–0046 ensaiadas duas vezes em SQLite isolado; preflight read-only da D1 sem colisões WhatsApp | Backup, plano de rollback e autorização continuam obrigatórios antes de aplicar em produção |
+| 3C — Segurança | MFA/sessões, permissões por acção, aprovação humana, isolamento do `FOUNDER_ADVISOR` e bloqueio fail-closed de rotas administrativas desconhecidas; suite global local aprovada | Testes end-to-end com contas reais e reconciliação do Worker activo continuam pendentes |
+| 3D — Execução | Dispatch, dependências, retries, idempotência, leases B2 e verificação humana; testes locais de concorrência e falha aprovados | Prova de recuperação no Worker activo e ensaio de carga controlado ainda pendentes |
+| 3E — Orquestração | IA Mãe, perfis e pipelines reutilizáveis integrados | Sem inferência real enquanto nenhum provider passar os gates de custo |
+| 3F — Modelos | Catálogo Gemini/Z.AI/OpenRouter; OpenRouter também bloqueado com `billing_mode=unknown`; Groq retirado; Workers AI desactivado | Confirmação externa de quota/billing/overage e testes reais continuam pendentes |
+| 3G — Memória | Conhecimento institucional/departamental e isolamento pessoal; Notion read-only implementado | Validar scopes e Notion real quando credencial e páginas forem autorizadas |
+| 3H — Automação | Dispatcher e schedules existem; execução automática desactivada por política | Só activar após validação global, quotas e autorização específica |
 
-Cada etapa deve ser integrada e testada antes da seguinte. Não fazer grandes alterações simultâneas em Worker, D1 e frontend sem checkpoints.
+As etapas são executadas sequencialmente no working tree local. A bateria global foi executada no checkpoint de 21-12-2026 e passou; a certificação final continua dependente dos gates externos e de produção descritos na secção 14. Não executar migrations em produção, alterar Secrets/billing ou fazer deploy sem autorização específica.
 
 ## 10. Testes de aceitação obrigatórios
 
@@ -321,14 +312,141 @@ Cada etapa deve ser integrada e testada antes da seguinte. Não fazer grandes al
 14. Nenhuma publicação, pagamento, contrato ou contacto em massa ocorre sem aprovação humana.
 15. A operação respeita quotas e não introduz custos não autorizados.
 
-## 11. Decisões bloqueadas até validação
+## 11. Limites de produção e critérios de passagem
 
-Este desenho não autoriza:
-- Criar ou activar instâncias de agentes.
-- Executar SQL ou alterar tabelas na D1.
-- Criar filas, cron triggers ou automações.
-- Alterar Worker Secrets, tokens ou permissões.
-- Activar Notion, Ollama, WhatsApp ou outros conectores.
-- Publicar, contactar clientes, pagar ou assumir compromissos externos.
+Continuam bloqueados até validação integrada e autorização específica:
+- Aplicar migrations em D1 de produção ou alterar dados de produção.
+- Alterar Worker Secrets, tokens, permissões de conta ou billing.
+- Activar fornecedores que não tenham quota gratuita e overage confirmados.
+- Activar automações externas, publicar, contactar clientes, pagar ou assumir compromissos.
+- Fazer deploy do Worker ou Pages.
 
-**Resultado esperado da Fase 3:** uma arquitectura técnica coerente com o sistema real, sem duplicações e com sequência de implementação verificável. Depois da aprovação do Fundador, a Fase 4 será a implementação controlada desta arquitectura, começando pelo baseline e pela segurança antes de activar autonomia.
+A passagem da Fase 3 exige: inventário local e produção reconciliados; 12 agentes empresariais + `FOUNDER_ADVISOR` isolado; permissões e aprovações testadas; CRM, Webchat, Notion, WhatsApp e B2 com estados reais; gates de custo fail-closed; suite Node/Python e sintaxe aprovadas; migrations aditivas documentadas; plano de rollback; auditoria final sem blockers críticos.
+
+## 12. Estado de execução actualizado — 21-12-2026
+
+- Repositório autorizado: `pechoty-main`, branch `main`, commit base local `cb29bad0b6a76cae4f92773402539fffdaec6e30`.
+- Working tree preservado com alterações locais em Worker, UI, migrations, testes e documentação; ainda não foi criado commit nesta execução.
+- Migrations 0043, 0044, 0045 e 0046 existem localmente; não aplicadas em D1 de produção nesta execução.
+- `/health` inclui a cadeia até 0046, exige as migrations 0031/0033/0034 e verifica a composição 12+1 do roster e a tabela `b2_storage_write_locks` para a Fase 45. A resposta pública foi reduzida a um estado mínimo; os detalhes ficam no Command Center autenticado.
+- Notion tem teste de identidade, pesquisa e leitura paginada de páginas; escrita não implementada. Não houve chamada real porque a credencial e partilha de páginas não foram verificadas.
+- WhatsApp implementa recepção assinada e revisão humana; não envia mensagens e não está certificado por evento real.
+- B2 está em modo diagnóstico read-only; escrita e limpeza multipart permanecem bloqueadas por defeito.
+- CRM usa serviço comum de criação/deduplicação com janela de retenção de 30 dias e preservação de consentimento. Não houve contacto externo.
+- Gemini, Z.AI e OpenRouter permanecem sem elegibilidade de execução confirmada; as flags versionadas de quota/billing/overage estão fechadas. Groq foi retirado e Workers AI permanece desactivado.
+- `FOUNDER_ADVISOR` está separado do roster empresarial e sem execução automática; automações empresariais continuam condicionadas por política.
+- Correcção adicional de autorização: a eliminação de documentos exige `tasks.archive` (não apenas `tasks.read`) e a rota é limitada a um ID de documento válido.
+- Correcção adicional de auditoria: o helper de segurança preserva `operator`/`auditor` como tipo de actor quando handlers legados enviam o rótulo `founder`, mantendo o papel autenticado no registo.
+- O harness de validação da Fase 6 foi alinhado com `profile_revision:3` e importa o contrato comercial realmente usado pelo prompt dos agentes; os dois testes afectados passaram.
+- Testes focados nesta execução: 23 testes Python de roster, MFA, WhatsApp, B2, FOUNDER_ADVISOR, Notion e CRM passaram; 32 testes Node passaram; 8 testes Python de Fase 2/3 passaram após as correcções; 2 testes de validação da Fase 6 passaram após corrigir o harness; mais 35 testes Python de dispatch, verificação independente, health, workflows especializados e CRM e 40 testes Node de orquestração, automação e formação comercial passaram. Existem repetições entre grupos; os números não representam contagem de casos únicos. Isto não substitui a suite global.
+- Neste checkpoint intermédio, a validação global ainda não tinha sido executada; o resultado posterior está registado na secção 14. A Fase 3 permanece EM CURSO, não certificada.
+
+
+## 13. Snapshot read-only de produção — 21-12-2026
+
+### Cloudflare e versões activas
+
+- Pages `niculeseu-nicolau-site`: branch de produção `main`; deployment canónico de produção em estado `success`, associado ao commit `cb29bad0b6a76cae4f92773402539fffdaec6e30`. O último registo preview estava `skipped` porque os preview deployments estão desactivados.
+- Worker `niculeseu-company-api`: versão 323 (`9856fd15-ce6a-4a74-b021-e6badcbfa97a`) com 100% do tráfego, deployment criado em 21-12-2026 às 10:13 UTC. O binding D1 aponta para `niculeseu-company-crm`; existe também o binding `AI`. O Worker mantém cron `*/5 * * * *`.
+- D1 `niculeseu-company-crm`: UUID `fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77`; 67 tabelas observadas. Última migration registada: `0042_openrouter_free_request_guard`.
+
+### Segurança e automação
+
+- A D1 tem exactamente 12 agentes empresariais e um `FOUNDER_ADVISOR`, todos `active`; a conta de Fundador está `active` e `mfa_enabled=1`. Nenhum email ou identificador de conta foi incluído no inventário.
+- Os dois schedules registados (`daily_founder_briefing` e `daily_idea_to_copy`) estão desactivados na D1. O Worker activo também tem `AGENT_AUTOMATIONS_ENABLED=false`, `AGENT_AUTO_RECOVERY_ENABLED=false` e `AGENT_SCHEDULER_EXECUTION_ENABLED=false`; o cron de cinco minutos continua configurado, mas não existem schedules habilitados no snapshot.
+- A política de MFA da própria conta Cloudflare não está marcada como obrigatória (`enforce_twofactor=false`); isto é distinto do MFA da conta de Fundador na aplicação, que está habilitado. Não foi alterada a política Cloudflare.
+
+### Backlog e fornecedores
+
+- A D1 apresenta 29 tarefas `pending`, 28 `failed` e 10 `completed`. As tarefas pendentes mais antigas remontam a 13-12-2026; a maioria das falhas está associada a `MOTHER`, com falhas também em `PRODUCER`, `RESEARCH`, `SCOUT` e `FOUNDER_ADVISOR`. O backlog não foi alterado nem arquivado.
+- Os registos `task_runs` contêm falhas de Gemini 3.8 Flash, Gemini 3.5 Flash-Lite, Gemini 4 Hydrogen e uma referência histórica Groq. A classificação sanitizada identificou falhas de quota/rate limit, erros de modelo/pedido e timeouts; OpenRouter Standard e Z.AI Standard também registaram 429.
+- A configuração do Worker activo ainda declara `GEMINI_FREE_QUOTA_CONFIRMED=true`, `GEMINI_PAID_OVERAGE_DISABLED=true`, `ZAI_FREE_QUOTA_CONFIRMED=true`, `ZAI_PAID_OVERAGE_DISABLED=true`, OpenRouter Free no `OPENROUTER_POLICY_JSON` e `INDEPENDENT_VERIFIER_ENABLED=true` com limite diário 10. Estes são valores de configuração/atestações do Worker, não prova independente do plano, saldo ou overage real das contas dos fornecedores. A versão local fecha estes gates (`false/unknown`, verificador desactivado e limite zero), mas a configuração local ainda não está em produção.
+- Workers AI está com billing `unknown` e quota/overage não confirmados; Tavily tem quota gratuita e overage não confirmados; geração de imagem Nano Banana está desactivada. Notion tem Secrets `NOTION_API_KEY` e `NOTION_ID` configurados, mas a validade da credencial e a partilha de páginas não foram testadas. Os Secrets `WHATSAPP_VERIFY_TOKEN` e `WHATSAPP_APP_SECRET` não constam da versão activa, pelo que o webhook inbound não está activável em produção. B2 tem chave e bucket configurados, mas a atestação `B2_STORAGE_USAGE_VERIFIED` não consta da versão activa; a escrita deve continuar bloqueada.
+- A configuração local fecha Gemini/Z.AI/OpenRouter e o verificador independente por defeito; essa configuração ainda não está na versão de produção. A migration 0043–0046 e o novo gate MFA também não estão publicados. `FOUNDER_LEGACY_LOGIN_ENABLED` não consta da versão activa, pelo que o bypass legado continua presente no Worker de produção até à publicação validada. A política da conta Cloudflare também não exige 2FA (`enforce_twofactor=false`), embora a conta Founder da aplicação esteja com MFA activo.
+
+### Verificações focadas nesta continuação
+
+- Python: 50 testes aprovados nos contratos de roster, autenticação/MFA, providers, health/readiness, Founder Advisor, WhatsApp, Notion e CRM.
+- Node: 94 testes aprovados nos contratos de automação, CRM, conhecimento, armazenamento multimédia, routing de providers, Notion, Webchat e WhatsApp.
+- `node --check worker/index.js`, `node --check app.js`, sintaxe dos scripts inline de `admin.html`, parsing TOML e `git diff --check` passaram.
+- A bateria global `scripts/final-validation.sh` não foi executada; fica reservada para o encerramento integral da Fase 3.
+
+### Limite da reconciliação
+
+Esta secção resulta de leituras Cloudflare API e SELECT/PRAGMA D1 em 21-12-2026. Não foram executados INSERT, UPDATE, DELETE, DDL, alteração de Secrets, alteração de billing, migrações, deploy ou chamadas de inferência. A passagem da Fase 3 continua bloqueada até tratar o backlog, validar a matriz de fornecedores e aplicar migrations apenas após backup, aprovação e plano de rollback.
+
+## 14. Auditoria integrada e preflight de migrations — 21-12-2026, 22:48 (UTC+1)
+
+### 14.1 Correcções locais desta continuação
+
+- O `OPENROUTER_POLICY_JSON` de produção e preview passou para `billing_mode=unknown`, com `free_quota_confirmed=false`, `paid_overage_disabled=false`, confirmação de modelos e ZDR fechadas. A existência de um modelo com sufixo `:free` não é prova de que a conta esteja num plano gratuito nem de que o overage esteja desactivado. O provider fica bloqueado até haver evidência verificável e autorização do Fundador.
+- As atestações de quota gratuita e bloqueio de overage de Gemini e Z.AI foram preservadas tal como estão configuradas em produção e confirmadas pelo utilizador; o ambiente preview continua bloqueado. Isto regista uma atestação de configuração, não uma auditoria independente dos painéis de facturação dos fornecedores. OpenRouter ficou explicitamente bloqueado em produção e preview porque a conta não tem elegibilidade gratuita comprovada e os últimos testes registaram HTTP 429.
+- Os testes de contrato foram alinhados com o runtime actual: capacidades de ferramentas, consulta de métricas com isolamento por agente, auditoria de aprovações, estado read-only do diagnóstico B2, consentimento/retention no serviço CRM e dados reais apresentados pelo Command Center. Não foi removido nenhum controlo de runtime para fazer os testes passar.
+- Foi acrescentado um teste de segurança para garantir que uma rota administrativa ou método não registado é recusado por omissão (`403`) e registado como `route_not_registered`.
+- Foi criado `tests/test_phase43_46_migration_integrity.py`: aplica e reaplica as migrations 0043–0046 em SQLite isolado e valida roster/permissões, unicidade por workspace de threads WhatsApp, exclusividade do lock B2 e desactivação do schedule pessoal sem apagar histórico.
+- `scripts/final-validation.sh` passou a executar a suite Python com `PYTHONDONTWRITEBYTECODE=1`, evitando gerar bytecode durante a validação.
+
+### 14.2 Verificação read-only da D1 de produção
+
+Consultas read-only na D1 `niculeseu-company-crm` confirmaram:
+- Nenhuma migration 0043, 0044, 0045 ou 0046 consta ainda do ledger de produção; todas continuam pendentes.
+- Não existem duplicados de `external_thread_id` no canal WhatsApp por workspace. O índice único parcial proposto na 0044 não encontra colisões no snapshot consultado.
+- O schedule `daily_founder_briefing` do `FOUNDER_ADVISOR` já está `enabled=0`; a 0046 preservará o registo e não precisa de eliminar histórico.
+- O catálogo de `audio.synthesize` já contém uma única entrada activa de risco baixo e a única permissão activa observada pertence ao agente `PRODUCER`. A 0043 reconcilia a descrição/schema e mantém a exclusividade do produtor; não amplia o roster.
+- A tabela `b2_storage_write_locks` ainda não existe na D1, como esperado antes da 0045.
+- Todas as consultas de produção desta etapa foram SELECT/read-only; `rows_written=0`. Nenhuma migration ou alteração de dados foi aplicada.
+
+### 14.3 Validação integrada local
+
+Execução de `bash scripts/final-validation.sh` concluída com exit code 0:
+- 276 testes Node: 276 aprovados, 0 falhas.
+- 325 testes Python: 325 aprovados, 0 falhas.
+- Sintaxe de todos os módulos `worker/*.js`, `app.js` e JavaScript inline de `admin.html`: aprovada.
+- `wrangler.toml` parseado em produção e preview; shell script validado com `bash -n`.
+- Compilação sintáctica dos ficheiros de teste Python e `git diff --check`: aprovados.
+- As migrations 0043–0046 foram aplicadas duas vezes em SQLite isolado, sem perda dos registos de teste e sem duplicação do ledger.
+
+### 14.4 Limites que impedem a certificação da Fase 3
+
+A Fase 3 continua EM CURSO. A validação local completa não prova, por si só, o estado do Worker em produção nem autoriza a publicação. Permanecem pendentes: backup/exportação e plano de rollback da D1; aprovação específica para aplicar migrations 0043–0046; reconciliação actual da versão Worker/Pages; confirmação documental das quotas, billing e overage dos fornecedores; teste real autorizado de Notion/WhatsApp; atestação completa de uso B2 e ensaio de escrita controlado; prova end-to-end de recuperação e observabilidade no Worker activo.
+
+**Não houve commit, deploy, escrita na D1, alteração de Secrets, activação de fornecedores ou alteração de billing nesta continuação.**
+
+
+## 15. Certificação local e estado de publicação — 22-12-2026
+
+### 15.1 Validação reproduzível
+
+A execução de `bash scripts/final-validation.sh` terminou com exit code 0 em 22-12-2026:
+- 276 testes Node aprovados, 0 falhas.
+- 325 testes Python aprovados, 0 falhas.
+- Sintaxe de todos os módulos `worker/*.js`, `app.js` e JavaScript inline de `index.html` e `admin.html`: aprovada.
+- `wrangler.toml` parseado com as secções de produção e preview; `bash -n scripts/final-validation.sh`, compilação sintáctica dos testes Python e `git diff --check`: aprovados.
+- `wrangler deploy --dry-run` concluiu com exit code 0 e gerou o bundle do Worker. Isto valida o empacotamento local, não representa upload nem deployment.
+
+### 15.2 Reconciliação de configuração
+
+- A configuração local mantém as atestações expressas pelo Fundador para Gemini e Z.AI em produção (billing Free e overage desactivado); os valores de preview permanecem bloqueados. Estas atestações de configuração não substituem a verificação independente dos painéis de facturação.
+- OpenRouter permanece bloqueado em produção e preview: plano Free e overage não estão documentalmente confirmados e os registos de teste anteriores indicam HTTP 429/circuito aberto.
+- Workers AI, Tavily com chave de conta, Nano Banana e restantes rotas sem quota gratuita/overage demonstrados permanecem fail-closed.
+- O verificador independente local está desactivado com limite diário zero. A versão de produção consultada ainda tinha `INDEPENDENT_VERIFIER_ENABLED=true` e limite 10; a publicação local proposta reduz essa superfície e evita consumo não validado.
+- O acesso legado de Founder fica explicitamente desactivado na configuração local através de `FOUNDER_LEGACY_LOGIN_ENABLED=false`. A produção consultada não expunha esta variável e continuava na Worker version 323.
+
+### 15.3 Segurança, dados e integrações
+
+- A rota pública `GET /health` no código local devolve apenas `{"status":"degraded"}` (503) ou `{"status":"ok"}` (200), sem detalhes de arquitectura, fornecedores, migrations ou blockers. A produção consultada ainda expunha um diagnóstico detalhado na versão 323; a correcção só pode ser considerada aplicada após deployment e smoke test público.
+- Backup D1 de 21-12-2026 validado: `backups/production/niculeseu-company-crm-2026-12-21.sql`, 945.208 bytes, modo `0600`, SHA-256 `8d5964c7cb688b32ac89b0780714c8b1bfc9098bb6c11df6c7d2db8f870619fb`; integridade SQLite `ok`, sem violações de chaves estrangeiras. Antes de qualquer escrita/migration em produção, produzir novo export datado de 22-12 e confirmar a sua restauração.
+- Migrations 0043–0046 passaram teste de aplicação/reaplicação em cópia SQLite isolada. Continuam pendentes na D1 de produção; não foram aplicadas.
+- B2 mantém escrita e limpeza multipart bloqueadas enquanto o inventário de utilização/versões retidas não estiver certificado. WhatsApp não está activado porque os secrets de verificação/assinatura e o canal de workspace não estão configurados. Notion está limitado a leitura, sem prova de acesso completo às páginas partilhadas.
+
+### 15.4 Estado de entrega
+
+Na consulta remota de 22-12-2026, Worker `niculeseu-company-api` permanecia na versão 323, 100% do tráfego, deployment de 21-12-2026; Pages permanecia associado ao commit `cb29bad0b6a76cae4f92773402539fffdaec6e30`. O repositório local mantém alterações de código, testes, migrations e documentação ainda não commitadas. Não declarar a Fase 3 certificada nem passar para a Fase 4B até que:
+1. O conjunto validado seja commitado e integrado no repositório principal com CI verde.
+2. O Worker seja publicado sem perder secrets/bindings e a versão/deployment sejam confirmados.
+3. A resposta pública de `/health` seja testada em produção e não exponha detalhes.
+4. Seja criado backup D1 actual, migrations 0043–0046 aplicadas na ordem aprovada e verificadas no ledger.
+5. Pages seja publicado e o commit de produção confirmado.
+6. Os smoke tests e o rollback da versão anterior sejam documentados.
+
+**Estado em 22-12-2026: Fase 3 EM CURSO.** Validação local aprovada; publicação e alterações D1 ainda não realizadas.

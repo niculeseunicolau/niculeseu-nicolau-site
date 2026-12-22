@@ -7,6 +7,9 @@ import {
   mediaStorageConfigured,
   resolveMediaBucket,
   checkB2StorageHeadroom,
+  getB2VersionedStorageUsage,
+  acquireB2StorageWriteLock,
+  releaseB2StorageWriteLock,
   B2_FREE_STORAGE_GUARD_BYTES,
 } from "../worker/media-storage.js";
 
@@ -17,7 +20,9 @@ const env = {
   B2_REGION: "eu-central-003",
   B2_BUCKET_NAME: "pechoty2",
   B2_KEY_ID: "test-key-id",
-  B2_APPLICATION_KEY: "test-application-key"
+  B2_APPLICATION_KEY: "test-application-key",
+  B2_STORAGE_USAGE_VERIFIED: "true",
+  B2_OTHER_BUCKETS_BYTES: "0"
 };
 
 async function withFetch(handler, run) {
@@ -148,18 +153,156 @@ test("B2 endpoint and object-key validation reject unsafe configuration", async 
   await assert.rejects(() => bucket.get("../outside"), /B2_OBJECT_KEY_INVALID/);
 });
 
+test("B2 storage write lease is exclusive and releases by matching token", async () => {
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) { calls.push({ sql, args }); return this; },
+        async run() {
+          if (calls[calls.length - 1].sql.includes("INSERT OR IGNORE")) return { meta: { changes: 1 } };
+          return { meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+  const token = await acquireB2StorageWriteLock(db, "founder-1", 600);
+  assert.match(token, /^[0-9a-f-]{36}$/i);
+  assert.equal(await releaseB2StorageWriteLock(db, token), true);
+  assert.equal(calls.some(call => call.sql.includes("INSERT OR IGNORE INTO b2_storage_write_locks")), true);
+  assert.equal(calls.some(call => call.sql.includes("DELETE FROM b2_storage_write_locks") && call.args[0] === token), true);
+});
+
+test("B2 storage write lease fails closed when another write holds the lock", async () => {
+  const db = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async run() { return { meta: { changes: sql.includes("INSERT OR IGNORE") ? 0 : 0 } }; }
+      };
+    }
+  };
+  assert.equal(await acquireB2StorageWriteLock(db, "founder-1", 600), null);
+});
+
+test("B2 ListObjectVersions parses every version and delete marker", async () => {
+  const xml = "<ListVersionsResult><Version><Key>media/a.bin</Key><Size>100</Size><VersionId>v2</VersionId></Version><Version><Key>media/a.bin</Key><Size>80</Size><VersionId>v1</VersionId></Version><DeleteMarker><Key>media/old.bin</Key><VersionId>delete-1</VersionId></DeleteMarker><IsTruncated>false</IsTruncated></ListVersionsResult>";
+  await withFetch(async (url, init) => {
+    const parsed = new URL(url);
+    assert.equal(init.method, "GET");
+    assert.equal(parsed.pathname, "/pechoty2");
+    assert.equal(parsed.searchParams.has("versions"), true);
+    return new Response(xml, { status: 200 });
+  }, async () => {
+    const bucket = createBackblazeB2Adapter(env);
+    const page = await bucket.listObjectVersions();
+    assert.equal(page.versions.length, 2);
+    assert.equal(page.versions[0].size_bytes, 100);
+    assert.equal(page.versions[1].size_bytes, 80);
+    assert.equal(page.delete_markers.length, 1);
+    assert.equal(page.is_truncated, false);
+  });
+});
+
+test("B2 version inventory follows pagination and sums retained versions", async () => {
+  let calls = 0;
+  await withFetch(async (_url, init) => {
+    assert.equal(init.method, "GET");
+    calls += 1;
+    if (calls === 1) return new Response("<ListVersionsResult><Version><Key>a</Key><Size>100</Size><VersionId>v2</VersionId></Version><IsTruncated>true</IsTruncated><NextKeyMarker>a</NextKeyMarker><NextVersionIdMarker>v2</NextVersionIdMarker></ListVersionsResult>", { status: 200 });
+    return new Response("<ListVersionsResult><Version><Key>a</Key><Size>80</Size><VersionId>v1</VersionId></Version><DeleteMarker><Key>b</Key><VersionId>del</VersionId></DeleteMarker><IsTruncated>false</IsTruncated></ListVersionsResult>", { status: 200 });
+  }, async () => {
+    const usage = await getB2VersionedStorageUsage(env);
+    assert.equal(usage.verified, true);
+    assert.equal(usage.total_bytes, 180);
+    assert.equal(usage.version_count, 2);
+    assert.equal(usage.delete_marker_count, 1);
+    assert.equal(usage.pages, 2);
+  });
+});
+
+test("B2 account usage attestation requires a numeric other-bucket inventory", async () => {
+  const invalid = { ...env, B2_OTHER_BUCKETS_BYTES: "unknown" };
+  const result = await checkB2StorageHeadroom(invalid, {
+    prepare() { throw new Error("D1 must not be queried without account usage attestation"); }
+  }, 1);
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, "B2_ACCOUNT_USAGE_NOT_VERIFIED");
+});
+
+test("B2 writes fail closed until total bucket usage and retained versions are audited", async () => {
+  const unverified = { ...env, B2_STORAGE_USAGE_VERIFIED: "false" };
+  const result = await checkB2StorageHeadroom(unverified, {
+    prepare() { throw new Error("D1 must not be queried before the usage audit gate"); }
+  }, 1024);
+  assert.equal(result.allowed, false);
+  assert.equal(result.provider, "backblaze_b2");
+  assert.equal(result.reason, "B2_STORAGE_USAGE_NOT_VERIFIED");
+});
+
+test("B2 headroom reserves pending multipart bytes and reconciles committed assets against all versions", async () => {
+  const db = { prepare() { return { first: async () => ({ committed_bytes: 100, pending_bytes: 200 }) }; } };
+  await withFetch(async () => new Response("<ListVersionsResult><Version><Key>media/a</Key><Size>100</Size><VersionId>v1</VersionId></Version><IsTruncated>false</IsTruncated></ListVersionsResult>", { status: 200 }), async () => {
+    const result = await checkB2StorageHeadroom(env, db, 50);
+    assert.equal(result.allowed, true);
+    assert.equal(result.stored_bytes, 300);
+    assert.equal(result.pending_reserved_bytes, 200);
+    assert.equal(result.other_bucket_bytes, 0);
+    assert.equal(result.database_committed_bytes, 100);
+  });
+  await withFetch(async () => new Response("<ListVersionsResult><Version><Key>media/a</Key><Size>50</Size><VersionId>v1</VersionId></Version><IsTruncated>false</IsTruncated></ListVersionsResult>", { status: 200 }), async () => {
+    const mismatch = await checkB2StorageHeadroom(env, db, 1);
+    assert.equal(mismatch.allowed, false);
+    assert.equal(mismatch.reason, "B2_VERSIONED_USAGE_RECONCILIATION_FAILED");
+  });
+});
+
+test("B2 free-storage guard includes storage used by other account buckets", async () => {
+  const accountEnv = { ...env, B2_OTHER_BUCKETS_BYTES: String(B2_FREE_STORAGE_GUARD_BYTES - 5) };
+  const db = { prepare() { return { first: async () => ({ committed_bytes: 0, pending_bytes: 0 }) }; } };
+  await withFetch(async () => new Response("<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>", { status: 200 }), async () => {
+    const result = await checkB2StorageHeadroom(accountEnv, db, 10);
+    assert.equal(result.allowed, false);
+    assert.equal(result.stored_bytes, B2_FREE_STORAGE_GUARD_BYTES - 5);
+  });
+});
+
+test("B2 storage guard rejects a blank other-bucket attestation instead of treating it as zero", async () => {
+  const result = await checkB2StorageHeadroom({ ...env, B2_OTHER_BUCKETS_BYTES: "" }, {
+    prepare() { return { async first() { return { committed_bytes: 0, pending_bytes: 0 }; } }; }
+  }, 1);
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, "B2_ACCOUNT_USAGE_NOT_VERIFIED");
+});
+
+test("B2 free-storage guard rejects unknown other-bucket usage", async () => {
+  const accountEnv = { ...env, B2_OTHER_BUCKETS_BYTES: "unknown" };
+  const db = { prepare() { return { first: async () => ({ committed_bytes: 0, pending_bytes: 0 }) }; } };
+  await withFetch(async () => new Response("<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>", { status: 200 }), async () => {
+    const result = await checkB2StorageHeadroom(accountEnv, db, 1);
+    assert.equal(result.allowed, false);
+    assert.equal(result.reason, "B2_ACCOUNT_USAGE_NOT_VERIFIED");
+  });
+});
+
 test("B2 upload guard leaves a safety margin below the 10 GB free storage quota", async () => {
   const dbWithBytes = value => ({
     prepare() {
-      return { first: async () => ({ stored_bytes: value }) };
+      return { first: async () => ({ committed_bytes: value, pending_bytes: 0 }) };
     }
   });
-  const allowed = await checkB2StorageHeadroom(env, dbWithBytes(0), 1024 * 1024);
-  assert.equal(allowed.allowed, true);
-  assert.equal(allowed.limit_bytes, B2_FREE_STORAGE_GUARD_BYTES);
-  const blocked = await checkB2StorageHeadroom(env, dbWithBytes(B2_FREE_STORAGE_GUARD_BYTES - 5), 10);
-  assert.equal(blocked.allowed, false);
-  assert.equal(blocked.reason, undefined);
+  const versionXml = bytes => "<ListVersionsResult><Version><Key>media/object.bin</Key><Size>" + bytes + "</Size><VersionId>v1</VersionId></Version><IsTruncated>false</IsTruncated></ListVersionsResult>";
+  await withFetch(async () => new Response(versionXml(0), { status: 200 }), async () => {
+    const allowed = await checkB2StorageHeadroom(env, dbWithBytes(0), 1024 * 1024);
+    assert.equal(allowed.allowed, true);
+    assert.equal(allowed.limit_bytes, B2_FREE_STORAGE_GUARD_BYTES);
+    assert.equal(allowed.version_count, 1);
+  });
+  await withFetch(async () => new Response(versionXml(B2_FREE_STORAGE_GUARD_BYTES - 5), { status: 200 }), async () => {
+    const blocked = await checkB2StorageHeadroom(env, dbWithBytes(B2_FREE_STORAGE_GUARD_BYTES - 5), 10);
+    assert.equal(blocked.allowed, false);
+    assert.equal(blocked.reason, undefined);
+  });
   const failedClosed = await checkB2StorageHeadroom(env, { prepare() { throw new Error("D1 unavailable"); } }, 1);
   assert.equal(failedClosed.allowed, false);
   assert.equal(failedClosed.reason, "B2_STORAGE_QUOTA_CHECK_FAILED");

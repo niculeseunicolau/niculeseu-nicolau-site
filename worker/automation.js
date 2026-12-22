@@ -65,7 +65,7 @@ export async function enqueueDueAgentAutomationSchedules(env, options = {}) {
   let schedules;
   try {
     schedules = await env.DB.prepare(
-      "SELECT schedule_key,title,agent_code,frequency,local_time,timezone,enabled FROM agent_automation_schedules WHERE enabled=1 ORDER BY schedule_key"
+      "SELECT schedule_key,title,agent_code,frequency,local_time,timezone,enabled FROM agent_automation_schedules WHERE enabled=1 AND agent_code<>'FOUNDER_ADVISOR' AND schedule_key<>'daily_founder_briefing' ORDER BY schedule_key"
     ).all();
   } catch {
     return { status: "schema_unavailable", queued: 0, reused: 0, skipped: 0 };
@@ -76,6 +76,10 @@ export async function enqueueDueAgentAutomationSchedules(env, options = {}) {
   let skipped = 0;
   const errors = [];
   for (const schedule of schedules.results || []) {
+    if (String(schedule.agent_code||"").toUpperCase()==="FOUNDER_ADVISOR" || schedule.schedule_key==="daily_founder_briefing") {
+      skipped += 1;
+      continue;
+    }
     const runDate = isAutomationDue(schedule, options.now || new Date());
     if (!runDate) {
       skipped += 1;
@@ -249,12 +253,13 @@ export async function handleAgentAutomationRequest({ env, request, url, json, en
         eventKey:"automation:daily_founder_briefing:"+runDate+":copy",
         title:"Abertura diária — conteúdos e desafios do dia",
         description:[
-          "Usa o briefing verificado de FOUNDER_ADVISOR como dependência.",
+          "Prepara um plano editorial empresarial independente, usando apenas o conhecimento empresarial aprovado e os dados da Pechoty disponíveis para CREATOR.",
+          "Não uses nem solicites o conteúdo pessoal do FOUNDER_ADVISOR. Se precisares de uma decisão do Fundador, regista-a como aprovação pendente, não como acesso a dados pessoais.",
           "Prepara calendário editorial do dia, ganchos, copy, guiões curtos, CTA e prompts para Canva/Adobe e direcção visual para PRODUCER.",
           "Propõe um desafio de conteúdo e um teste mensurável. Sem baseline, propõe primeiro recolha de dados.",
           "Material interno para revisão; não cria rascunhos externos, não agenda e não publica."
         ].join("\n"),
-        priority:"normal",executionChannel:"advanced",parentTaskId:founder.task_id,
+        priority:"normal",executionChannel:"advanced",
         semanticCriteria:["Conteúdo coerente com o briefing e fontes.","Prompts e formatos accionáveis por canal.","Sem publicação, agendamento ou contacto externo."]
       });
       if(!copy?.queued||!copy.task_id)return json({error:"CREATOR_UNAVAILABLE",founder_task_id:founder.task_id,detail:copy?.reason||"agent_unavailable"},503);
@@ -284,21 +289,29 @@ export async function handleAgentAutomationRequest({ env, request, url, json, en
       "s.frequency,s.local_time,s.timezone,s.enabled,s.updated_at," +
       "(SELECT r.status FROM agent_automation_runs r WHERE r.schedule_key=s.schedule_key ORDER BY r.run_date DESC LIMIT 1) AS last_run_status," +
       "(SELECT r.run_date FROM agent_automation_runs r WHERE r.schedule_key=s.schedule_key ORDER BY r.run_date DESC LIMIT 1) AS last_run_date " +
-      "FROM agent_automation_schedules s LEFT JOIN agents a ON a.code=s.agent_code ORDER BY s.schedule_key"
-    ).all();
+      "FROM agent_automation_schedules s LEFT JOIN agents a ON a.code=s.agent_code " +
+      "WHERE (?=1 OR s.agent_code<>'FOUNDER_ADVISOR') ORDER BY s.schedule_key"
+    ).bind(session?.role==="founder"?1:0).all();
 
     const runs = await env.DB.prepare(
       "SELECT r.id,r.schedule_key,r.run_date,r.status,r.last_error,r.created_at,r.updated_at," +
-      "r.first_task_id,r.last_task_id,first.status AS first_task_status,first.verification_status AS first_verification_status," +
-      "last.status AS last_task_status,last.verification_status AS last_verification_status " +
+      "r.first_task_id,r.last_task_id,first.status AS first_task_status,first.verification_status AS first_verification_status,first_agent.code AS first_agent_code," +
+      "last.status AS last_task_status,last.verification_status AS last_verification_status,last_agent.code AS last_agent_code " +
       "FROM agent_automation_runs r " +
       "LEFT JOIN tasks first ON first.id=r.first_task_id " +
       "LEFT JOIN tasks last ON last.id=r.last_task_id " +
+      "LEFT JOIN agents first_agent ON first_agent.id=first.agent_id " +
+      "LEFT JOIN agents last_agent ON last_agent.id=last.agent_id " +
+      "WHERE (?=1 OR (COALESCE(first_agent.code,'')<>'FOUNDER_ADVISOR' AND COALESCE(last_agent.code,'')<>'FOUNDER_ADVISOR')) " +
       "ORDER BY r.run_date DESC,r.created_at DESC LIMIT 20"
-    ).all();
+    ).bind(session?.role==="founder"?1:0).all();
 
-    const scheduleRows = schedules.results || [];
-    const runRows = runs.results || [];
+    const scheduleRows = (schedules.results || [])
+      .filter(item => session?.role==="founder" || (String(item.agent_code||"").toUpperCase()!=="FOUNDER_ADVISOR" && item.schedule_key!=="daily_founder_briefing"))
+      .map(item => String(item.agent_code||"").toUpperCase()==="FOUNDER_ADVISOR" || item.schedule_key==="daily_founder_briefing"
+        ? {...item,configured_enabled:Number(item.enabled)===1,enabled:0,execution_mode:"founder_triggered_manual"}
+        : {...item,execution_mode:"scheduler"});
+    const runRows = (runs.results || []).filter(item => session?.role==="founder" || (String(item.first_agent_code||"").toUpperCase()!=="FOUNDER_ADVISOR" && String(item.last_agent_code||"").toUpperCase()!=="FOUNDER_ADVISOR"));
     return json({
       configured: scheduleRows.length > 0,
       status: scheduleRows.some(item => Number(item.enabled) === 1) ? "ready" : "disabled",

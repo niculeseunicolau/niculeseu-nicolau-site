@@ -1,6 +1,8 @@
 import pathlib
 import sqlite3
+import json
 import subprocess
+import tomllib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -48,6 +50,30 @@ class Phase18ProviderResilienceTests(unittest.TestCase):
         self.assertEqual(db.execute("SELECT requests_total FROM provider_usage_daily WHERE provider=?", ("gemini",)).fetchone()[0], 4)
         db.execute("INSERT INTO provider_usage_daily(usage_date,provider,model,channel,requests_total) VALUES(?,?,?,?,?)", ("2026-12-16","openrouter","openrouter/free","advanced",1))
         self.assertEqual(db.execute("SELECT provider FROM provider_usage_daily WHERE provider=?", ("openrouter",)).fetchone()[0], "openrouter")
+
+    def test_production_and_preview_provider_cost_gates_fail_closed(self):
+        config = tomllib.loads((ROOT / "wrangler.toml").read_text(encoding="utf-8"))
+        production=config["vars"]
+        preview=config["previews"]["vars"]
+        for key in ("GEMINI_FREE_QUOTA_CONFIRMED", "GEMINI_PAID_OVERAGE_DISABLED", "GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED", "GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED", "GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED", "GEMINI_TTS_FREE_QUOTA_CONFIRMED", "GEMINI_TTS_PAID_OVERAGE_DISABLED", "ZAI_FREE_QUOTA_CONFIRMED", "ZAI_PAID_OVERAGE_DISABLED", "ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED", "ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED", "ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED"):
+            self.assertEqual(production[key], "true", key)
+            self.assertEqual(preview[key], "false", key)
+        for key in ("GEMINI_BILLING_MODE", "GEMINI_TTS_BILLING_MODE", "ZAI_BILLING_MODE"):
+            self.assertEqual(production[key], "free", key)
+            self.assertEqual(preview[key], "unknown", key)
+        for section in (production,preview):
+            self.assertEqual(section["INDEPENDENT_VERIFIER_ENABLED"], "false")
+            self.assertEqual(section["INDEPENDENT_VERIFIER_DAILY_LIMIT"], "0")
+            openrouter = json.loads(section["OPENROUTER_POLICY_JSON"])
+            self.assertEqual(openrouter["billing_mode"], "unknown")
+            self.assertFalse(openrouter["free_quota_confirmed"])
+            self.assertFalse(openrouter["paid_overage_disabled"])
+            self.assertFalse(openrouter["standard_model_free_confirmed"])
+            self.assertFalse(openrouter["advanced_model_free_confirmed"])
+            self.assertFalse(openrouter["standard_zdr_confirmed"])
+        self.assertEqual(config["vars"]["GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED"], "true")
+        self.assertEqual(config["vars"]["GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED"], "true")
+        self.assertEqual(config["vars"]["GEMINI_TTS_FREE_QUOTA_CONFIRMED"], "true")
 
     def test_provider_http_and_worker_syntax(self):
         for relative in ("worker/provider-http.js", "worker/index.js", "worker/media-inspect.js"):

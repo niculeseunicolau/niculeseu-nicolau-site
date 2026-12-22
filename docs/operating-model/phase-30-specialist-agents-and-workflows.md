@@ -26,7 +26,7 @@ Mantêm-se os 12 agentes e os respectivos IDs. A especialização altera funçõ
 Os fluxos reutilizam a fila durável, dependências, idempotência e revisão do Fundador. Nenhum fluxo autoriza envio, publicação, pagamentos, assinatura ou contratação.
 
 ## Formação e custos
-Os 12 currículos existentes mantêm-se em estado draft até avaliação e aprovação; histórico preservado. Pesquisa jurídica e externa requer fontes reais. O painel diferencia credencial, plano gratuito e quota por modelo/canal. Groq GPT-OSS 20B está listado nas tabelas públicas Free, mas a conta precisa de confirmação do plano e do overage; Workers AI continua bloqueado sem confirmação do plano/overage. Fallback pago permanece desligado.
+Os 12 currículos existentes mantêm-se em estado draft até avaliação e aprovação; histórico preservado. Pesquisa jurídica e externa requer fontes reais. O painel diferencia credencial, plano gratuito e quota por modelo/canal. Groq foi retirado do runtime e do fallback. A execução dos currículos depende dos fornecedores actualmente permitidos (Gemini, Z.AI e OpenRouter), cada um sujeito a confirmação de quota, billing/overage e política de dados; Workers AI permanece bloqueado. Fallback pago permanece desligado.
 
 ## Backblaze B2
 `B2_S3_HEAD_OBJECT_FAILED:403` é uma recusa de acesso e, por si só, não prova que falte `readFiles`: a causa pode ser suspensão/restrição da conta ou escopo/permissões da chave. Confirmar primeiro o estado da conta na consola B2; só depois validar `readFiles`/`writeFiles` no bucket `pechoty2`. O Worker preserva uploads `pending_upload` para retoma; validar upload, leitura/integridade e exclusão controlada após reactivação.

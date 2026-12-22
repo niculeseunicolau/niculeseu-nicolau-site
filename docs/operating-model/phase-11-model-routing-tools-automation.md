@@ -1,24 +1,24 @@
 # Phase 11 — Model routing, tool integrations and production automation
 
-Status: IN PROGRESS — 11A, 11C read-only repository access and its security hardening, 11D capability matrix and reusable pipeline engine, 11F provider usage telemetry, and 11G isolated runtime validation are integrated into main. Provider execution remains blocked by unconfirmed free quotas; migrations 0022, 0023 and 0024 are not applied to production.
+Status: histórico de desenho, actualizado em 21-12-2026. O registry actual usa Gemini, Z.AI e OpenRouter; Groq foi removido do runtime/fallback. Workers AI permanece gated off. A elegibilidade externa e a aplicação de migrations em produção não foram revalidadas nesta execução.
 Owner: Founder approval required for external effects, paid services and credentials.
 Budget constraint: USD 0. Paid usage, trials that auto-convert, credits, subscriptions and billable fallback are prohibited.
 
 ## Objective
 
-Make the existing 12-agent Pechoty runtime capable of selecting an appropriate configured model and authorized tool for each task, producing text, research, code, websites, images, audio and video where a real provider integration exists. Do not label a capability operational until its API call and deliverable have been verified.
+Make the existing 12-agent Pechoty runtime select an eligible model and authorized tool for each task. Only capabilities with a real adapter, storage path and verified provider call may be declared operational; image/video generation is not currently implemented. Do not label a capability operational until its API call and deliverable have been verified.
 
 This phase belongs to the Pechoty Entertainment repository and Cloudflare Worker. It is not the separate KONEKTA OS/Floot project.
 
 ## Verified baseline
 
-- Worker currently supports Gemini, Groq and Cloudflare Workers AI.
-- Tavily-backed `web.search` is permission-gated for SCOUT and RESEARCH and fails closed unless both `TAVILY_FREE_QUOTA_CONFIRMED` and `TAVILY_PAID_OVERAGE_DISABLED` are explicitly `true`; both default to `false` in normal and preview Wrangler configuration.
+- O registry actual suporta Gemini, Z.AI e OpenRouter; Groq foi retirado e Workers AI não é elegível sem confirmação explícita de plano/quota/overage.
+- Tavily Search/Extract first use the documented keyless mode without an account API key, subject to Tavily fair-use limits. An account-key fallback is permitted only after both `TAVILY_FREE_QUOTA_CONFIRMED` and `TAVILY_PAID_OVERAGE_DISABLED` are explicitly `true`; both default to `false` in normal and preview Wrangler configuration. Ordinary keyless errors never trigger account-key fallback.
 - The current executable tool catalogue documents `knowledge.search`, `web.search` and `crm.lead.create`. The last tool is restricted to SALES and SUPPORT.
 - Tool execution is recorded with idempotency keys; permissions default to deny; tools requiring human approval are excluded from autonomous execution.
 - The dispatcher executes at most one eligible task per five-minute Cron cycle, respects predecessor dependencies, bounded retries, leases and Africa/Luanda work schedules.
 - Before 11A, model selection was spread across agent configuration and provider handlers, and fallback could attempt providers without credentials.
-- 11A now introduces a central in-code registry for Gemini, Groq and Workers AI; selects Gemini models by task class; exposes registry status without secrets; and limits fallback to configured providers whose free-quota flag is explicitly confirmed.
+- O registry central actual selecciona modelos Gemini, Z.AI e OpenRouter por canal; expõe estado sem Secrets e limita fallback a fornecedores que passam os gates de quota, billing e dados.
 - Free-quota flags default to `false` in both normal and preview Wrangler variables. Credentials alone do not authorize routing. Provider quotas and model IDs still require account-level verification; the registry does not claim they are verified.
 - The first 11A implementation does not require a D1 migration: the registry is server-side configuration, not persisted user data. No production D1 schema was changed.
 - No authenticated production end-to-end execution has yet certified the full multi-agent workflow.
@@ -159,7 +159,7 @@ O motor de pipelines **não executa** chamadas a fornecedores, geração de imag
 
 ## Delivery sequence
 
-11A. Central model registry and safe routing for Gemini, Groq and Workers AI. Keep free-quota confirmations disabled until the Founder verifies the provider's actual free allowance. Do not add Qwen in this sub-phase.
+11A (historical plan). The original registry covered Gemini, Groq and Workers AI. The active runtime has since retired Groq and now routes Gemini, Z.AI and OpenRouter; Workers AI remains gated off. Keep free-quota confirmations disabled until the Founder verifies the provider's actual free allowance. Do not add Qwen in this sub-phase.
 11B. Add Qwen only after secure credential setup and account-level confirmation of model, region, quota, expiry and overage controls.
 11C. Expand the executable tool catalogue with verified adapters, beginning with code/repository and document workflows, then image/audio/video.
 11D. Add the agent-to-tool capability matrix and reusable production pipelines.
@@ -237,3 +237,10 @@ O critério de fecho de qualquer fase segue agora o documento `docs/operating-mo
 - O GET de listagem informa storage_ready com base nas operações R2 necessárias. A UI começa com upload desactivado e mantém upload/preview/remoção bloqueados quando o storage não está pronto ou quando a rota não pode ser autorizada.
 - O contrato detalhado está em docs/operating-model/phase-11c-media-library-contract.md.
 - Esta extensão está em validação CI/preview; não está integrada até o PR ser aprovado e merged.
+
+
+### Tavily keyless policy clarification — 21-12-2026
+
+The hosted Tavily documentation confirms that Search and Extract can be used without an account/API key within a fair-use rate limit. This is distinct from the account API key, which has a monthly credit allowance and must remain gated by the explicit free-quota and no-overage flags. The Worker sends `X-Tavily-Access-Mode: keyless` first and only retries with the account key after a quota/rate-limit response and both flags are true.
+
+Official sources: [Tavily CLI authentication and keyless Search/Extract](https://docs.tavily.com/documentation/tavily-cli), [Tavily integration overview](https://docs.tavily.com/documentation/integrations/overview).

@@ -250,7 +250,7 @@ Nenhum segredo de fornecedor vai para D1. credential_reference é apenas referê
 
 ### Critérios ainda não comprovados
 - Testes HTTP autenticados de convite, configuração TOTP, login individual, recuperação, revogação e permissões. Não existem contas individuais nem convites em produção.
-- Execuções de treino, avaliação independente e certificação dos agentes. Os 12 currículos permanecem em `draft`; zero execuções registadas. A chave `GROQ_API_KEY` não consta dos bindings de produção, pelo que o avaliador independente não está pronto.
+- Execuções de treino, avaliação independente e certificação dos agentes. Os currículos permanecem em `draft` até existir provider elegível, exercício real, avaliação independente e decisão do Fundador. Groq foi retirado do runtime; a elegibilidade actual de Gemini, Z.AI e OpenRouter não foi revalidada nesta execução.
 - Testes funcionais de criação de workspace, serviços, horários, pedidos de marcação, conflitos e isolamento entre clientes. Produção continua sem workspaces ou marcações.
 - Teste completo do webchat em ambiente isolado, incluindo consentimento, limites e escalonamento. Nenhum canal está activo.
 - Nenhum canal real externo está integrado e validado; não anunciar atendimento 24/7 como serviço operacional.

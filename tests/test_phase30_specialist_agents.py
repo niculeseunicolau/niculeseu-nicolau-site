@@ -13,11 +13,11 @@ class SpecialistMigrationTests(unittest.TestCase):
         self.assertNotIn("mapping_status='specialist_mapped'", SQL)
         self.assertIn("mapping_status='legacy_mapped'", SQL)
 
-    def test_independent_verifier_is_enabled_only_in_production(self):
+    def test_independent_verifier_is_disabled_until_provider_billing_is_verified(self):
         wrangler = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
         normal, preview = wrangler.split("[previews.vars]", 1)
-        self.assertIn('INDEPENDENT_VERIFIER_ENABLED = "true"', normal)
-        self.assertIn('INDEPENDENT_VERIFIER_DAILY_LIMIT = "10"', normal)
+        self.assertIn('INDEPENDENT_VERIFIER_ENABLED = "false"', normal)
+        self.assertIn('INDEPENDENT_VERIFIER_DAILY_LIMIT = "0"', normal)
         self.assertIn('INDEPENDENT_VERIFIER_ENABLED = "false"', preview)
         self.assertIn('INDEPENDENT_VERIFIER_DAILY_LIMIT = "0"', preview)
 

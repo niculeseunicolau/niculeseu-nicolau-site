@@ -4,7 +4,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena 12 a
 
 **Princípio de produto:** a pessoa começa por um objectivo ou conteúdo; a IA Mãe identifica o trabalho, distribui tarefas, os agentes produzem entregáveis, o sistema verifica e o Fundador valida o que exige decisão humana.
 
-## Arquitectura em produção
+## Arquitectura alvo e último snapshot conhecido (não revalidado nesta execução)
 
 | Camada | Implementação |
 |---|---|
@@ -13,10 +13,10 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena 12 a
 | Dados operacionais | Cloudflare D1 `niculeseu-company-crm` |
 | Orquestração | Uma IA Mãe (MOTHER), um Worker e uma base D1 |
 | Canais de execução | STANDARD e ADVANCED; são políticas lógicas, não sistemas separados |
-| Armazenamento de ficheiros | Backblaze B2 S3, bucket privado `pechoty2`; produção fixada em `MEDIA_STORAGE_PROVIDER=backblaze_b2`; diagnóstico completo de escrita/leitura/remoção ainda pendente |
+| Armazenamento de ficheiros | Backblaze B2 S3, bucket privado `pechoty2`; diagnóstico actual read-only; migration 0045 e atestação de consumo total pendentes; escritas bloqueadas |
 | Fuso de operação | `Africa/Luanda` |
 
-O deployment de produção do Pages `c404cfb2-dfd8-41bf-b8b6-4394a0a67cf3` foi concluído com estado `success`, associado ao commit `0810e90d763efdc1b1924394f971a193fa11fefd`. O Worker `niculeseu-company-api` está na versão `0c2de81a-2bde-4da2-aed2-4813ef443104`, com 100% do tráfego no deployment `752775f8-e563-49f1-afc9-0dbdd89ca0d9`. Um deploy automático não significa que todas as integrações externas estejam activas.
+O último snapshot histórico de deployment registado neste README indicava Pages `c404cfb2-dfd8-41bf-b8b6-4394a0a67cf3` e Worker `0c2de81a-2bde-4da2-aed2-4813ef443104`. Estes identificadores não foram revalidados em 21-12-2026 e não devem ser tratados como estado actual. Nenhum deploy foi efectuado nesta execução. Um deploy automático não significa que as integrações externas estejam activas.
 
 ## Experiência administrativa
 
@@ -52,15 +52,15 @@ As secções mantêm os seus IDs, permissões, carregadores e contratos de API; 
 | OPERATIONS | Processos, prioridades, dependências e prazos |
 | ADMIN | Registos, documentação, conformidade e controlo operacional |
 
-Existem 12 agentes empresariais e um único Especialista Pessoal do Fundador. O `FOUNDER_ADVISOR` mantém âmbito separado, pesquisa oportunidades verificáveis em Angola, África e mercados lusófonos, valida elegibilidade/custos/pagamentos/risco e define metas e desafios. Quando uma oportunidade pertence à Pechoty, prepara a delegação à IA Mãe; não mistura orçamento, marca, contactos ou activos pessoais e empresariais. A rotina `daily_founder_briefing` está agendada para 07:00 (`Africa/Luanda`) e resume tarefas, eventos, agentes e utilização dos modelos. Métricas sociais só são comunicadas quando existirem dados ligados e verificáveis. A criação genérica de agentes adicionais continua bloqueada.
+Existem 12 agentes empresariais e um único Especialista Pessoal do Fundador. O `FOUNDER_ADVISOR` mantém âmbito separado, pesquisa oportunidades verificáveis em Angola, África e mercados lusófonos, valida elegibilidade/custos/pagamentos/risco e define metas e desafios. Quando uma oportunidade pertence à Pechoty, prepara a delegação à IA Mãe; não mistura orçamento, marca, contactos ou activos pessoais e empresariais. O `FOUNDER_ADVISOR` opera apenas por solicitação manual do Fundador; a rotina legada `daily_founder_briefing` foi desactivada e não deve ser apresentada como automação activa. O briefing não é executado pelo scheduler. Métricas sociais só são comunicadas quando existirem dados ligados e verificáveis. A criação genérica de agentes adicionais continua bloqueada.
 
 ## Modelos e integrações de IA
 
 ### Ordem de fornecedores e canais
 
-A direcção operacional é Gemini como IA Mãe, com Z.AI e OpenRouter como fornecedores alternativos. Groq foi retirado do encaminhamento, dos testes e da configuração versionada; registos antigos de agentes que ainda indiquem Groq passam a usar Gemini. Workers AI está desactivado e não participa no encaminhamento de texto nem na geração multimédia. Groq foi removido da configuração activa. A ordem de fallback só opera quando credencial, modelo exacto, quota gratuita e política de custo estiverem confirmados. Make AI é uma camada de agentes/orquestração accionada por cenário/webhook, não um endpoint de inferência OpenAI-compatível que possa substituir Groq por simples troca de URL.
+A direcção operacional é Gemini como IA Mãe, com Z.AI e OpenRouter como fornecedores alternativos. Groq foi retirado do encaminhamento e da configuração activa; existem testes de regressão que confirmam que não é chamado. Registos históricos que ainda indiquem Groq são preservados para auditoria e normalizados pelo router. Workers AI permanece gated off e não participa no encaminhamento de texto nem na geração multimédia. A ordem de fallback só opera quando credencial, modelo exacto, quota gratuita, billing/overage e política de dados estiverem confirmados. Make AI é uma camada de agentes/orquestração accionada por cenário/webhook, não um endpoint de inferência OpenAI-compatível que possa substituir Groq por simples troca de URL.
 
-O canal `standard` usa Gemini `gemini-3.5-flash-lite`; o canal `advanced` usa Gemini `gemini-3.8-flash`, ambos no Free Tier e com overage pago bloqueado. Gemini `gemini-4-hydrogen` continua bloqueado por não ter quota gratuita confirmada; Z.AI `glm-4.5-flash` é o fallback gratuito do canal avançado. A transcrição usa Gemini 3.5 Flash-Lite e a síntese de voz usa Gemini 3.8 Flash-Lite TTS no modo Standard Free Tier. Batch, Flex e Priority permanecem bloqueados. Nenhum modelo pago é usado como fallback.
+O registry define Gemini `gemini-3.5-flash-lite` para `standard` e `gemini-3.8-flash` para `advanced`. Estes nomes de modelo não provam quota gratuita nem ausência de cobrança: cada rota exige credencial, política de billing, overage, quota por modelo e política de dados confirmados. Gemini `gemini-4-hydrogen` permanece inelegível; Z.AI `glm-4.5-flash` só é fallback quando todos os gates correspondentes passam. A transcrição usa Gemini 3.5 Flash-Lite e a síntese de voz usa Gemini 3.8 Flash-Lite TTS, ambas sujeitas a gates independentes de quota, billing e armazenamento. Batch, Flex e Priority permanecem bloqueados. Nenhum modelo pago é usado como fallback.
 
 A integração Z.AI usa a API de Chat Completions:
 
@@ -70,18 +70,18 @@ A integração Z.AI usa a API de Chat Completions:
 | Texto avançado, ADVANCED | `glm-4.5-flash` |
 | Visão e ficheiros | `glm-4.6v-flash` |
 
-A tabela oficial da Z.AI apresenta estes três modelos como gratuitos nas colunas de entrada, entrada em cache, armazenamento em cache e saída. Gratuito não significa ilimitado: a conta continua sujeita a quotas, concorrência, limites de ficheiro e políticas de utilização. A documentação de GLM-4.6V anuncia entrada multimodal para imagem, vídeo, texto e ficheiros, com contexto de 128K. Fontes oficiais: [preços Z.AI](https://docs.z.ai/guides/overview/pricing), [Chat Completions](https://docs.z.ai/api-reference/llm/chat-completion) e [GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v).
+A documentação pública de preços da Z.AI lista condições gratuitas para modelos específicos, mas isso não comprova o plano, a quota restante ou a ausência de overage da conta Pechoty. A elegibilidade de `glm-4.6v-flash` depende de uma flag de quota própria e da política do canal de visão. Gratuito não significa ilimitado: a conta continua sujeita a quotas, concorrência, limites de ficheiro e políticas de utilização. A documentação de GLM-4.6V anuncia entrada multimodal para imagem, vídeo, texto e ficheiros, com contexto de 128K. Fontes oficiais: [preços Z.AI](https://docs.z.ai/guides/overview/pricing), [Chat Completions](https://docs.z.ai/api-reference/llm/chat-completion) e [GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v).
 
-**Credencial:** o binding Secret `ZAI_API_KEY` existe no Worker de produção. O valor permanece oculto e nunca deve ser guardado em código, HTML, `wrangler.toml`, GitHub, D1 ou no navegador. A presença do Secret não prova uma chamada bem-sucedida; ainda falta uma execução real registada na telemetria.
+**Credencial:** o último estado registado indicava binding Secret `ZAI_API_KEY` no Worker; não foi revalidado em 21-12-2026. O valor permanece oculto e nunca deve ser guardado em código, HTML, `wrangler.toml`, GitHub, D1 ou no navegador. A presença do Secret não prova uma chamada bem-sucedida; falta uma execução real registada na telemetria.
 
 ### Outros fornecedores
 
-- **Gemini:** Secret presente; Gemini 3.8 Flash e 3.5 Flash-Lite estão configurados com Free Tier, política de dados aceite e overage pago bloqueado. Gemini 4 Hydrogen continua desactivado.
-- **Groq:** removido do encaminhamento e da configuração versionada.
+- **Gemini:** o Worker tem configuração para os modelos Standard/Advanced. Não declarar quota, billing ou overage como confirmados sem verificar os valores efectivos e o painel do fornecedor. Gemini 4 Hydrogen continua desactivado.
+- **Groq:** removido do encaminhamento e da configuração activa; apenas testes de regressão e histórico de migração o mencionam.
 - **Workers AI:** desactivado; não é utilizado como fallback nem para geração multimédia.
-- **OpenRouter:** permanece bloqueado até o modelo e a rota gratuita voltarem a passar testes de estabilidade.
-- **Tavily:** a rota com chave permanece bloqueada enquanto a quota gratuita e o bloqueio de overage não forem confirmados.
-- **Z.AI:** GLM-4.7-Flash e GLM-4.5-Flash para texto; GLM-4.6V-Flash para análise de imagem, vídeo e ficheiros. Os modelos exactos estão configurados em modo gratuito e com overage pago bloqueado.
+- **OpenRouter:** modelos gratuitos exactos e gates de quota/data-policy estão no router; a chave, quota actual e elegibilidade de conta não foram revalidadas nesta execução. Advanced só pode processar dados públicos até existir política específica aceite.
+- **Tavily:** Search/Extract usam primeiro o modo keyless sem API key, sujeito ao fair-use do fornecedor. O fallback com `TAVILY_API_KEY` só é permitido quando a quota gratuita e o bloqueio de overage estão explicitamente confirmados; erros comuns keyless nunca activam a chave.
+- **Z.AI:** GLM-4.7-Flash e GLM-4.5-Flash constam do router de texto; GLM-4.6V-Flash é um modelo separado de visão, sujeito a flag de quota própria. A presença no registry não comprova teste real nem ausência de custos.
 - A telemetria `provider_health` e `provider_usage_daily` já contém registos de utilização e falhas anteriores; esses registos não substituem um teste de ponta a ponta depois deste deploy.
 - A geração de imagem, vídeo e voz sintética continua desactivada: os endpoints verificados não têm quota API gratuita confirmada. Canva e Adobe permanecem destinos de produção assistida pelos conectores ligados, sem alegar geração automática no Worker.
 
@@ -99,9 +99,9 @@ O código da Fase 17 prepara ingestão multipart privada, validação do tipo re
 
 O fluxo é: upload do Fundador → validação → armazenamento privado → análise por PRODUCER → tarefas dependentes → rascunhos por plataforma → edição e aprovação humana. As saídas editoriais são separadas para TikTok, YouTube, Instagram, Facebook/Meta e WhatsApp, respeitando o formato e objectivo de cada canal. Imagens não compatíveis são preservadas no original e recebem um derivado JPEG para visão; o Worker valida novamente os bytes e dimensões antes de chamar GLM-4.6V-Flash. PDF usa URL de ficheiro, vídeo usa URL assinada e áudio fica armazenado sem transcrição paga.
 
-**Estado de produção:** a migration `0026_unified_media_library` está aplicada e a estrutura da biblioteca existe. O adaptador Backblaze B2 usa a API S3 compatível, Signature V4, HTTPS, uploads multipart e o bucket privado `pechoty2` na região `eu-central-003`. As credenciais B2 estão presentes no Worker. O diagnóstico de integração foi ampliado para executar PutObject, HeadObject e DeleteObject num objecto temporário, no mesmo prefixo de um ficheiro existente, e remover o canário no fim. O teste ainda precisa de ser executado na interface após este deploy; um HTTP 403 identifica permissões ausentes de escrita, leitura ou remoção e não deve ser tratado como falha transitória. A guarda da aplicação limita o armazenamento acompanhado a 8 GiB, abaixo da franquia de armazenamento de 10 GB anunciada para contas elegíveis; operações e transferência também devem respeitar as quotas/condições da conta. R2 continua desactivado. A migration 0029, anteriormente criada para Tigris, permanece apenas como estrutura histórica sem utilização; não será removida para evitar alteração destrutiva do histórico D1.
+**Estado de implementação local:** o adaptador Backblaze B2 usa API S3 compatível, Signature V4, HTTPS e uploads multipart, mas a salvaguarda da Fase 45 mantém todas as escritas bloqueadas até existir atestação do consumo total da conta, migration `0045_b2_storage_write_lock`, tabela de leases e binding/credenciais válidos. O diagnóstico actual é estritamente read-only (inventário de versões, HeadObject e leitura parcial); não executa PutObject nem DeleteObject. A margem interna de 8 GiB não garante ausência de custos do fornecedor. A aplicação não assume que o uso dos outros buckets é zero. O estado da produção deve ser revalidado antes de qualquer deploy; esta documentação local não prova que 0045/0046 foram aplicadas. R2 continua desactivado. A migration 0029, anteriormente criada para Tigris, permanece como histórico e não deve ser removida destrutivamente.
 
-Áudio pode ser transcrito com Gemini 3.5 Flash-Lite até 14 MB e convertido em locução WAV privada com Gemini 3.8 Flash-Lite TTS até 4.000 caracteres. Ambos usam Free Tier Standard e B2 privado; ficheiros de áudio maiores ficam guardados sem chamada ao modelo. Geração de imagem e vídeo continua desactivada por falta de quota API gratuita confirmada. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
+Áudio pode ser transcrito com Gemini 3.5 Flash-Lite até 14 MB e convertido em locução WAV privada com Gemini 3.8 Flash-Lite TTS até 4.000 caracteres apenas quando as flags de quota/billing, permissões e armazenamento privado passam. Com a escrita B2 bloqueada, estes fluxos não devem ser apresentados como operacionais; ficheiros maiores não são enviados ao modelo. Geração de imagem e vídeo continua desactivada por falta de quota API gratuita confirmada. HDR é uma característica de vídeo/codec, não uma extensão de ficheiro; a aceitação do content-type não garante descodificação de todos os codecs.
 
 Nenhum rascunho é publicado automaticamente. A aprovação interna, a autorização externa e a prova de publicação são estados distintos. Os adaptadores de publicação directa para TikTok, YouTube, Meta/Instagram e WhatsApp não estão activos no Worker.
 
@@ -199,14 +199,38 @@ A plataforma é liderada pelo Fundador. Uma funcionalidade só é considerada op
 
 | Capacidade | Fornecedor/modelo | Estado e limite |
 |---|---|---|
-| Análise de imagem, vídeo e documentos | Z.AI `glm-4.6v-flash` | Free Tier; entrada multimodal e saída de texto. Não gera imagens ou vídeos. |
-| Transcrição de áudio para texto | Gemini `gemini-3.5-flash-lite` | Free Tier; entrada de áudio e saída de texto; até 14 MB por pedido inline. |
+| Análise de imagem e ficheiros ligados a tarefas | Z.AI `glm-4.6v-flash` | Modelo de visão configurado; depende de `ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED=true`, credencial elegível e B2 activo. Não gera imagens ou vídeos. |
+| Transcrição de áudio para texto | Gemini `gemini-3.5-flash-lite` | Capacidade condicionada à quota/modelo Free Tier, política de dados, overage bloqueado, grant e armazenamento privado; até 14 MB por pedido inline. |
 | Geração de imagem | Nano Banana / GLM-Image | Desactivada: sem quota gratuita API confirmada. |
 | Geração de vídeo | CogVideoX / Veo | Desactivada: endpoints verificados são pagos ou não estão disponíveis na API gratuita. |
-| Geração de voz/áudio | Gemini `gemini-3.8-flash-lite-tts` | Free Tier Standard; WAV privado, texto até 4.000 caracteres, disponível ao PRODUCER. Batch/Flex/Priority continuam bloqueados. |
+| Geração de voz/áudio | Gemini `gemini-3.8-flash-lite-tts` | Capacidade condicionada à quota TTS, billing/overage, grant PRODUCER e B2 privado; WAV até 4.000 caracteres. Batch/Flex/Priority bloqueados. |
 
-A transcrição só é exposta a SCOUT, RESEARCH, ANALYST e PRODUCER, e apenas para activos privados ligados à tarefa corrente. O ficheiro original não recebe URL público permanente. Ficheiros acima de 14 MB ficam guardados sem chamada ao fornecedor e devem ser divididos. A transcrição não publica conteúdo. A síntese de voz gera um WAV privado, ligado ao activo da tarefa e visível na biblioteca; não publica nem envia conteúdo.
+A transcrição só é exposta a SCOUT, RESEARCH, ANALYST e PRODUCER quando todos os gates de fornecedor, quota, política e armazenamento passam, e apenas para activos privados ligados à tarefa corrente. O ficheiro original não recebe URL público permanente. Ficheiros acima de 14 MB ficam guardados sem chamada ao fornecedor e devem ser divididos. A transcrição não publica conteúdo. A síntese de voz gera um WAV privado, ligado ao activo da tarefa e visível na biblioteca; não publica nem envia conteúdo.
 
-Controlos de produção: `GEMINI_BILLING_MODE=free`, `GEMINI_PAID_OVERAGE_DISABLED=true` e `GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED=true`; Z.AI usa apenas `glm-4.7-flash`, `glm-4.5-flash` e `glm-4.6v-flash`, com overage pago bloqueado. OpenRouter, Nano Banana externo e endpoints de geração continuam desactivados.
+Os nomes das flags (`GEMINI_BILLING_MODE`, `GEMINI_PAID_OVERAGE_DISABLED`, `GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED`, `GEMINI_TTS_*` e `ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED`) representam gates de configuração, não comprovativos do painel do fornecedor. A rota permanece bloqueada quando qualquer confirmação falta. OpenRouter Advanced permanece limitado a dados públicos enquanto a política específica de dados não for aceite; Nano Banana externo e endpoints de geração continuam desactivados.
 
 Documentação oficial: [Gemini 3.5 Flash-Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite), [Gemini audio understanding](https://ai.google.dev/gemini-api/docs/audio), [Gemini speech generation](https://ai.google.dev/gemini-api/docs/speech-generation), [preços Gemini](https://ai.google.dev/gemini-api/docs/pricing), [Z.AI GLM-4.6V](https://docs.z.ai/guides/vlm/glm-4.6v), [preços Z.AI](https://docs.z.ai/guides/overview/pricing).
+
+
+## Estado de segurança e integrações — 21-12-2026
+
+- `FOUNDER_ADVISOR` é manual-only e segregado; a rotina diária legada está desactivada.
+- WhatsApp tem código local de webhook inbound com assinatura, idempotência e revisão humana; produção depende de migration 0044, Secrets e canal Meta verificado. Não existe envio automático.
+- Notion tem pesquisa e pré-visualização read-only de conteúdo, limitada a 200 blocos, profundidade 2, 12 pedidos e 100.000 caracteres por página. Teste de credencial, pesquisa e leitura são Founder-only; o teste actual valida apenas identidade. O Secret e o acesso real a páginas partilhadas ainda exigem teste autenticado. Não existem operações de escrita.
+- B2 usa diagnóstico read-only e bloqueio fail-closed de escrita; migration 0045 e atestação de uso total ainda são pré-requisitos. A limpeza multipart automática está desactivada por defeito para B2 e R2 e exige flags explícitas e lease D1.
+- A bateria global de testes e a verificação da produção são etapas finais separadas; este repositório local não certifica deployment nem estado actual de Worker, Pages ou D1.
+
+
+## CRM e retenção de leads
+
+O formulário público e a ferramenta interna de criação de leads partilham uma inserção condicional que evita duplicar o mesmo email+serviço enquanto a retenção de 30 dias estiver activa. Pedidos repetidos não actualizam silenciosamente o registo nem criam novas tarefas SALES. O formulário só grava consentimento como concedido depois da aceitação explícita do aviso; leads criados por agentes permanecem com consentimento `unknown`. A deduplicação local não substitui validação autenticada de todo o ciclo CRM.
+
+
+## Bloqueio de custos e elegibilidade de fornecedores
+
+Os modelos Gemini e Z.AI permanecem no catálogo, mas as flags de quota gratuita, billing e overage na configuração versionada estão em `false/unknown` enquanto a conta e os limites efectivos não forem verificados pelo Fundador. A Gemini 3.5 Flash-Lite foi anteriormente reportada como testada, mas um teste de modelo não prova a elegibilidade de billing actual. OpenRouter e Workers AI também permanecem bloqueados; Tavily usa apenas o caminho keyless enquanto a chave de conta não tiver quota gratuita e overage confirmados. O verificador independente está desactivado e com limite diário zero.
+
+
+## Segurança de autenticação
+
+A configuração local fecha também o login legado do Fundador: a autenticação exige email, palavra-passe e MFA; `ADMIN_TOKEN` permanece no Worker Secret como chave-mestra de cifragem MFA. O endpoint público `/health` devolve apenas o estado (`ok`, `degraded` ou `unavailable`); os detalhes de readiness são reservados ao Command Center autenticado.

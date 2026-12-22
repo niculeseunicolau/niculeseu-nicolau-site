@@ -71,26 +71,21 @@ class OpenRouterFreeQuotaGuardTests(unittest.TestCase):
         self.assertIn('NVIDIA Free: pedidos registados', WORKER)
         self.assertIn('A rota NVIDIA Advanced é exclusivamente para conteúdo público', ADMIN)
 
-    def test_production_confirms_free_models_while_preview_remains_blocked(self):
+    def test_production_and_preview_block_openrouter_until_free_account_is_attested(self):
         parsed = tomllib.loads(WRANGLER)
         production_policy = json.loads(parsed["vars"]["OPENROUTER_POLICY_JSON"])
         preview_policy = json.loads(parsed["previews"]["vars"]["OPENROUTER_POLICY_JSON"])
-        self.assertEqual(production_policy["billing_mode"], "free")
-        self.assertTrue(production_policy["free_quota_confirmed"])
-        self.assertTrue(production_policy["paid_overage_disabled"])
-        self.assertTrue(production_policy["standard_model_free_confirmed"])
-        self.assertTrue(production_policy["advanced_model_free_confirmed"])
-        self.assertTrue(production_policy["standard_zdr_confirmed"])
-        self.assertFalse(production_policy["nemotron_data_policy_accepted"])
-        self.assertEqual(production_policy["daily_limit"], 40)
-        self.assertEqual(production_policy["rpm_limit"], 15)
-        self.assertEqual(preview_policy["billing_mode"], "unknown")
-        self.assertFalse(preview_policy["free_quota_confirmed"])
-        self.assertFalse(preview_policy["paid_overage_disabled"])
-        self.assertFalse(preview_policy["standard_model_free_confirmed"])
-        self.assertFalse(preview_policy["advanced_model_free_confirmed"])
-        self.assertFalse(preview_policy["standard_zdr_confirmed"])
-        self.assertFalse(preview_policy["nemotron_data_policy_accepted"])
+        for policy in (production_policy, preview_policy):
+            self.assertEqual(policy["billing_mode"], "unknown")
+            self.assertFalse(policy["free_quota_confirmed"])
+            self.assertFalse(policy["paid_overage_disabled"])
+            self.assertFalse(policy["standard_model_free_confirmed"])
+            self.assertFalse(policy["advanced_model_free_confirmed"])
+            self.assertFalse(policy["standard_zdr_confirmed"])
+            self.assertFalse(policy["nemotron_data_policy_accepted"])
+            self.assertEqual(policy["daily_limit"], 40)
+            self.assertEqual(policy["rpm_limit"], 15)
+
 
 
 if __name__ == "__main__":

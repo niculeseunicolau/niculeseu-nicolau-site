@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { modelAllowedForChannel, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, eligibleProviders, describeMothershipStatus, openRouterPolicyValue } from "../worker/mothership.js";
+import { modelAllowedForChannel, buildGeminiModelTestOptions, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, eligibleProviders, describeMothershipStatus, openRouterPolicyValue, AGENT_CAPABILITY_MATRIX, resolveExecutionChannel, CHANNEL_POLICIES } from "../worker/mothership.js";
 
 test("Groq and Workers AI are no longer eligible for runtime routing",()=>{
  const env={GROQ_API_KEY:"configured",WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",WORKERS_AI_BILLING_MODE:"free",WORKERS_AI_PLAN_FREE_CONFIRMED:"true",WORKERS_AI_PAID_OVERAGE_DISABLED:"true"};
@@ -12,9 +12,22 @@ test("Groq and Workers AI are no longer eligible for runtime routing",()=>{
  }
 });
 
+
+test("production-like provider keys cannot bypass free quota and no-overage gates",()=>{
+ const env={
+  GEMINI_API_KEY:"configured",GEMINI_FREE_QUOTA_CONFIRMED:"false",GEMINI_BILLING_MODE:"unknown",GEMINI_PAID_OVERAGE_DISABLED:"false",GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true",GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED:"false",GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED:"false",
+  ZAI_API_KEY:"configured",ZAI_FREE_QUOTA_CONFIRMED:"false",ZAI_BILLING_MODE:"unknown",ZAI_PAID_OVERAGE_DISABLED:"false",ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"false",ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED:"false",
+  OPENROUTER_API_KEY:"configured",OPENROUTER_FREE_QUOTA_CONFIRMED:"false",OPENROUTER_BILLING_MODE:"unknown",OPENROUTER_PAID_OVERAGE_DISABLED:"false"
+ };
+ assert.deepEqual(eligibleProviders(env,"standard",CHANNEL_POLICIES.standard.models),[]);
+ assert.deepEqual(eligibleProviders(env,"advanced",CHANNEL_POLICIES.advanced.models),[]);
+});
+
 test("Z.AI text channels allow only the two free text models",()=>{
  assert.equal(modelAllowedForChannel("standard","zai","glm-4.7-flash"),true);
  assert.equal(modelAllowedForChannel("advanced","zai","glm-4.5-flash"),true);
+ assert.equal(modelAllowedForChannel("standard","zai","glm-4.5-flash"),false);
+ assert.equal(modelAllowedForChannel("advanced","zai","glm-4.7-flash"),false);
  assert.equal(modelAllowedForChannel("standard","zai","glm-4.6v-flash"),false);
  assert.equal(modelAllowedForChannel("advanced","zai","glm-4.6v-flash"),false);
  assert.equal(modelAllowedForChannel("standard","zai","glm-5.3-flash"),false);
@@ -42,6 +55,25 @@ test("Gemini 3.5 Flash-Lite is the standard model only",()=>{
 test("Gemini 3.8 Flash is the advanced model only",()=>{
  assert.equal(modelAllowedForChannel("advanced","gemini","gemini-3.8-flash"),true);
  assert.equal(modelAllowedForChannel("standard","gemini","gemini-3.8-flash"),false);
+});
+
+test("Gemini integration test options match the actual Standard and Advanced channel models",()=>{
+ const env={
+  GEMINI_API_KEY:"configured",GEMINI_FREE_QUOTA_CONFIRMED:"true",GEMINI_BILLING_MODE:"free",
+  GEMINI_PAID_OVERAGE_DISABLED:"true",GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true",
+  GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED:"true",
+  GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED:"true",
+  GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED:"true"
+ };
+ const options=buildGeminiModelTestOptions(env);
+ assert.deepEqual(options.map(({model,channel})=>({model,channel})),[
+  {model:"gemini-3.5-flash-lite",channel:"standard"},
+  {model:"gemini-3.8-flash",channel:"advanced"}
+ ]);
+ assert.deepEqual(options.map(option=>option.eligible),[true,true]);
+ assert.equal(options.some(option=>option.model==="gemini-4-hydrogen"),false);
+ const blocked=buildGeminiModelTestOptions({...env,GEMINI_PAID_OVERAGE_DISABLED:"false"});
+ assert.deepEqual(blocked.map(option=>option.blocked_reason),["GEMINI_FREE_ONLY_POLICY_NOT_CONFIRMED","GEMINI_FREE_ONLY_POLICY_NOT_CONFIRMED"]);
 });
 
  
@@ -72,7 +104,8 @@ test("Gemini TTS is exposed only to PRODUCER with Standard Free Tier and private
   GEMINI_TTS_FREE_QUOTA_CONFIRMED:"true",GEMINI_TTS_BILLING_MODE:"free",
   GEMINI_TTS_PAID_OVERAGE_DISABLED:"true",GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED:"true",
   B2_S3_ENDPOINT:"https://s3.eu-central-003.backblazeb2.com",B2_REGION:"eu-central-003",
-  B2_BUCKET_NAME:"pechoty2",B2_KEY_ID:"test-id",B2_APPLICATION_KEY:"test-secret"
+  B2_BUCKET_NAME:"pechoty2",B2_KEY_ID:"test-id",B2_APPLICATION_KEY:"test-secret",
+  B2_STORAGE_USAGE_VERIFIED:"true",B2_OTHER_BUCKETS_BYTES:"0"
  };
  assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",env),tool);
  assert.deepEqual(filterChannelTools(tool,"CREATOR","advanced",env),[]);
@@ -80,6 +113,8 @@ test("Gemini TTS is exposed only to PRODUCER with Standard Free Tier and private
  assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,GEMINI_TTS_PAID_OVERAGE_DISABLED:"false"}),[]);
  assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,GEMINI_TTS_FREE_QUOTA_CONFIRMED:"false"}),[]);
  assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,B2_APPLICATION_KEY:""}),[]);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,B2_STORAGE_USAGE_VERIFIED:"false"}),[]);
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",{...env,B2_OTHER_BUCKETS_BYTES:""}),[]);
 });
 
 test("audio transcription is exposed only with free Gemini gates and private B2 or R2 storage",()=>{
@@ -231,4 +266,11 @@ test("Malformed grouped OpenRouter policy fails closed",()=>{
  assert.equal(modelFreeQuotaIsConfirmed(env,"openrouter","standard","z-ai/glm-5.3:free"),false);
  assert.equal(modelDataPolicyIsAllowed(env,"openrouter","standard","z-ai/glm-5.3:free"),false);
  assert.equal(openRouterPolicyValue(env,"OPENROUTER_DAILY_LIMIT"),undefined);
+});
+
+test("agent routing rejects unregistered identities and retains exactly 12 company agents plus the personal adviser",()=>{
+ const expected=["ADMIN","ANALYST","COMMUNITY","CREATOR","FOUNDER_ADVISOR","MARKETING","MOTHER","OPERATIONS","PRODUCER","RESEARCH","SALES","SCOUT","SUPPORT"];
+ assert.deepEqual(Object.keys(AGENT_CAPABILITY_MATRIX).sort(),expected);
+ assert.throws(()=>resolveExecutionChannel({agentCode:"UNKNOWN",title:"Tarefa corrente"}),/AGENT_PROFILE_NOT_REGISTERED/);
+ assert.equal(resolveExecutionChannel({agentCode:"MOTHER",requestedChannel:"advanced"}),"advanced");
 });

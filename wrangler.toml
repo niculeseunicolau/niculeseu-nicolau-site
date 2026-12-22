@@ -23,6 +23,8 @@ persist = true
 enabled = true
 
 [vars]
+# Legacy password-only Founder login is disabled; Founder must use the MFA account flow.
+FOUNDER_LEGACY_LOGIN_ENABLED = "false"
 # Agent work is founder-triggered until provider routing and deliverable validation are explicitly approved.
 AGENT_AUTOMATIONS_ENABLED = "false"
 AGENT_SCHEDULER_EXECUTION_ENABLED = "false"
@@ -34,6 +36,8 @@ ZAI_STANDARD_MODEL = "glm-4.7-flash"
 ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
 MEDIA_STORAGE_PROVIDER = "backblaze_b2"
+# External multipart aborts are disabled until explicitly approved.
+MEDIA_MULTIPART_CLEANUP_ENABLED = "false"
 CLOUDINARY_CLOUD_NAME = "chpvde3y"
 # Workers AI is bound but must remain blocked until the Founder confirms the Free plan and no paid overage.
 WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"
@@ -43,6 +47,14 @@ B2_S3_ENDPOINT = "https://s3.eu-central-003.backblazeb2.com"
 B2_REGION = "eu-central-003"
 B2_BUCKET_NAME = "pechoty2"
 B2_PATH_STYLE = "true"
+# Uploads stay blocked until total bucket usage, including retained versions, is audited.
+B2_STORAGE_USAGE_VERIFIED = "false"
+B2_OTHER_BUCKETS_BYTES = "0"
+# Automatic B2 multipart aborts are disabled until explicitly approved by the Founder.
+B2_MULTIPART_CLEANUP_ENABLED = "false"
+# Gemini and Z.AI production flags preserve the Founder's explicit free-tier and no-overage attestations.
+# These are configuration attestations, not an independent audit of provider billing dashboards.
+# Preview remains blocked; providers without verified free eligibility remain fail-closed.
 ZAI_FREE_QUOTA_CONFIRMED = "true"
 ZAI_BILLING_MODE = "free"
 ZAI_PAID_OVERAGE_DISABLED = "true"
@@ -55,8 +67,8 @@ GEMINI_FREE_QUOTA_CONFIRMED = "true"
 GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED = "true"
 GEMINI_BILLING_MODE = "free"
 GEMINI_PAID_OVERAGE_DISABLED = "true"
-INDEPENDENT_VERIFIER_ENABLED = "true"
-INDEPENDENT_VERIFIER_DAILY_LIMIT = "10"
+INDEPENDENT_VERIFIER_ENABLED = "false"
+INDEPENDENT_VERIFIER_DAILY_LIMIT = "0"
 GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED = "true"
 GEMINI_MODEL_GEMINI_38_FLASH_FREE_CONFIRMED = "true"
 GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED = "true"
@@ -67,7 +79,7 @@ GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED = "true"
 GEMINI_MODEL_GEMINI_4_HYDROGEN_FREE_CONFIRMED = "false"
 TAVILY_FREE_QUOTA_CONFIRMED = "false"
 TAVILY_PAID_OVERAGE_DISABLED = "false"
-OPENROUTER_POLICY_JSON = "{\"billing_mode\":\"free\",\"free_quota_confirmed\":true,\"paid_overage_disabled\":true,\"standard_model_free_confirmed\":true,\"advanced_model_free_confirmed\":true,\"standard_zdr_confirmed\":true,\"nemotron_data_policy_accepted\":false,\"daily_limit\":40,\"rpm_limit\":15}"
+OPENROUTER_POLICY_JSON = "{\"billing_mode\":\"unknown\",\"free_quota_confirmed\":false,\"paid_overage_disabled\":false,\"standard_model_free_confirmed\":false,\"advanced_model_free_confirmed\":false,\"standard_zdr_confirmed\":false,\"nemotron_data_policy_accepted\":false,\"daily_limit\":40,\"rpm_limit\":15}"
 NANOBANANA_MODEL = "nano-banana-2"
 NANOBANANA_IMAGE_ENABLED = "false"
 NANOBANANA_FREE_CREDITS_CONFIRMED = "false"
@@ -85,6 +97,7 @@ database_id = "fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77"
 
 
 # Secret values are managed separately with:
+# Required MFA encryption master secret; not a password-only login when FOUNDER_LEGACY_LOGIN_ENABLED=false.
 # wrangler secret put ADMIN_TOKEN
 # wrangler secret put GEMINI_API_KEY
 # wrangler secret put ZAI_API_KEY
@@ -111,6 +124,7 @@ database_id = "fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77"
 
 # Isolated preview bindings. Never point previews at production D1.
 [previews.vars]
+FOUNDER_LEGACY_LOGIN_ENABLED = "false"
 AGENT_AUTOMATIONS_ENABLED = "false"
 AGENT_SCHEDULER_EXECUTION_ENABLED = "false"
 AGENT_AUTO_RECOVERY_ENABLED = "false"
@@ -121,6 +135,11 @@ ZAI_STANDARD_MODEL = "glm-4.7-flash"
 ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
 MEDIA_STORAGE_PROVIDER = "unknown"
+MEDIA_MULTIPART_CLEANUP_ENABLED = "false"
+B2_STORAGE_USAGE_VERIFIED = "false"
+B2_OTHER_BUCKETS_BYTES = "0"
+# Automatic B2 multipart aborts are disabled until explicitly approved by the Founder.
+B2_MULTIPART_CLEANUP_ENABLED = "false"
 WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"
 WORKERS_AI_BILLING_MODE = "unknown"
 WORKERS_AI_PAID_OVERAGE_DISABLED = "false"

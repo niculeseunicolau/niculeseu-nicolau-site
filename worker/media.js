@@ -1,9 +1,10 @@
-import { isBackblazeB2Active } from "./media-storage.js";
+import { b2StorageUsageVerified, isBackblazeB2Active } from "./media-storage.js";
 const on=value=>String(value??"").trim().toLowerCase()==="true";
 
 /**
  * Pechoty media safety boundary.
- * Audio transcription uses Gemini 3.5 Flash-Lite Free Tier.
+ * Audio transcription uses Gemini 3.5 Flash-Lite only after explicit free-tier,
+ * data-policy, overage and private-storage gates pass.
  * Image/video generation remains disabled until a genuinely free provider exists.
  */
 export const MEDIA_MODELS = Object.freeze({
@@ -31,6 +32,7 @@ export function mediaCapabilityStatus(env = {}, kind) {
   if (kind === "synthesis") {
     const checks = {
       media_storage_free_tier_configured: isBackblazeB2Active(env),
+      media_storage_usage_verified: b2StorageUsageVerified(env),
       provider_credential_configured: Boolean(env.GEMINI_API_KEY),
       free_quota_confirmed: on(env.GEMINI_FREE_QUOTA_CONFIRMED),
       billing_mode_free: env.GEMINI_BILLING_MODE === "free",
@@ -44,7 +46,7 @@ export function mediaCapabilityStatus(env = {}, kind) {
     const enabled = Object.values(checks).every(Boolean);
     return {
       enabled,
-      state: enabled ? "ready" : "blocked_free_tier_policy",
+      state: enabled ? "ready" : !checks.media_storage_usage_verified ? "blocked_storage_usage_unverified" : "blocked_free_tier_policy",
       provider: "gemini",
       model: MEDIA_MODELS.synthesis,
       checks,

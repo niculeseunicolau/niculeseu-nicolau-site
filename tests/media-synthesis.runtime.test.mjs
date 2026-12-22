@@ -23,10 +23,18 @@ function makeEnv() {
   GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED: "true",
   GEMINI_MODEL_GEMINI_38_FLASH_LITE_TTS_FREE_CONFIRMED: "true",
   MEDIA_STORAGE_PROVIDER: "backblaze_b2",
+  B2_STORAGE_USAGE_VERIFIED: "true",
+  B2_OTHER_BUCKETS_BYTES: "0",
   B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
   B2_REGION: "eu-central-003", B2_BUCKET_NAME: "pechoty2",
   B2_KEY_ID: "test-id", B2_APPLICATION_KEY: "test-secret",
-  B2_FETCH: async (url, init) => { writes.push({ url: String(url), method: init.method, body: new Uint8Array(init.body || new Uint8Array()), headers: init.headers }); return new Response("", { status: 200, headers: { etag: '"test-etag"' } }); },
+  B2_FETCH: async (url, init) => {
+   if (init.method === "GET" && new URL(url).searchParams.has("versions")) {
+    return new Response("<ListVersionsResult><IsTruncated>false</IsTruncated></ListVersionsResult>", { status: 200 });
+   }
+   if (init.method === "PUT") writes.push({ url: String(url), method: init.method, body: new Uint8Array(init.body || new Uint8Array()), headers: init.headers });
+   return new Response("", { status: 200, headers: { etag: '"test-etag"' } });
+  },
   DB: {
    prepare(sql) {
     return {
@@ -101,6 +109,40 @@ test("TTS paid-overage gate blocks before any provider request", async () => {
    taskId: "11111111-1111-4111-8111-111111111111", text: "Texto para locução de teste."
   }), /MEDIA_AUDIO_SYNTHESIS_PROVIDER_NOT_ENABLED/);
   assert.equal(calls, 0);
+  assert.equal(f.writes.length, 0);
+ } finally {
+  globalThis.fetch = originalFetch;
+ }
+});
+
+test("TTS storage-usage guard blocks before consuming provider quota", async () => {
+ const f = makeEnv();
+ f.env.B2_STORAGE_USAGE_VERIFIED = "false";
+ const originalFetch = globalThis.fetch;
+ let calls = 0;
+ globalThis.fetch = async () => { calls++; return new Response("unexpected", { status: 200 }); };
+ try {
+  await assert.rejects(() => synthesizeAudioForTask(f.env, {
+   taskId: "11111111-1111-4111-8111-111111111111", text: "Texto para locução de teste."
+  }), /MEDIA_AUDIO_SYNTHESIS_PROVIDER_NOT_ENABLED/);
+  assert.equal(calls, 0);
+  assert.equal(f.writes.length, 0);
+ } finally {
+  globalThis.fetch = originalFetch;
+ }
+});
+
+test("TTS version-inventory preflight blocks before Gemini when B2 listing fails", async () => {
+ const f = makeEnv();
+ let providerCalls = 0;
+ f.env.B2_FETCH = async () => { throw new Error("B2 ListObjectVersions unavailable"); };
+ const originalFetch = globalThis.fetch;
+ globalThis.fetch = async () => { providerCalls++; return new Response("unexpected", { status: 200 }); };
+ try {
+  await assert.rejects(() => synthesizeAudioForTask(f.env, {
+   taskId: "11111111-1111-4111-8111-111111111111", text: "Texto para locução de teste."
+  }), /B2_FREE_STORAGE_QUOTA_GUARD_BLOCKED/);
+  assert.equal(providerCalls, 0);
   assert.equal(f.writes.length, 0);
  } finally {
   globalThis.fetch = originalFetch;

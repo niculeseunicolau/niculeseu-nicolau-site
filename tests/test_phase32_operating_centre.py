@@ -74,7 +74,9 @@ class Phase32OperatingCentreTests(unittest.TestCase):
     def test_public_contact_requires_an_explicit_privacy_acknowledgement(self):
         self.assertIn("body.privacy_notice_accepted!==true", self.worker)
         self.assertIn("privacy_notice_version", self.worker)
-        self.assertIn("privacy_notice_accepted_at", self.worker)
+        crm_leads = (ROOT / "worker" / "crm-leads.js").read_text(encoding="utf-8")
+        self.assertIn("privacy_notice_accepted_at", crm_leads)
+        self.assertIn("privacy_notice_accepted_at=strftime", crm_leads)
         self.assertIn('id="privacyConsent"', self.index)
         self.assertIn('href="/privacidade.html"', self.index)
         self.assertIn('privacy_notice_accepted: data.get("privacyConsent") === "on"', self.app)

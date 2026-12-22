@@ -28,22 +28,22 @@ Unificar a entrada privada de ficheiros, a análise por agentes e a preparação
 
 ## Configuração externa ainda necessária
 - Usar o bucket privado `pechoty2`, na região `eu-central-003`, endpoint `https://s3.eu-central-003.backblazeb2.com`.
-- Em **Application Keys**, usar uma chave dedicada ao bucket `pechoty2`, com permissões `readFiles`, `writeFiles` e `deleteFiles`. O adaptador não chama List Buckets, pelo que `listAllBucketNames` não é necessário. Guardar o Key ID e a Application Key no momento da criação; o segredo só é apresentado uma vez.
+- Em **Application Keys**, usar uma chave dedicada ao bucket `pechoty2`. O diagnóstico read-only requer leitura e listagem de versões; operações de escrita/remoção exigem também permissões `writeFiles` e `deleteFiles`, mas permanecem bloqueadas até à auditoria de quota e migration 0045. O adaptador não chama List Buckets, pelo que `listAllBucketNames` não é necessário. Guardar o Key ID e a Application Key no momento da criação; o segredo só é apresentado uma vez.
 - Configurar `B2_S3_ENDPOINT`, `B2_REGION` e `B2_BUCKET_NAME` como variáveis do Worker; guardar `B2_KEY_ID` e `B2_APPLICATION_KEY` como Secrets. A autenticação usa Signature V4 e HTTPS.
 - O código limita o armazenamento acompanhado a 8 GiB. Esta é uma guarda da aplicação, não uma garantia de ausência de custos: confirmar também armazenamento, downloads, transacções e condições da conta Backblaze.
 - A migration `0029_tigris_storage_usage` permanece preservada por histórico, mas o adaptador Backblaze não a consulta.
-- GLM-4.6V-Flash, GLM-4.7-Flash e GLM-4.5-Flash estão configurados como modelos gratuitos, com o gate de overage pago activo. As quotas e limites de concorrência da conta continuam sujeitos ao painel Z.AI.
+- GLM-4.7-Flash e GLM-4.5-Flash são modelos de texto no router; GLM-4.6V-Flash é usado separadamente para visão. A chamada de visão exige `ZAI_API_KEY`, `ZAI_FREE_QUOTA_CONFIRMED=true`, `ZAI_BILLING_MODE=free`, `ZAI_PAID_OVERAGE_DISABLED=true` e `ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED=true`. As flags são gates de configuração, não prova do plano nem da quota efectiva da conta.
 
 ## Limites conhecidos
-- Áudio até 14 MB é transcrito por Gemini 3.5 Flash-Lite apenas quando a chave, Free Tier, política de dados e bloqueio de overage estão confirmados. Ficheiros maiores ficam guardados sem chamada paga.
+- Áudio até 14 MB é transcrito por Gemini 3.5 Flash-Lite apenas quando a chave, quota do modelo, política de dados, bloqueio de overage e armazenamento privado estão confirmados. Ficheiros maiores ficam guardados sem chamada paga.
 - O adaptador de imagem GLM exige JPEG/PNG até 5 MB e 6000 × 6000; o browser cria derivados para os formatos de imagem suportados pelo navegador.
 - Não existe publicação automática para qualquer rede social. O fluxo termina em rascunho e aprovação humana.
 
 
 ## Diagnóstico Backblaze B2 independente do R2
 
-O teste de integração do B2 instancia directamente o adaptador S3 do Backblaze. A produção fixa `MEDIA_STORAGE_PROVIDER=backblaze_b2`; se uma binding R2 `MEDIA_BUCKET` for adicionada futuramente, não substitui a escolha explícita de B2. O diagnóstico cria dois objectos temporários com nomes aleatórios no prefixo derivado de um registo de media existente, valida PutObject/HeadObject/GetObject/DeleteObject e o fluxo multipart, e tenta remover ambos os objectos e abortar sessões incompletas em caso de falha. O armazenamento primário não é alterado e nenhum ficheiro de utilizador é substituído.
+O diagnóstico de integração do B2 é estritamente read-only: inventaria versões e marcadores com `ListObjectVersions`, valida `HeadObject` e faz uma leitura parcial de um objecto existente. Não executa `PutObject`, `DeleteObject` nem multipart. A Fase 45 adiciona lease D1 e bloqueio fail-closed às escritas; a migration `0045_b2_storage_write_lock` ainda não foi aplicada em produção. A escrita só poderá ser reactivada depois de confirmar o uso total de todos os buckets, o limite de custo, a migration e as permissões reais.
 
-A Application Key do B2 precisa de permissões de leitura, escrita e remoção no bucket/prefixo. O diagnóstico só pode ser executado por uma sessão administrativa autorizada; se não existir um registo de media para determinar o prefixo, a API devolve `B2_TEST_ASSET_REQUIRED` sem criar objectos.
+A presença de Application Key não prova permissão nem quota. O teste read-only não certifica escrita/remoção e não pode ser apresentado como teste completo de integração.
 
-- Voz sintética: Gemini 3.8 Flash-Lite TTS no modo Standard Free Tier. Batch, Flex e Priority não têm Free Tier e permanecem bloqueados. A saída WAV é privada, ligada ao asset de origem e não é publicada nem enviada automaticamente.
+- Voz sintética: Gemini 3.8 Flash-Lite TTS, condicionada a confirmação de quota do modelo, política de billing/overage, grant PRODUCER e armazenamento privado. Batch, Flex e Priority permanecem bloqueados. A saída WAV é privada, ligada ao asset de origem e não é publicada nem enviada automaticamente.

@@ -10,7 +10,8 @@ class Phase21CommandIntelligenceTests(unittest.TestCase):
         for marker in ("commandReality", "commandCenterActions", "O que precisa de atenção", "commandAiPlan"):
             self.assertIn(marker, html)
         self.assertIn("async function loadCommandCenter()", html)
-        self.assertIn("data.agents?.active", html)
+        self.assertIn("data.agents?.business_active", html)
+        self.assertIn("data.agents?.personal_active", html)
         self.assertIn("overview.open_conversations", html)
         self.assertIn("data.tasks?.blocked", html)
         self.assertIn("data.tasks?.waiting", html)

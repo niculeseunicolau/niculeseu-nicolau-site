@@ -9,7 +9,7 @@
 - Migração 0014: aplicada em produção; colunas de tarefas e execuções e tabela de dependências verificadas.
 - Worker `niculeseu-company-api`: versão publicada com handlers `fetch` e `scheduled`.
 - Cron Trigger: `*/5 * * * *`, confirmado pela API de Cloudflare.
-- Segredos `ADMIN_TOKEN`, `GEMINI_API_KEY`, `GROQ_API_KEY` e `TAVILY_API_KEY` presentes como bindings de segredo; os valores não são expostos.
+- Snapshot histórico de bindings: `ADMIN_TOKEN`, `GEMINI_API_KEY` e `TAVILY_API_KEY` foram descritos como presentes nessa execução; não inferir a presença actual sem consulta ao ambiente. `GROQ_API_KEY` foi retirado da configuração activa; os valores de Secrets nunca são expostos.
 - CI: testes de sintaxe, migração, dependências, timestamp de lease, contexto de handoff e contratos de execução aprovados.
 - Fila: tarefas pendentes existentes preservadas; cinco dependências explícitas ligam a pesquisa à validação, análise, recomendações e consolidação.
 - Execuções de ferramentas: zero na última leitura. A primeira execução agendada ainda não foi observada.

@@ -3,7 +3,7 @@ import { dependencyReadySql, dependencyBlockedSql, formatDependencyContext } fro
 import { cleanupOperationalRetention } from "./retention.js";
 import { handleMediaLibraryRequest, expireStaleMediaUploads } from "./media-library.js";
 import { handleMediaJobsRequest } from "./media-jobs.js";
-import { mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";
+import { b2StorageUsageVerified, checkB2StorageHeadroom, getB2VersionedStorageUsage, isBackblazeB2Active, mediaStorageConfigured, resolveMediaBucket, createBackblazeB2Adapter, hasBackblazeB2Config } from "./media-storage.js";
 import { inspectLinkedMedia } from "./media-inspect.js";
 import { synthesizeAudioForTask } from "./media-synthesis.js";
 import { fetchWithRetry } from "./provider-http.js";
@@ -12,15 +12,19 @@ import { parseAgentActionPlan, buildToolResultSynthesisPrompt } from "./agent-ou
 import { parseFounderPlanningCommand, buildFounderPlanningInstruction } from "./planning-modes.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
+import { approvedKnowledgeScope } from "./knowledge-access.js";
 import { normalizeProviderUsage, classifyProviderError, extractGeminiText, extractOpenAICompatibleText  } from "./usage.js";
 import { handlePipelineRequest } from "./pipelines.js";
-import { testNotionConnection, searchNotion } from "./notion.js";
+import { testNotionConnection, searchNotion, readNotionPage } from "./notion.js";
+import { readWhatsAppRequestBody, verifyWhatsAppSignature, extractWhatsAppInboundMessages } from "./whatsapp.js";
+import { decideTrainingModuleStatus, trainingRunIsApprovalReady } from "./training-governance.js";
 import { cloudinaryConfigured, syncPrivateMediaToCloudinary } from "./cloudinary.js";
 import { listPlatformServiceCatalog } from "./platform-service-catalog.js";
-import { getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } from "./commercial-training.js";
+import { buildCommercialExecutionContract, getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } from "./commercial-training.js";
+import { createOrReuseLead } from "./crm-leads.js";
 import { readOpenRouterFreeQuota, reserveOpenRouterRequest, finishOpenRouterRequest } from "./openrouter-quota.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
-import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, openRouterPolicyValue, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
+import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, buildGeminiModelTestOptions, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, openRouterPolicyValue, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
 import { requestTavily, buildTavilySearchResult, buildTavilyExtractResult, normalizeTavilyUrls, validateTavilySearchQuery, validateTavilyExtractQuery, searchTavilyDocs } from "./tavily.js";
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const cors = {"Access-Control-Allow-Origin":SITE_ORIGIN,"Access-Control-Allow-Methods":"GET, POST, PATCH, OPTIONS","Access-Control-Allow-Headers":"Content-Type, X-Request-Id, X-Media-Kind","Access-Control-Allow-Credentials":"true","Vary":"Origin"};
@@ -112,7 +116,9 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/agents")return "agents.read";
  if(m==="GET"&&path==="/api/admin/training")return "agents.read";
  if(m==="POST"&&/^\/api\/admin\/training\/[A-Z0-9_-]+\/practice$/i.test(path))return "agents.manage";
+ if(m==="POST"&&/^\/api\/admin\/training\/[A-Z0-9_-]+\/(approve|activate)$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/customer-workspaces")return "leads.read";
+ if(m==="PATCH"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/channels\/whatsapp$/i.test(path))return "customer_operations.manage";
  if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/conversations$/i.test(path))return "leads.read";
  if(m==="GET"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/conversations\/[0-9a-f-]{36}\/messages$/i.test(path))return "leads.read";
  if(m==="POST"&&/^\/api\/admin\/customer-workspaces\/[0-9a-f-]{36}\/conversations\/[0-9a-f-]{36}\/messages$/i.test(path))return "leads.update";
@@ -140,7 +146,7 @@ function permissionFor(method,path){
  if(path.startsWith("/api/admin/media-library/"))return "media.manage";
  if(path.startsWith("/api/admin/media-jobs"))return "media.manage";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
- if(m==="DELETE"&&path.startsWith("/api/admin/documents/"))return "tasks.read";
+ if(m==="DELETE"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.archive";
  if(path==="/api/admin/media-assets"||/^\/api\/admin\/media-assets\/[0-9a-f-]{36}(?:\/content)?$/i.test(path))return "media.manage";
  if(m==="GET"&&/^\/api\/admin\/documents\/[0-9a-f-]{36}$/i.test(path))return "tasks.read";
  if(m==="POST"&&path==="/api/admin/tasks")return "tasks.create";
@@ -174,6 +180,7 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/integrations")return "integrations.read";
  if(m==="GET"&&path==="/api/admin/integrations/catalog")return "integrations.read";
  if(m==="GET"&&path==="/api/admin/integrations/notion/search")return "integrations.read";
+ if(m==="GET"&&/^\/api\/admin\/integrations\/notion\/pages\/[0-9a-f-]{36}$/i.test(path))return "integrations.read";
  if(m==="POST"&&path==="/api/admin/integrations/notion/test")return "integrations.test";
  if(m==="GET"&&path==="/api/admin/mothership")return "integrations.read";
  if(m==="GET"&&path==="/api/admin/social-hub")return "social_hub.read";
@@ -194,8 +201,12 @@ function permissionFor(method,path){
 async function logSecurity(env,event){
  const metadata=JSON.stringify(event.metadata||{});
  if(metadata.length>4000)throw new Error("Security audit metadata too large");
+ // Admin handlers historically label human actions as "founder". Preserve the
+ // founder identity only for founder sessions; operator/auditor actions must
+ // retain their authenticated role in the immutable audit record.
+ const actorType=event.actor_type==="founder"&&event.role&&event.role!=="founder"?event.role:(event.actor_type||"system");
  await env.DB.prepare("INSERT INTO security_audit_log(id,event_type,actor_type,actor_id,role,resource_type,resource_id,outcome,reason,request_id,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
- .bind(uuid(),event.type,event.actor_type||"system",event.actor_id||null,event.role||null,event.resource_type||null,event.resource_id||null,event.outcome||"info",event.reason||null,event.request_id||null,metadata).run();
+ .bind(uuid(),event.type,actorType,event.actor_id||null,event.role||null,event.resource_type||null,event.resource_id||null,event.outcome||"info",event.reason||null,event.request_id||null,metadata).run();
 }
 const statuses=["new","contacted","qualified","proposal_sent","won","lost"];
 const taskStatuses=["pending","in_progress","completed","failed","cancelled"];
@@ -263,11 +274,11 @@ function rankKnowledgeRows(rows,query,kind,limit){
  const tokens=knowledgeTokens(query);
  return (rows||[]).map(row=>{const title=String(row.title||"").toLowerCase(),content=String(row.content||"").toLowerCase(),tags=String(row.tags_json||"").toLowerCase();let score=0;for(const token of tokens){if(title.includes(token))score+=6;if(tags.includes(token))score+=4;if(content.includes(token))score+=1;}if(kind==="knowledge"&&["company_profile","service","pricing","policy","brand_guideline"].includes(row.knowledge_type))score+=1;return {...row,_score:score};}).sort((a,b)=>b._score-a._score||String(b.updated_at||"").localeCompare(String(a.updated_at||""))).filter(row=>row._score>0).slice(0,limit);
 }
-async function loadApprovedContext(env,department,query){
- const scope=department||"*";
+async function loadApprovedContext(env,department,query,agentCode=""){
+ const accessScope=approvedKnowledgeScope(agentCode,department);
  const [knowledgeResult,memoryResult]=await Promise.all([
-  env.DB.prepare("SELECT id,title,content,knowledge_type,department,source_type,source_reference,version,tags_json,valid_until,content_hash,updated_at FROM knowledge_items WHERE status='approved' AND (valid_from IS NULL OR valid_from<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (valid_until IS NULL OR valid_until>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (access_level='company' OR (access_level='department' AND (?='*' OR department=?))) ORDER BY updated_at DESC LIMIT 50").bind(scope,scope).all().catch(()=>({results:null})),
-  env.DB.prepare("SELECT id,memory_type,title,content,department,source_type,source_reference,source_id,version,tags_json,expires_at,content_hash,updated_at FROM operational_memory WHERE status='approved' AND (expires_at IS NULL OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (access_level='company' OR (access_level='department' AND (?='*' OR department=?))) ORDER BY updated_at DESC LIMIT 50").bind(scope,scope).all().catch(()=>({results:null}))
+  env.DB.prepare("SELECT id,title,content,knowledge_type,department,source_type,source_reference,version,tags_json,valid_until,content_hash,updated_at FROM knowledge_items WHERE status='approved' AND (valid_from IS NULL OR valid_from<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (valid_until IS NULL OR valid_until>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND "+accessScope.predicate+" ORDER BY updated_at DESC LIMIT 50").bind(...accessScope.bindings).all().catch(()=>({results:null})),
+  env.DB.prepare("SELECT id,memory_type,title,content,department,source_type,source_reference,source_id,version,tags_json,expires_at,content_hash,updated_at FROM operational_memory WHERE status='approved' AND (expires_at IS NULL OR expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND "+accessScope.predicate+" ORDER BY updated_at DESC LIMIT 50").bind(...accessScope.bindings).all().catch(()=>({results:null}))
  ]);
  const knowledgeCandidates=rankKnowledgeRows(knowledgeResult.results||[],query,"knowledge",8),memoryCandidates=rankKnowledgeRows(memoryResult.results||[],query,"memory",5),knowledge=[],memory=[],parts=[],references=[];let remaining=15000;
  for(const item of knowledgeCandidates){if(item.content_hash&&constantEqual(await tokenHash(item.title+String.fromCharCode(10)+item.content),item.content_hash))knowledge.push(item);}
@@ -275,7 +286,8 @@ async function loadApprovedContext(env,department,query){
  for(const item of knowledge){if(remaining<=0)break;const block="[K:"+item.id+"] "+item.title+" | "+item.knowledge_type+" | v"+item.version+" | "+(item.source_reference||item.source_type)+"\n"+String(item.content||"").slice(0,Math.min(4000,remaining));parts.push(block);references.push({id:item.id,kind:"knowledge",title:item.title,version:item.version});remaining-=block.length;}
  for(const item of memory){if(remaining<=0)break;const block="[M:"+item.id+"] "+item.title+" | "+item.memory_type+" | v"+item.version+" | "+(item.source_reference||item.source_type)+"\n"+String(item.content||"").slice(0,Math.min(2500,remaining));parts.push(block);references.push({id:item.id,kind:"memory",title:item.title,version:item.version});remaining-=block.length;}
  const unavailable=!knowledgeResult.results||!memoryResult.results;
- return {prompt:"BASE EMPRESARIAL APROVADA — fonte de verdade; respeita âmbito e validade:\n"+(parts.length?parts.join("\n---\n"):"Não existem registos aprovados e aplicáveis. Não inventes serviços, preços, políticas, decisões ou factos empresariais; declara a lacuna e pede validação ao Fundador.")+(unavailable?"\nA base de conhecimento/memória não está disponível.":""),references,unavailable};
+ const contextLabel=accessScope.kind==="personal_restricted"?"CONTEXTO PESSOAL RESTRITO APROVADO":"BASE EMPRESARIAL APROVADA";
+ return {prompt:contextLabel+" — fonte de verdade; respeita âmbito e validade:\n"+(parts.length?parts.join("\n---\n"):"Não existem registos aprovados e aplicáveis neste âmbito. Não inventes serviços, preços, políticas, decisões ou factos; declara a lacuna e pede validação ao Fundador.")+(unavailable?"\nA base de conhecimento/memória não está disponível.":""),references,unavailable,scope:accessScope.kind};
 }
 
 async function logEvent(env,event){
@@ -377,6 +389,8 @@ function getAgentTrainingCurriculum(code){
 function buildAgentExecutionPrompt(agent,task,context,mode="execution"){
  const profile=getAgentOperatingProfile(agent.code);
  const lines=["MODO "+mode.toUpperCase()+" — PECHOTY ENTERTAINMENT","IDENTIDADE: "+agent.name+" ("+agent.code+")","DEPARTAMENTO: "+agent.department,"MISSÃO: "+profile.mission,"FINALIDADE REGISTADA: "+(agent.purpose||""),"METODOLOGIA OBRIGATÓRIA:\n- "+profile.method.join("\n- "),"FORMATO OBRIGATÓRIO DA ENTREGA:\n- "+profile.deliverable.join("\n- "),"CRITÉRIOS DE ACEITAÇÃO:\n- "+profile.gate.join("\n- "),"COMPETÊNCIAS: "+(agent.skills_json||agent.competencies_json||"[]"),"INSTRUÇÕES EXISTENTES: "+(agent.instructions||""),"CONTEXTO EMPRESARIAL APROVADO:\n"+(context||"Não foi fornecido contexto empresarial aprovado. Não inventes políticas, preços, serviços ou compromissos.")];
+ const commercialContract=buildCommercialExecutionContract(agent.code);
+ if(commercialContract)lines.push(commercialContract);
  if(profile.web_research)lines.push("PESQUISA WEB OBRIGATÓRIA: utiliza a ferramenta web.search autorizada nesta execução. Cita apenas resultados efectivamente devolvidos pela ferramenta, com título, URL, excerto e data quando disponível. Se a ferramenta não estiver configurada, falhar ou não devolver fontes, declara a pesquisa bloqueada; nunca fabriques referências.");
  lines.push("TAREFA:\n"+task,"LINGUAGEM PARA A DIRECÇÃO: escreve em português claro, natural e profissional, adequado a quem dirige a empresa e não precisa de conhecer programação. Usa frases curtas. Não mostres códigos internos, nomes de eventos do sistema, nomes de tabelas, mensagens de erro ou siglas sem explicação. Quando um termo técnico for indispensável, explica-o imediatamente numa frase simples. Começa pela conclusão e pelo impacto para a empresa; depois apresenta o que foi feito, o resultado comprovável e o que ainda depende de decisão. REGRAS GERAIS: separa factos, hipóteses e recomendações; mostra fórmulas e cálculos quando aplicável; assinala dados em falta; nunca inventes clientes, métricas, fontes, preços ou resultados; não declares publicação, contacto, pagamento, contratação ou execução externa sem evidência.");
  return lines.join("\n\n");
@@ -601,7 +615,7 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
   if(toolKey==="knowledge.search"){
    const query=String(args.query||"").trim().slice(0,500);
    if(query.length<3)throw new Error("KNOWLEDGE_SEARCH_QUERY_REQUIRED");
-   const context=await loadApprovedContext(env,agent.department,query);
+   const context=await loadApprovedContext(env,agent.department,query,agent.code);
    result={query,references:context.references||[],content:context.prompt||"Não foi encontrado conhecimento aprovado relevante."};
    return await finish(result);
   }
@@ -671,12 +685,9 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    const sourceText=(String(task.title||"")+" "+String(task.description||"")).toLowerCase();
    for(const value of [name,email,service,message,...(company?[company]:[])])if(!sourceText.includes(value.toLowerCase()))throw new Error("CRM_LEAD_DATA_NOT_PRESENT_IN_TASK: "+value.slice(0,80));
    const leadId=uuid();
-   result={lead_id:leadId,status:"new",name,email,company:company||null,service,source:"agent"};
-   await env.DB.batch([
-    env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until) VALUES(?,?,?,?,?,?,'pt','new','agent',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(leadId,name,email,company||null,service,message),
-    env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(JSON.stringify(result),existing.id)
-   ]);
-   return {tool:toolKey,status:"completed",result,reused:false};
+   const saved=await createOrReuseLead(env,{id:leadId,name,email,company:company||null,service,message,locale:"pt",source:"agent"});
+   result={lead_id:saved.id,status:saved.status,name,email,company:company||null,service,source:saved.source||"agent",duplicate:saved.duplicate};
+   return await finish(result);
   }
   if(toolKey==="crm.lead.read"){
    const leadId=String(args.lead_id||"").trim();
@@ -691,7 +702,8 @@ async function executeAgentTool(env,agent,task,runId,call,callIndex){
    if(!/^[0-9a-f-]{36}$/i.test(conversationId))throw new Error("CUSTOMER_CONVERSATION_ID_INVALID");
    const conversation=await env.DB.prepare("SELECT c.id,c.workspace_id,c.channel,c.status,c.consent_status,c.last_message_at,c.created_at,w.name AS business_name,w.business_type FROM customer_conversations c JOIN client_workspaces w ON w.id=c.workspace_id WHERE c.id=?").bind(conversationId).first();
    if(!conversation)throw new Error("CUSTOMER_CONVERSATION_NOT_FOUND");
-   if(conversation.consent_status!=="granted")throw new Error("CUSTOMER_CONVERSATION_CONSENT_NOT_GRANTED");
+   const inboundServiceRead=conversation.channel==="whatsapp"&&conversation.consent_status==="unknown"&&["SUPPORT","MOTHER"].includes(String(agent.code||"").toUpperCase());
+   if(conversation.consent_status!=="granted"&&!inboundServiceRead)throw new Error("CUSTOMER_CONVERSATION_CONSENT_NOT_GRANTED");
    const messages=await env.DB.prepare("SELECT direction,content,sender_type,created_at FROM customer_messages WHERE conversation_id=? ORDER BY created_at ASC LIMIT 40").bind(conversationId).all();
    result={conversation,messages:messages.results||[],read_only:true};
    return await finish(result);
@@ -998,11 +1010,12 @@ async function parseAgentActionPlanWithRepair(env,options={}){
  }
 }
 
-async function executeTask(env,taskId,triggerType="manual"){
+async function executeTask(env,taskId,triggerType="manual",actorRole=null){
  let runId=null,claimed=false;
  try{
   const task=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.execution_channel,t.status,t.created_by,t.archived_at,t.attempt_count,t.max_attempts,t.correlation_id,t.acceptance_criteria_json,a.code,a.name,a.department,a.brain,a.model_provider,a.model_id,a.skills_json,a.instructions,a.purpose FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=?").bind(taskId).first();
   if(!task)return json({error:"Task not found"},404);
+  if(String(task.code||"").toUpperCase()==="FOUNDER_ADVISOR"&&(actorRole!=="founder"||triggerType!=="manual"))return json({error:"FOUNDER_ADVISOR_FOUNDER_ONLY"},403);
   if(task.archived_at)return json({error:"TASK_ARCHIVED"},409);
   if(task.created_by==="ia_mother")return json({error:"LEGACY_TASK_REQUIRES_FOUNDER_PLAN_APPROVAL",detail:"Esta tarefa foi criada antes do controlo de aprovação explícita. Recrie-a através de um plano revisto e aprovado pelo Fundador."},409);
   if(task.created_by==="founder_approved_plan"){
@@ -1027,7 +1040,7 @@ async function executeTask(env,taskId,triggerType="manual"){
   await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,execution_channel,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",runtime.channel,task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{channel:runtime.channel,provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
   if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: a pesquisa web não está disponível. Nenhuma pesquisa foi simulada.");
-  const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description);
+  const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description,agent.code);
   const mediaTaskLink=await env.DB.prepare("SELECT asset_id,analysis_id,draft_id FROM media_task_links WHERE task_id=?").bind(taskId).first().catch(()=>null);
   const availableTools=await loadAgentTools(env,agent.agent_id,runtime.channel,agent.code);
   if(getAgentOperatingProfile(agent.code).web_research&&!availableTools.some(tool=>tool.tool_key==="web.search"))throw new Error("WEB_SEARCH_TOOL_NOT_GRANTED");
@@ -1192,17 +1205,28 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase26Required=["0026_unified_media_library"];
    const phase27Required=["0027_provider_resilience"];
    const phase30Required=["0030_specialist_agents_and_workflows"];
+   const phase31Required=["0031_founder_personal_advisor"];
    const phase32Required=["0032_operational_retention_traffic_and_governance"];
+   const phase33Required=["0033_traffic_attribution_and_campaigns"];
+   const phase34Required=["0034_provider_health_openrouter"];
    const phase35Required=["0035_tavily_keyless_extract"];
    const phase36Required=["0036_async_media_generation_jobs"];
+   const phase37Required=["0037_free_audio_transcription"];
+   const phase38Required=["0038_free_audio_synthesis"];
+   const phase39Required=["0039_disable_paid_gemini_tts"];
+   const phase40Required=["0040_restore_free_gemini_tts"];
    const phase41Required=["0041_platform_service_catalog"];
    const phase42Required=["0042_openrouter_free_request_guard"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase32Required,...phase35Required,...phase36Required,...phase41Required,...phase42Required];
+   const phase43Required=["0043_audio_synthesis_catalog_reconciliation"];
+   const phase44Required=["0044_whatsapp_inbound_webhook"];
+   const phase45Required=["0045_b2_storage_write_lock"];
+   const phase46Required=["0046_founder_advisor_manual_only"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase31Required,...phase32Required,...phase33Required,...phase34Required,...phase35Required,...phase36Required,...phase37Required,...phase38Required,...phase39Required,...phase40Required,...phase41Required,...phase42Required,...phase43Required,...phase44Required,...phase45Required,...phase46Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const missingFor=group=>missing.filter(id=>group.includes(id));
-   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase32Missing=missingFor(phase32Required),phase35Missing=missingFor(phase35Required),phase36Missing=missingFor(phase36Required),phase41Missing=missingFor(phase41Required),phase42Missing=missingFor(phase42Required);
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase31Missing=missingFor(phase31Required),phase32Missing=missingFor(phase32Required),phase33Missing=missingFor(phase33Required),phase34Missing=missingFor(phase34Required),phase35Missing=missingFor(phase35Required),phase36Missing=missingFor(phase36Required),phase37Missing=missingFor(phase37Required),phase38Missing=missingFor(phase38Required),phase39Missing=missingFor(phase39Required),phase40Missing=missingFor(phase40Required),phase41Missing=missingFor(phase41Required),phase42Missing=missingFor(phase42Required),phase43Missing=missingFor(phase43Required),phase44Missing=missingFor(phase44Required),phase45Missing=missingFor(phase45Required),phase46Missing=missingFor(phase46Required);
    const tableGroups={
     phase23:["provider_usage_daily"],
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
@@ -1210,17 +1234,28 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase26:["media_library_assets","media_library_upload_parts","media_asset_analyses","media_asset_drafts","media_task_links"],
     phase27:["provider_health"],
     phase30:["agent_automation_schedules","agent_automation_runs"],
+    phase31:["agents"],
     phase32:["retention_runs"],
+    phase33:["marketing_campaigns"],
+    phase34:["provider_health"],
     phase36:["media_generation_jobs"],
     phase41:["platform_service_catalog"],
-    phase42:["openrouter_request_reservations"]
+    phase42:["openrouter_request_reservations"],
+    phase45:["b2_storage_write_locks"]
    };
-   const requiredTables=Object.values(tableGroups).flat();
+   const requiredTables=[...new Set(Object.values(tableGroups).flat())];
    const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
    const tablePresent=new Set((tableRows.results||[]).map(row=>row.name));
    const missingTables=requiredTables.filter(name=>!tablePresent.has(name));
    const missingTablesFor=group=>tableGroups[group].filter(name=>!tablePresent.has(name));
+   const activeAgentRoster=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN code='FOUNDER_ADVISOR' THEN 1 ELSE 0 END) AS personal,SUM(CASE WHEN code<>'FOUNDER_ADVISOR' THEN 1 ELSE 0 END) AS business FROM agents WHERE status='active'").first();
    const tavilyTools=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key IN ('web.extract','tavily.docs.search') AND enabled=1").first();
+   const audioTranscribeTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='audio.transcribe' AND enabled=1").first();
+   const audioTranscribeGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions p JOIN agents a ON a.id=p.agent_id WHERE p.tool_key='audio.transcribe' AND p.permission='allow' AND p.enabled=1 AND a.code IN ('SCOUT','RESEARCH','ANALYST','PRODUCER')").first();
+   const audioTranscribeUnexpectedGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions p JOIN agents a ON a.id=p.agent_id WHERE p.tool_key='audio.transcribe' AND p.enabled=1 AND (p.permission<>'allow' OR a.code NOT IN ('SCOUT','RESEARCH','ANALYST','PRODUCER'))").first();
+   const audioSynthesisTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='audio.synthesize' AND enabled=1").first();
+   const audioSynthesisProducerGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions p JOIN agents a ON a.id=p.agent_id WHERE p.tool_key='audio.synthesize' AND p.permission='allow' AND p.enabled=1 AND a.code='PRODUCER'").first();
+   const audioSynthesisUnexpectedGrants=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions p JOIN agents a ON a.id=p.agent_id WHERE p.tool_key='audio.synthesize' AND p.enabled=1 AND (p.permission<>'allow' OR a.code<>'PRODUCER')").first();
    const retentionColumns=await env.DB.prepare("PRAGMA table_info(retention_runs)").all().catch(()=>({results:[]}));
    const mediaJobsRetentionReady=(retentionColumns.results||[]).some(column=>column.name==="media_jobs_redacted");
    const repoTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='repo.read_file' AND enabled=1").first();
@@ -1248,13 +1283,24 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase26_unified_media_library:phase26Missing.length||missingTablesFor("phase26").length?"pending":"ready",
     phase27_provider_resilience:phase27Missing.length||missingTablesFor("phase27").length?"pending":"ready",
     phase30_specialist_agents:phase30Missing.length||missingTablesFor("phase30").length||Number(specialistTemplates?.total||0)!==4||Number(specialistMappings?.total||0)!==6?"pending":"ready",
+    phase31_founder_advisor:phase31Missing.length||missingTablesFor("phase31").length||Number(activeAgentRoster?.business||0)!==12||Number(activeAgentRoster?.personal||0)!==1?"pending":"ready",
     phase32_operational_retention:phase32Missing.length||missingTablesFor("phase32").length?"pending":"ready",
+    phase33_campaign_attribution:phase33Missing.length||missingTablesFor("phase33").length?"pending":"ready",
+    phase34_provider_health_openrouter:phase34Missing.length||missingTablesFor("phase34").length?"pending":"ready",
     phase35_tavily_research:phase35Missing.length||Number(tavilyTools?.total||0)!==2?"pending":"ready",
     phase36_async_media_jobs:phase36Missing.length||missingTablesFor("phase36").length||!mediaJobsRetentionReady?"pending":"ready",
+    phase37_free_audio_transcription:phase37Missing.length||Number(audioTranscribeTool?.total||0)!==1||Number(audioTranscribeGrants?.total||0)!==4||Number(audioTranscribeUnexpectedGrants?.total||0)>0?"pending":"ready",
+    phase38_audio_synthesis_history:phase38Missing.length?"pending":"ready",
+    phase39_disable_paid_tts:phase39Missing.length?"pending":"ready",
+    phase40_restore_free_tts:phase40Missing.length?"pending":"ready",
     phase41_platform_catalog:phase41Missing.length||missingTablesFor("phase41").length?"pending":"ready",
     phase42_openrouter_free_guard:phase42Missing.length||missingTablesFor("phase42").length?"pending":"ready",
+    phase43_audio_synthesis_catalog:phase43Missing.length||Number(audioSynthesisTool?.total||0)!==1||Number(audioSynthesisProducerGrants?.total||0)!==1||Number(audioSynthesisUnexpectedGrants?.total||0)>0?"pending":"ready",
+    phase44_whatsapp_inbound:phase44Missing.length?"pending":"ready",
+    phase45_b2_storage_lock:phase45Missing.length||missingTablesFor("phase45").length?"pending":"ready",
+    phase46_founder_advisor_manual_only:phase46Missing.length?"pending":"ready",
     phase30_automation:!automationEnabled?"disabled_by_policy":Number(automationSchedules?.total||0)>0?"ready":"pending",
-    media_storage:mediaStorageConfigured(env)?"configured":"not_configured",
+    media_storage:!mediaStorageConfigured(env)?"not_configured":isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?"configured_usage_unverified":"configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
     configured_ai_providers:providerCount
    };
@@ -1273,17 +1319,103 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase26Missing.length||missingTablesFor("phase26").length?["phase26_unified_media_library"]:[]),
     ...(phase27Missing.length||missingTablesFor("phase27").length?["phase27_provider_resilience"]:[]),
     ...(phase30Missing.length||checks.phase30_specialist_agents!=="ready"?["phase30_specialist_agents"]:[]),
+    ...(phase31Missing.length||checks.phase31_founder_advisor!=="ready"?["phase31_founder_advisor"]:[]),
     ...(phase32Missing.length||checks.phase32_operational_retention!=="ready"?["phase32_operational_retention"]:[]),
+    ...(phase33Missing.length||checks.phase33_campaign_attribution!=="ready"?["phase33_campaign_attribution"]:[]),
+    ...(phase34Missing.length||checks.phase34_provider_health_openrouter!=="ready"?["phase34_provider_health_openrouter"]:[]),
     ...(phase35Missing.length||checks.phase35_tavily_research!=="ready"?["phase35_tavily_research"]:[]),
     ...(phase36Missing.length||checks.phase36_async_media_jobs!=="ready"?["phase36_async_media_jobs"]:[]),
+    ...(phase37Missing.length||checks.phase37_free_audio_transcription!=="ready"?["phase37_free_audio_transcription"]:[]),
+    ...(phase38Missing.length?["phase38_audio_synthesis_history"]:[]),
+    ...(phase39Missing.length?["phase39_disable_paid_tts"]:[]),
+    ...(phase40Missing.length?["phase40_restore_free_tts"]:[]),
     ...(phase41Missing.length||checks.phase41_platform_catalog!=="ready"?["phase41_platform_catalog"]:[]),
     ...(phase42Missing.length||checks.phase42_openrouter_free_guard!=="ready"?["phase42_openrouter_free_guard"]:[]),
+    ...(phase43Missing.length||checks.phase43_audio_synthesis_catalog!=="ready"?["phase43_audio_synthesis_catalog"]:[]),
+    ...(phase44Missing.length?["phase44_whatsapp_inbound"]:[]),
+    ...(phase45Missing.length||checks.phase45_b2_storage_lock!=="ready"?["phase45_b2_storage_lock"]:[]),
+    ...(phase46Missing.length?["phase46_founder_advisor_manual_only"]:[]),
     ...(checks.phase30_automation==="pending"?["phase30_automation"]:[])
    ];
-   const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"])];
-   if(blockers.length)return json({status:"degraded",checks,missing_migrations:missing,missing_tables:missingTables,blockers,feature_blockers:featureBlockers},503);
-   return json({status:"ok",checks,feature_blockers:featureBlockers});
-  }catch(error){return json({status:"unavailable",detail:String(error?.message||error).slice(0,180)},503)}
+   const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"]),...(isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?["b2_versioned_storage_usage_unverified"]:[])];
+   if(blockers.length)return json({status:"degraded"},503);
+   return json({status:"ok"},200);
+  }catch{return json({status:"unavailable"},503)}
+ }
+ if(url.pathname==="/api/webhooks/whatsapp"&&request.method==="GET"){
+  const verifyToken=String(env.WHATSAPP_VERIFY_TOKEN||"");
+  if(!verifyToken)return json({error:"WHATSAPP_WEBHOOK_NOT_CONFIGURED"},503);
+  const mode=String(url.searchParams.get("hub.mode")||"");
+  const token=String(url.searchParams.get("hub.verify_token")||"");
+  const challenge=String(url.searchParams.get("hub.challenge")||"");
+  if(mode!=="subscribe"||!challenge||challenge.length>256||!constantEqual(token,verifyToken))return json({error:"WHATSAPP_WEBHOOK_VERIFICATION_DENIED"},403);
+  return new Response(challenge,{status:200,headers:{...securityHeaders,"Content-Type":"text/plain; charset=utf-8"}});
+ }
+ if(url.pathname==="/api/webhooks/whatsapp"&&request.method==="POST"){
+  const appSecret=String(env.WHATSAPP_APP_SECRET||"");
+  if(!appSecret)return json({error:"WHATSAPP_WEBHOOK_NOT_CONFIGURED"},503);
+  let bodyResult;
+  try{bodyResult=await readWhatsAppRequestBody(request,1048576)}catch{return json({error:"WHATSAPP_WEBHOOK_BODY_READ_FAILED"},400)}
+  if(bodyResult.tooLarge)return json({error:"WHATSAPP_WEBHOOK_PAYLOAD_TOO_LARGE"},413);
+  const rawBody=bodyResult.bytes;
+  if(!await verifyWhatsAppSignature(rawBody,request.headers.get("X-Hub-Signature-256")||"",appSecret))return json({error:"WHATSAPP_WEBHOOK_SIGNATURE_INVALID"},401);
+  let payload;try{payload=JSON.parse(new TextDecoder().decode(rawBody))}catch{return json({error:"WHATSAPP_WEBHOOK_INVALID_JSON"},400)}
+  if(payload?.object!=="whatsapp_business_account")return json({error:"WHATSAPP_WEBHOOK_OBJECT_INVALID"},400);
+  let whatsappSchemaReady=false;
+  try{
+   const migration=await env.DB.prepare("SELECT 1 AS applied FROM d1_migrations WHERE migration_id='0044_whatsapp_inbound_webhook' LIMIT 1").first();
+   whatsappSchemaReady=Boolean(migration?.applied);
+  }catch{}
+  if(!whatsappSchemaReady)return json({error:"WHATSAPP_WEBHOOK_SCHEMA_NOT_READY"},503);
+  const inbound=extractWhatsAppInboundMessages(payload);
+  let received=0,queued=0,duplicates=0,unmapped=0,ignored=0;
+  try{
+   for(const message of inbound){
+    const channel=await env.DB.prepare("SELECT w.id AS workspace_id,w.name,w.business_type FROM workspace_channels c JOIN client_workspaces w ON w.id=c.workspace_id WHERE c.channel='whatsapp' AND c.provider='meta_whatsapp_cloud' AND c.external_account_id=? AND c.status IN ('testing','active') AND w.status='active' LIMIT 1").bind(message.phoneNumberId).first();
+    if(!channel){unmapped++;continue;}
+    const existingMessage=await env.DB.prepare("SELECT id,conversation_id FROM customer_messages WHERE provider_message_id=?").bind(message.providerMessageId).first();
+    let conversation=existingMessage?await env.DB.prepare("SELECT id,status,consent_status FROM customer_conversations WHERE id=? AND workspace_id=?").bind(existingMessage.conversation_id,channel.workspace_id).first():null;
+    if(existingMessage&&!conversation){ignored++;continue;}
+    if(!conversation)conversation=await env.DB.prepare("SELECT id,status,consent_status FROM customer_conversations WHERE workspace_id=? AND channel='whatsapp' AND external_thread_id=?").bind(channel.workspace_id,message.from).first();
+    if(!conversation){
+     const conversationId=uuid();
+     await env.DB.prepare("INSERT OR IGNORE INTO customer_conversations(id,workspace_id,channel,external_thread_id,customer_name,customer_contact,consent_status,status,retention_until) VALUES(?,?,'whatsapp',?,?,?,'unknown','waiting_team',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'))").bind(conversationId,channel.workspace_id,message.from,message.customerName,message.from).run();
+     conversation=await env.DB.prepare("SELECT id,status,consent_status FROM customer_conversations WHERE workspace_id=? AND channel='whatsapp' AND external_thread_id=?").bind(channel.workspace_id,message.from).first();
+    }
+    if(!conversation||conversation.consent_status==="withdrawn"){ignored++;continue;}
+    const wasDuplicate=Boolean(existingMessage);
+    const optOut=/^(parar|sair|stop|unsubscribe|cancelar mensagens|não contactar|nao contactar)[.!\s]*$/i.test(message.content.trim());
+    if(optOut){
+     if(!wasDuplicate)await env.DB.prepare("INSERT OR IGNORE INTO customer_messages(id,conversation_id,direction,content,provider_message_id,delivery_status,sender_type) VALUES(?,?,'inbound',?,?,'received','customer')").bind(uuid(),conversation.id,message.content,message.providerMessageId).run();
+     await env.DB.prepare("UPDATE customer_conversations SET consent_status='withdrawn',status='closed',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+     await logEvent(env,{department:"Atendimento",type:"customer.whatsapp_consent_withdrawn",actor_type:"customer",actor_id:"whatsapp-customer",entity_type:"conversation",entity_id:conversation.id,message:"Cliente retirou consentimento para mensagens WhatsApp",payload:{provider_message_id:message.providerMessageId}});
+     ignored++;continue;
+    }
+    if(!wasDuplicate){
+     const inserted=await env.DB.prepare("INSERT OR IGNORE INTO customer_messages(id,conversation_id,direction,content,provider_message_id,delivery_status,sender_type) VALUES(?,?,'inbound',?,?,'received','customer')").bind(uuid(),conversation.id,message.content,message.providerMessageId).run();
+     if(Number(inserted.meta?.changes||0)===1){
+      received++;
+      await env.DB.prepare("UPDATE customer_conversations SET customer_name=CASE WHEN ?<>'' THEN ? ELSE customer_name END,customer_contact=?,status=CASE WHEN status='escalated' THEN 'escalated' ELSE 'waiting_team' END,last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(message.customerName,message.customerName,message.from,conversation.id).run();
+     }else duplicates++;
+    }else duplicates++;
+    const urgentClinical=/\b(urgente|emerg[eê]ncia|socorro|dor intensa|risco|acidente)\b/i.test(message.content)&&/cl[ií]nica|hospital|sa[uú]de|consulta|m[eé]dico/i.test(String(channel.business_type||"")+" "+message.content);
+    if(urgentClinical)await env.DB.prepare("UPDATE customer_conversations SET status='escalated',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
+    const queueResult=await enqueueEventTask(env,"SUPPORT",{
+     eventKey:"whatsapp_review:"+message.providerMessageId,
+     title:urgentClinical?"Revisão humana urgente de WhatsApp":"Revisão humana de mensagem WhatsApp",
+     priority:urgentClinical?"urgent":"normal",
+     description:"Mensagem recebida no WhatsApp Cloud API do negócio "+channel.name+". Conversa interna: "+conversation.id+". Mensagem de entrada: "+message.providerMessageId+". Conteúdo (até 3400 caracteres): "+message.content.slice(0,3400)+(message.contentTruncated?" [AVISO: o parser truncou o conteúdo original acima do limite de 4000 caracteres; não presuma que a mensagem está completa.]":"")+". Prepare apenas uma proposta interna de resposta. Não envie mensagens, não confirme serviços ou marcações e não assuma compromissos sem aprovação humana explícita."
+    });
+    if(queueResult?.queued!==true)throw new Error("WHATSAPP_REVIEW_QUEUE_UNAVAILABLE");
+    queued++;
+    await env.DB.prepare("UPDATE workspace_channels SET status='active',last_verified_at=COALESCE(last_verified_at,strftime('%Y-%m-%dT%H:%M:%fZ','now')),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE workspace_id=? AND channel='whatsapp' AND provider='meta_whatsapp_cloud' AND external_account_id=? AND status IN ('testing','active')").bind(channel.workspace_id,message.phoneNumberId).run();
+    if(!wasDuplicate)await logEvent(env,{department:"Atendimento",type:"customer.whatsapp_inbound_received",actor_type:"system",actor_id:"whatsapp-webhook",entity_type:"conversation",entity_id:conversation.id,message:"Mensagem WhatsApp recebida e encaminhada para revisão humana",payload:{provider_message_id:message.providerMessageId,message_type:message.type,task_queued:true}});
+   }
+   return json({ok:true,received,queued,duplicates,unmapped,ignored,outbound_enabled:false});
+  }catch(error){
+   await logEvent(env,{department:"Atendimento",type:"customer.whatsapp_webhook_processing_failed",actor_type:"system",actor_id:"whatsapp-webhook",message:"Falha no encaminhamento de uma mensagem WhatsApp para revisão humana",payload:{error:String(error.message||error).slice(0,160)}}).catch(()=>{});
+   return json({error:"WHATSAPP_WEBHOOK_PROCESSING_FAILED"},503);
+  }
  }
  if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403);
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...securityHeaders,...cors}});
@@ -1383,6 +1515,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    }catch(e){return json({error:"Não foi possível validar a conta.",detail:String(e.message||e).slice(0,180)},503)}
   }
 
+  if(String(env.FOUNDER_LEGACY_LOGIN_ENABLED||"").trim().toLowerCase()!=="true")return json({error:"FOUNDER_MFA_LOGIN_REQUIRED",message:"A autenticação do Fundador exige email, palavra-passe e MFA. O acesso legado por token está desactivado."},403);
   if(!env.ADMIN_TOKEN)return json({error:"Credencial administrativa não configurada no Worker."},503);
   const requestId=request.headers.get("CF-Ray")||uuid();
   const ipHash=await tokenHash("login:"+String(request.headers.get("CF-Connecting-IP")||"unknown"));
@@ -1453,9 +1586,13 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const rawLanding=String(rawAttribution.landing_path||"").trim().slice(0,200);
    const landingPath=rawLanding.startsWith("/")&&!rawLanding.startsWith("//")&&!rawLanding.includes("?")&&!rawLanding.includes("#")?rawLanding:null;
    const hasAttribution=Boolean(utmSource&&utmMedium&&utmCampaign);
-   const id=uuid();await env.DB.prepare("INSERT INTO leads(id,name,email,company,service,message,locale,status,source,retention_until,utm_source,utm_medium,utm_campaign,utm_content,utm_term,landing_path,consent_status,privacy_notice_version,privacy_notice_accepted_at) VALUES(?,?,?,NULL,?,?,?,'new','website',strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),?,?,?,?,?,?,'granted','2026-12-18-v2',strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(id,name,email,service,message,locale,hasAttribution?utmSource:null,hasAttribution?utmMedium:null,hasAttribution?utmCampaign:null,hasAttribution?utmContent:null,hasAttribution?utmTerm:null,hasAttribution?landingPath:null).run();
-   await enqueueEventTask(env,"SALES",{eventKey:"lead:"+id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
-   return json({ok:true,reference:id},201)
+   const id=uuid();
+   const saved=await createOrReuseLead(env,{id,name,email,company:null,service,message,locale,source:"website",utm_source:hasAttribution?utmSource:null,utm_medium:hasAttribution?utmMedium:null,utm_campaign:hasAttribution?utmCampaign:null,utm_content:hasAttribution?utmContent:null,utm_term:hasAttribution?utmTerm:null,landing_path:hasAttribution?landingPath:null,consent_status:"granted",privacy_notice_version:"2026-12-18-v2"});
+   if(saved.created){
+    await enqueueEventTask(env,"SALES",{eventKey:"lead:"+saved.id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+saved.id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:saved.id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
+    return json({ok:true,reference:saved.id,duplicate:false},201);
+   }
+   return json({ok:true,duplicate:true},200);
   }catch{return json({error:"Unable to save your request right now."},503)}
  }
 
@@ -1501,26 +1638,24 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
      if(conversation.consent_status==="withdrawn"||conversation.status==="closed")return json({error:"Esta conversa foi encerrada. Inicie uma nova sessão."},409);
      await env.DB.prepare("UPDATE customer_conversations SET customer_name=?,customer_contact=?,consent_status='granted',last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(name,contact||null,conversation.id).run();
     }
-    await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'inbound',?,'customer','received')").bind(uuid(),conversation.id,message).run();
+    const inboundMessageId=uuid();
     const urgent=/(emerg[eê]ncia|urgente|dor forte|dificuldade em respirar|falta de ar|desmaio|hemorragia|sangramento intenso|suic[ií]dio)/i.test(message);
-    let answer;
-    if(urgent&&/cl[ií]nica|hospital|sa[uú]de|consulta|m[eé]dico/i.test(workspace.business_type+" "+message)){
-     answer="A sua mensagem foi sinalizada para atendimento humano prioritário. Se existir perigo imediato ou sintomas graves, contacte os serviços de emergência locais ou dirija-se à unidade de saúde mais próxima. Este assistente não presta diagnóstico nem aconselhamento médico.";
-     await env.DB.prepare("UPDATE customer_conversations SET status='escalated',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
-      await enqueueEventTask(env,"SUPPORT",{eventKey:"conversation_escalated:"+conversation.id,title:"Revisão humana prioritária de webchat",priority:"urgent",description:"Uma conversa de cliente foi escalada e exige revisão humana prioritária. Referência interna: "+conversation.id+". Não processe dados sensíveis por IA. A equipa deve abrir a caixa de entrada e avaliar o caso; não enviar resposta externa automática."}).catch(error=>logEvent(env,{type:"event.webchat_dispatch_failed",message:"Falha ao encaminhar conversa escalada",payload:{conversation_id:conversation.id,error:String(error.message||error).slice(0,180)}}).catch(()=>{}));
-    }else{
-     const [services,hours]=await Promise.all([
-      env.DB.prepare("SELECT name,description,duration_minutes,price_minor,currency FROM workspace_services WHERE workspace_id=? AND active=1 ORDER BY name LIMIT 30").bind(workspace.id).all(),
-      env.DB.prepare("SELECT weekday,opens_at,closes_at,enabled FROM workspace_business_hours WHERE workspace_id=? ORDER BY weekday").bind(workspace.id).all()
-     ]);
-     const context={business:workspace.name,type:workspace.business_type,timezone:workspace.timezone,policy:JSON.parse(workspace.service_policy_json||"{}"),services:services.results||[],business_hours:hours.results||[]};
-     const prompt="És o assistente virtual de atendimento do negócio "+workspace.name+". Identifica-te como assistente virtual. Responde em português claro, breve e profissional. Usa apenas o contexto fornecido; não inventes preços, disponibilidade, horários, políticas ou resultados. Se não souberes, diz que a equipa confirmará. Não confirmes marcações: apenas explica que podes registar um pedido de horário, sujeito a confirmação humana. Não peças dados sensíveis. Se for clínica, nunca diagnostiques, prescrevas ou interpretes sintomas; encaminha urgências para atendimento humano e emergência. Não prometas atendimento humano imediato fora do horário. Contexto aprovado: "+JSON.stringify(context)+"\nMensagem do cliente: "+message;
-     const model=await runModel(env,"gemini",null,prompt);
-     answer=String(model.answer||"Não consegui responder neste momento. Deixe o seu contacto para a equipa dar seguimento.").slice(0,3500);
-    }
-    await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'outbound',?,'agent','sent')").bind(uuid(),conversation.id,answer).run();
-    await env.DB.prepare("UPDATE customer_conversations SET last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(conversation.id).run();
-    return json({ok:true,conversation_id:conversation.id,answer,escalated:urgent&&answer.includes("atendimento humano prioritário")});
+    const urgentClinical=urgent&&/cl[ií]nica|hospital|sa[uú]de|consulta|m[eé]dico/i.test(workspace.business_type+" "+message);
+    await env.DB.prepare("INSERT INTO customer_messages(id,conversation_id,direction,content,sender_type,delivery_status) VALUES(?,?,'inbound',?,'customer','received')").bind(inboundMessageId,conversation.id,message).run();
+    const reviewResult=await enqueueEventTask(env,"SUPPORT",{
+     eventKey:"webchat_review:"+inboundMessageId,
+     title:urgentClinical?"Revisão humana urgente de Webchat":"Revisão humana de mensagem Webchat",
+     priority:urgentClinical?"urgent":"normal",
+     description:"Mensagem recebida pelo Webchat do negócio "+workspace.name+". Conversa interna: "+conversation.id+". Mensagem: "+inboundMessageId+". Conteúdo: "+message.slice(0,1200)+". Prepare apenas uma proposta interna de resposta com base em informação aprovada. Não envie mensagens, não confirme marcações e não assuma compromissos externos."
+    }).catch(error=>{logEvent(env,{type:"event.webchat_dispatch_failed",message:"Falha ao encaminhar mensagem para revisão humana",payload:{conversation_id:conversation.id,inbound_message_id:inboundMessageId,error:String(error.message||error).slice(0,180)}}).catch(()=>{});return {queued:false,reason:"dispatch_failed"};});
+    const reviewQueued=reviewResult?.queued===true;
+    await env.DB.prepare("UPDATE customer_conversations SET status=CASE WHEN status='escalated' OR ?=1 THEN 'escalated' ELSE 'waiting_team' END,last_message_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),retention_until=strftime('%Y-%m-%dT%H:%M:%fZ','now','+30 days'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(urgentClinical?1:0,conversation.id).run();
+    const answer=urgentClinical
+     ?"A sua mensagem foi sinalizada para atendimento humano prioritário. Se existir perigo imediato ou sintomas graves, contacte os serviços de emergência locais ou dirija-se à unidade de saúde mais próxima. Este assistente não presta diagnóstico nem aconselhamento médico."
+     :reviewQueued
+      ?"A sua mensagem foi recebida e encaminhada para revisão humana. A equipa dará seguimento assim que possível."
+      :"A sua mensagem foi recebida, mas não foi possível encaminhá-la para a fila de atendimento. Contacte directamente o negócio por outro canal para garantir o seguimento.";
+    return json({ok:true,conversation_id:conversation.id,answer,queued_for_human_review:reviewQueued,escalated:urgentClinical});
    }
    if(action==="appointments"&&request.method==="POST"){
     let body;try{body=await request.json()}catch{return json({error:"JSON inválido."},400)}
@@ -1580,14 +1715,14 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const [sessions,failed,events,grants]=await Promise.all([
     env.DB.prepare("SELECT COUNT(*) AS total FROM admin_sessions s JOIN admin_session_controls c ON c.token_hash=s.token_hash WHERE s.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND s.last_seen_at>strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days') AND c.revoked_at IS NULL").first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM login_attempts WHERE succeeded=0 AND attempted_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").first(),
-    env.DB.prepare("SELECT COUNT(*) AS total FROM security_audit_log WHERE created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours')").first(),
-    env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE permission='allow' AND enabled=1").first()
+    env.DB.prepare("SELECT COUNT(*) AS total FROM security_audit_log e WHERE e.created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-24 hours') AND (?=1 OR (e.metadata_json NOT LIKE '%FOUNDER_ADVISOR%' AND NOT (e.resource_type='agent' AND EXISTS (SELECT 1 FROM agents a WHERE a.id=e.resource_id AND a.code='FOUNDER_ADVISOR')) AND NOT (e.resource_type='task' AND EXISTS (SELECT 1 FROM tasks t JOIN agents a ON a.id=t.agent_id WHERE t.id=e.resource_id AND a.code='FOUNDER_ADVISOR'))))").bind(session.role==="founder"?1:0).first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions p JOIN agents a ON a.id=p.agent_id WHERE p.permission='allow' AND p.enabled=1 AND (?=1 OR a.code<>'FOUNDER_ADVISOR')").bind(session.role==="founder"?1:0).first()
    ]);
    return json({role:session.role,active_sessions:Number(sessions.total||0),failed_logins_24h:Number(failed.total||0),security_events_24h:Number(events.total||0),active_agent_tool_grants:Number(grants.total||0),agent_tools_default:"deny"});
   }catch{return json({error:"Security schema unavailable"},503)}
  }
  if(url.pathname==="/api/admin/security/audit"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT id,event_type,actor_type,actor_id,role,resource_type,resource_id,outcome,reason,request_id,created_at FROM security_audit_log ORDER BY created_at DESC LIMIT 100").all();return json({events:r.results||[]})}
+  try{const r=await env.DB.prepare("SELECT e.id,e.event_type,e.actor_type,e.actor_id,e.role,e.resource_type,e.resource_id,e.outcome,e.reason,e.request_id,e.created_at FROM security_audit_log e WHERE (?=1 OR (e.metadata_json NOT LIKE '%FOUNDER_ADVISOR%' AND NOT (e.resource_type='agent' AND EXISTS (SELECT 1 FROM agents a WHERE a.id=e.resource_id AND a.code='FOUNDER_ADVISOR')) AND NOT (e.resource_type='task' AND EXISTS (SELECT 1 FROM tasks t JOIN agents a ON a.id=t.agent_id WHERE t.id=e.resource_id AND a.code='FOUNDER_ADVISOR'))) ORDER BY e.created_at DESC LIMIT 100").bind(session.role==="founder"?1:0).all();return json({events:r.results||[]})}
   catch{return json({error:"Security audit unavailable"},503)}
  }
  if(url.pathname==="/api/admin/security/roles"&&request.method==="GET"){
@@ -1595,7 +1730,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   catch{return json({error:"Role permissions unavailable"},503)}
  }
  if(url.pathname==="/api/admin/security/agent-permissions"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT a.id,a.code,a.name,COUNT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN 1 END) AS active_grants,GROUP_CONCAT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN p.tool_key END) AS tools FROM agents a LEFT JOIN agent_tool_permissions p ON p.agent_id=a.id GROUP BY a.id,a.code,a.name ORDER BY a.code").all();return json({agents:r.results||[],default_policy:"deny",tool_execution_available:true})}
+  try{const r=await env.DB.prepare("SELECT a.id,a.code,a.name,COUNT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN 1 END) AS active_grants,GROUP_CONCAT(CASE WHEN p.permission='allow' AND p.enabled=1 THEN p.tool_key END) AS tools FROM agents a LEFT JOIN agent_tool_permissions p ON p.agent_id=a.id WHERE (?=1 OR a.code<>'FOUNDER_ADVISOR') GROUP BY a.id,a.code,a.name ORDER BY a.code").bind(session.role==="founder"?1:0).all();return json({agents:r.results||[],default_policy:"deny",tool_execution_available:true})}
   catch{return json({error:"Agent permissions unavailable"},503)}
  }
  const rolePermissionMatch=url.pathname.match(/^\/api\/admin\/security\/roles\/(operator|auditor)\/permissions$/i);
@@ -1672,18 +1807,38 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  }
  if(url.pathname==="/api/admin/training"&&request.method==="GET"){
   try{
+   const founderView=session.role==="founder"?1:0;
    const [modules,runs]=await Promise.all([
-    env.DB.prepare("SELECT m.id,m.agent_id,a.code AS agent_code,a.name AS agent_name,m.module_key,m.version,m.title,m.domain,m.competencies_json,m.curriculum_json,m.practice_cases_json,m.evaluation_rubric_json,m.minimum_score,m.status,m.approved_by,m.approved_at FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id ORDER BY a.code").all(),
-    env.DB.prepare("SELECT r.id,r.agent_id,a.code AS agent_code,r.module_id,r.score,r.status,r.evaluator,r.provider,r.model_id,r.created_at,r.assessment_json FROM agent_training_runs r JOIN agents a ON a.id=r.agent_id ORDER BY r.created_at DESC LIMIT 100").all()
+    env.DB.prepare("SELECT m.id,m.agent_id,a.code AS agent_code,a.name AS agent_name,m.module_key,m.version,m.title,m.domain,m.competencies_json,m.curriculum_json,m.practice_cases_json,m.evaluation_rubric_json,m.minimum_score,m.status,m.approved_by,m.approved_at FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id WHERE (?=1 OR a.code<>'FOUNDER_ADVISOR') ORDER BY a.code").bind(founderView).all(),
+    env.DB.prepare("SELECT r.id,r.agent_id,a.code AS agent_code,r.module_id,r.score,r.status,r.evaluator,r.provider,r.model_id,r.created_at,r.assessment_json FROM agent_training_runs r JOIN agents a ON a.id=r.agent_id WHERE (?=1 OR a.code<>'FOUNDER_ADVISOR') AND r.id=(SELECT latest.id FROM agent_training_runs latest WHERE latest.module_id=r.module_id ORDER BY latest.created_at DESC,latest.id DESC LIMIT 1) ORDER BY r.created_at DESC").bind(founderView).all()
    ]);
-   const enrichedModules=(modules.results||[]).map(module=>{const code=module.agent_code;return {...module,profile_revision:2,competencies_json:JSON.stringify(getAgentOperatingProfile(code).method),curriculum_json:JSON.stringify(getAgentTrainingCurriculum(code)),practice_cases_json:JSON.stringify(getAgentTrainingCases(code,module.practice_cases_json)),evaluation_rubric_json:JSON.stringify(getAgentTrainingRubric(code,module.evaluation_rubric_json))};});
+   const latestRuns=new Map();
+   for(const run of runs.results||[])if(!latestRuns.has(run.module_id))latestRuns.set(run.module_id,run);
+   const enrichedModules=(modules.results||[]).map(module=>{const code=module.agent_code,latestRun=latestRuns.get(module.id)||null;return {...module,approval_ready:trainingRunIsApprovalReady(module,latestRun),profile_revision:3,competencies_json:JSON.stringify(getAgentOperatingProfile(code).method),curriculum_json:JSON.stringify(getAgentTrainingCurriculum(code)),practice_cases_json:JSON.stringify(getAgentTrainingCases(code,module.practice_cases_json)),evaluation_rubric_json:JSON.stringify(getAgentTrainingRubric(code,module.evaluation_rubric_json))};});
    return json({modules:enrichedModules,runs:runs.results||[]});
   }catch{return json({error:"Training migration not applied"},503)}
+ }
+ const trainingDecisionMatch=url.pathname.match(/^\/api\/admin\/training\/([A-Z0-9_-]+)\/(approve|activate)$/i);
+ if(trainingDecisionMatch&&request.method==="POST"){
+  if(session.role!=="founder")return json({error:"TRAINING_FOUNDER_APPROVAL_REQUIRED"},403);
+  const code=trainingDecisionMatch[1].toUpperCase(),decision=trainingDecisionMatch[2].toLowerCase();
+  try{
+   const module=await env.DB.prepare("SELECT m.id,m.module_key,m.version,m.minimum_score,m.status,a.id AS agent_id,a.code,a.name FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id WHERE a.code=? AND a.status='active' ORDER BY m.version DESC,m.created_at DESC,m.id DESC LIMIT 1").bind(code).first();
+   if(!module)return json({error:"TRAINING_MODULE_NOT_FOUND"},404);
+   const latestRun=await env.DB.prepare("SELECT id,score,status,provider,evaluator,assessment_json,created_at FROM agent_training_runs WHERE module_id=? ORDER BY created_at DESC,id DESC LIMIT 1").bind(module.id).first();
+   const decisionResult=decideTrainingModuleStatus({actorRole:session.role,decision,module,latestRun});
+   if(!decisionResult.allowed)return json({error:decisionResult.error},decisionResult.status);
+   const updated=await env.DB.prepare("UPDATE agent_training_modules SET status=?,approved_by=CASE WHEN ?='approved' THEN ? ELSE approved_by END,approved_at=CASE WHEN ?='approved' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE approved_at END,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status=?").bind(decisionResult.nextStatus,decisionResult.nextStatus,session.actor_id,decisionResult.nextStatus,module.id,module.status).run();
+   if(Number(updated.meta?.changes||0)!==1)return json({error:"TRAINING_MODULE_STATE_CONFLICT"},409);
+   await logEvent(env,{department:module.code==="FOUNDER_ADVISOR"?"Fundador":"Formação",type:"agent.training_module_"+decisionResult.nextStatus,actor_type:"founder",actor_id:session.actor_id,entity_type:"agent_training_module",entity_id:module.id,message:"Fundador "+(decisionResult.nextStatus==="approved"?"aprovou o currículo de ":"activou o currículo de ")+module.name,payload:{agent_code:module.code,module_key:module.module_key,version:module.version,latest_run_id:latestRun.id,score:Number(latestRun.score),minimum_score:Number(module.minimum_score),decision}});
+   return json({ok:true,agent_code:module.code,module_id:module.id,status:decisionResult.nextStatus,latest_run_id:latestRun.id,score:Number(latestRun.score)},200);
+  }catch(error){return json({error:"TRAINING_MODULE_DECISION_FAILED",detail:String(error.message||error).slice(0,180)},503)}
  }
  const trainingMatch=url.pathname.match(/^\/api\/admin\/training\/([A-Z0-9_-]+)\/practice$/i);
  if(trainingMatch&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const code=trainingMatch[1].toUpperCase(),caseIndex=Number(body.case_index||0);
+  if(code==="FOUNDER_ADVISOR"&&session.role!=="founder")return json({error:"FOUNDER_ADVISOR_FOUNDER_ONLY"},403);
   try{
    const module=await env.DB.prepare("SELECT m.*,a.id AS existing_agent_id,a.code,a.name,a.purpose,a.instructions,a.skills_json,a.model_provider,a.model_id FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id WHERE a.code=? AND a.status='active' AND m.status IN ('draft','approved','active') ORDER BY m.version DESC LIMIT 1").bind(code).first();
    if(!module)return json({error:"Training module or active agent not found"},404);
@@ -1696,11 +1851,12 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const trainingAgent={...module,department:module.domain,skills_json:module.skills_json||module.competencies_json};
    const runtime=getAgentRuntimeConfig(env,trainingAgent);
 if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESEARCH_TOOL_NOT_EXECUTED",message:"O simulador de formação não executa ferramentas externas. SCOUT/RESEARCH devem ser avaliados numa tarefa operacional com pesquisa web real; esta simulação foi bloqueada para não fabricar fontes."},409);
-   const context=await loadApprovedContext(env,module.domain,trainingTask);
+   const context=await loadApprovedContext(env,module.domain,trainingTask,code);
    const effectiveCurriculum=getAgentTrainingCurriculum(code);
    const effectiveCompetencies=getAgentOperatingProfile(code).method;
    const prompt=buildAgentExecutionPrompt(trainingAgent,trainingTask,context.prompt,"formação controlada")+"\n\nCURRÍCULO DE FORMAÇÃO:\n"+JSON.stringify(effectiveCurriculum)+"\n\nCOMPETÊNCIAS A DEMONSTRAR:\n"+JSON.stringify(effectiveCompetencies);
-    const work=await runModel(env,runtime.provider,runtime.model,prompt,{allowFallback:runtime.allowFallback});
+   const trainingChannelPolicy=channelPolicy(runtime.channel);
+   const work=await runModel(env,runtime.provider,runtime.model,prompt,{channel:runtime.channel,maxOutputTokens:trainingChannelPolicy.maxOutputTokens,allowFallback:runtime.allowFallback});
     const deliverable=work.answer;
    const rubric=getAgentTrainingRubric(code,module.evaluation_rubric_json);
    if(!Array.isArray(rubric)||!rubric.length||rubric.some(item=>!item.criterion||!Number.isFinite(Number(item.weight))||Number(item.weight)<=0))throw new Error("TRAINING_RUBRIC_INVALID");
@@ -1736,7 +1892,26 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }catch(e){return json({error:"Training execution failed",detail:String(e.message||e).slice(0,500)},502)}
  }
  if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT w.id,w.name,w.slug,w.business_type,w.timezone,w.status,w.created_at,(SELECT COUNT(*) FROM customer_conversations c WHERE c.workspace_id=w.id) AS conversations,(SELECT COUNT(*) FROM customer_appointments a WHERE a.workspace_id=w.id) AS appointments FROM client_workspaces w ORDER BY w.created_at DESC").all();return json({workspaces:r.results||[]})}catch{return json({error:"Customer operations migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT w.id,w.name,w.slug,w.business_type,w.timezone,w.status,w.created_at,(SELECT COUNT(*) FROM customer_conversations c WHERE c.workspace_id=w.id) AS conversations,(SELECT COUNT(*) FROM customer_appointments a WHERE a.workspace_id=w.id) AS appointments,(SELECT status FROM workspace_channels c WHERE c.workspace_id=w.id AND c.channel='whatsapp' LIMIT 1) AS whatsapp_status,(SELECT external_account_id FROM workspace_channels c WHERE c.workspace_id=w.id AND c.channel='whatsapp' LIMIT 1) AS whatsapp_phone_number_id FROM client_workspaces w ORDER BY w.created_at DESC").all();return json({workspaces:r.results||[]})}catch{return json({error:"Customer operations migration not applied"},503)}
+ }
+ const whatsappChannelMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/channels\/whatsapp$/i);
+ if(whatsappChannelMatch&&request.method==="PATCH"){
+  if(session.role!=="founder")return json({error:"Only the Founder may configure WhatsApp channels."},403);
+  let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+  const phoneNumberId=String(body.phone_number_id||"").replace(/\D/g,"");
+  if(!/^\d{5,30}$/.test(phoneNumberId))return json({error:"WHATSAPP_PHONE_NUMBER_ID_INVALID"},422);
+  try{
+   const workspace=await env.DB.prepare("SELECT id,status FROM client_workspaces WHERE id=?").bind(whatsappChannelMatch[1]).first();
+   if(!workspace)return json({error:"Customer workspace not found."},404);
+   if(workspace.status!=="active")return json({error:"Activate the customer workspace before connecting WhatsApp."},409);
+   const existing=await env.DB.prepare("SELECT workspace_id FROM workspace_channels WHERE channel='whatsapp' AND provider='meta_whatsapp_cloud' AND external_account_id=? AND workspace_id<>? LIMIT 1").bind(phoneNumberId,workspace.id).first();
+   if(existing)return json({error:"WHATSAPP_PHONE_NUMBER_ALREADY_MAPPED"},409);
+   const secretsReady=Boolean(env.WHATSAPP_APP_SECRET&&env.WHATSAPP_VERIFY_TOKEN);
+   const channelStatus=secretsReady?"testing":"pending_setup";
+   await env.DB.prepare("INSERT INTO workspace_channels(id,workspace_id,channel,provider,external_account_id,credential_reference,status,capabilities_json,last_verified_at) VALUES(?,?, 'whatsapp','meta_whatsapp_cloud',?,'worker_secrets:whatsapp',?,?,NULL) ON CONFLICT(workspace_id,channel) DO UPDATE SET provider=excluded.provider,external_account_id=excluded.external_account_id,credential_reference=excluded.credential_reference,status=excluded.status,capabilities_json=excluded.capabilities_json,last_verified_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(uuid(),workspace.id,phoneNumberId,channelStatus,JSON.stringify(secretsReady?["inbound_pending_verification","human_review"]:["inbound_pending_setup","human_review"])).run();
+   await logEvent(env,{department:"Atendimento",type:"customer.whatsapp_channel_configured",actor_type:"founder",actor_id:session.actor_id,entity_type:"customer_workspace",entity_id:workspace.id,message:"Canal WhatsApp configurado para recepção e revisão humana",payload:{provider:"meta_whatsapp_cloud",phone_number_id_last4:phoneNumberId.slice(-4),secrets_ready:secretsReady,outbound_enabled:false}});
+   return json({ok:true,channel:"whatsapp",provider:"meta_whatsapp_cloud",status:channelStatus,secrets_ready:secretsReady,inbound_enabled:false,outbound_enabled:false,webhook_path:"/api/webhooks/whatsapp"});
+  }catch(error){return json({error:"WHATSAPP_CHANNEL_CONFIGURATION_FAILED",detail:String(error.message||error).slice(0,160)},503)}
  }
  if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -1848,45 +2023,60 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }
   if(url.pathname==="/api/admin/metrics/autonomy"&&request.method==="GET"){
    try{
-    const summary=await env.DB.prepare("WITH active_tasks AS (SELECT t.id,t.created_at,t.status,t.verification_status,t.attempt_count,COALESCE(t.completed_at,(SELECT r3.finished_at FROM task_runs r3 WHERE r3.task_id=t.id ORDER BY r3.started_at DESC,r3.id DESC LIMIT 1)) AS completion_time FROM tasks t WHERE t.archived_at IS NULL) SELECT COUNT(*) AS total_tasks,(SELECT COUNT(*) FROM active_tasks WHERE status='completed' AND completion_time>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')) AS completed,SUM(CASE WHEN verification_status='needs_human_review' THEN 1 ELSE 0 END) AS human_review,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failures,SUM(CASE WHEN attempt_count>1 THEN 1 ELSE 0 END) AS retried,SUM(CASE WHEN status='completed' AND attempt_count>1 THEN 1 ELSE 0 END) AS recovered,(SELECT COUNT(DISTINCT t.id) FROM active_tasks t WHERE t.completion_time>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND t.status='completed' AND t.verification_status='passed' AND EXISTS (SELECT 1 FROM task_runs r WHERE r.task_id=t.id AND r.id=(SELECT r2.id FROM task_runs r2 WHERE r2.task_id=t.id ORDER BY r2.started_at DESC,r2.id DESC LIMIT 1) AND EXISTS (SELECT 1 FROM task_verifications v WHERE v.task_id=t.id AND v.run_id=r.id AND v.verifier_type='independent_agent' AND v.status='passed'))) AS independently_verified,(SELECT COUNT(DISTINCT t.id) FROM active_tasks t WHERE t.completion_time>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND t.status='completed' AND t.verification_status='passed' AND EXISTS (SELECT 1 FROM task_runs r WHERE r.task_id=t.id AND r.id=(SELECT r2.id FROM task_runs r2 WHERE r2.task_id=t.id ORDER BY r2.started_at DESC,r2.id DESC LIMIT 1) AND r.trigger_type='scheduler' AND EXISTS (SELECT 1 FROM task_verifications v WHERE v.task_id=t.id AND v.run_id=r.id AND v.verifier_type='independent_agent' AND v.status='passed')) AND NOT EXISTS (SELECT 1 FROM task_verifications hv WHERE hv.task_id=t.id AND hv.verifier_type='human')) AS autonomously_verified FROM active_tasks WHERE created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").first();
+    const summary=await env.DB.prepare("WITH active_tasks AS (SELECT t.id,t.created_at,t.status,t.verification_status,t.attempt_count,COALESCE(t.completed_at,(SELECT r3.finished_at FROM task_runs r3 WHERE r3.task_id=t.id ORDER BY r3.started_at DESC,r3.id DESC LIMIT 1)) AS completion_time FROM tasks t WHERE t.archived_at IS NULL AND (?=1 OR NOT EXISTS (SELECT 1 FROM agents pa WHERE pa.id=t.agent_id AND pa.code='FOUNDER_ADVISOR'))) SELECT COUNT(*) AS total_tasks,(SELECT COUNT(*) FROM active_tasks WHERE status='completed' AND completion_time>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')) AS completed,SUM(CASE WHEN verification_status='needs_human_review' THEN 1 ELSE 0 END) AS human_review,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failures,SUM(CASE WHEN attempt_count>1 THEN 1 ELSE 0 END) AS retried,SUM(CASE WHEN status='completed' AND attempt_count>1 THEN 1 ELSE 0 END) AS recovered,(SELECT COUNT(DISTINCT t.id) FROM active_tasks t WHERE t.completion_time>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND t.status='completed' AND t.verification_status='passed' AND EXISTS (SELECT 1 FROM task_runs r WHERE r.task_id=t.id AND r.id=(SELECT r2.id FROM task_runs r2 WHERE r2.task_id=t.id ORDER BY r2.started_at DESC,r2.id DESC LIMIT 1) AND EXISTS (SELECT 1 FROM task_verifications v WHERE v.task_id=t.id AND v.run_id=r.id AND v.verifier_type='independent_agent' AND v.status='passed'))) AS independently_verified,(SELECT COUNT(DISTINCT t.id) FROM active_tasks t WHERE t.completion_time>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') AND t.status='completed' AND t.verification_status='passed' AND EXISTS (SELECT 1 FROM task_runs r WHERE r.task_id=t.id AND r.id=(SELECT r2.id FROM task_runs r2 WHERE r2.task_id=t.id ORDER BY r2.started_at DESC,r2.id DESC LIMIT 1) AND r.trigger_type='scheduler' AND EXISTS (SELECT 1 FROM task_verifications v WHERE v.task_id=t.id AND v.run_id=r.id AND v.verifier_type='independent_agent' AND v.status='passed')) AND NOT EXISTS (SELECT 1 FROM task_verifications hv WHERE hv.task_id=t.id AND hv.verifier_type='human')) AS autonomously_verified FROM active_tasks WHERE created_at>=strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").bind(session.role==="founder"?1:0).first();
      const total=Number(summary?.total_tasks||0),completed=Number(summary?.completed||0),retried=Number(summary?.retried||0),recovered=Number(summary?.recovered||0),verified=Number(summary?.independently_verified||0),autonomous=Number(summary?.autonomously_verified||0);
      return json({period_days:30,total_tasks:total,completed,human_review:Number(summary?.human_review||0),failures:Number(summary?.failures||0),retried,recovered,independently_verified:verified,independent_verification_rate:completed?Math.round(verified/completed*10000)/100:null,autonomous_completed:autonomous,autonomy_rate:completed?Math.round(autonomous/completed*10000)/100:null,autonomy_definition:"Completed tasks executed by the scheduler, independently verified as passed on the latest run, with no human verification record.",recovery_rate:retried?Math.round(recovered/retried*10000)/100:null,source:"tasks + latest task_runs + task_verifications",generated_at:new Date().toISOString()});
 
    }catch{return json({error:"Autonomy metrics unavailable"},503)}
   }
-  const taskSummaryQuery="SELECT SUM(CASE WHEN t.status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN t.status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN t.status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN t.status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN t.status='cancelled' THEN 1 ELSE 0 END) AS cancelled,SUM(CASE WHEN t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS blocked,SUM(CASE WHEN t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS waiting FROM tasks t WHERE t.archived_at IS NULL";
+  const taskSummaryQuery="SELECT SUM(CASE WHEN t.status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN t.status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN t.status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN t.status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN t.status='cancelled' THEN 1 ELSE 0 END) AS cancelled,SUM(CASE WHEN t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS blocked,SUM(CASE WHEN t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS waiting FROM tasks t WHERE t.archived_at IS NULL AND (?=1 OR NOT EXISTS (SELECT 1 FROM agents pa WHERE pa.id=t.agent_id AND pa.code='FOUNDER_ADVISOR'))";
   if(url.pathname==="/api/admin/command-center"&&request.method==="GET"){
    try{
     const [taskStats,approvalStats,agentStats,trainingStats,trainingRunStats,schema,migrationRows]=await Promise.all([
-     env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN status='completed' AND verification_status='needs_human_review' THEN 1 ELSE 0 END) AS review_queue,SUM(CASE WHEN status='pending' AND agent_id IS NULL THEN 1 ELSE 0 END) AS unassigned,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS blocked,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND NOT "+dependencyReadySql("p")+") AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS waiting FROM tasks WHERE archived_at IS NULL").first(),
-     env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending FROM human_approvals").first(),
-     env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) AS active,SUM(CASE WHEN status='paused' THEN 1 ELSE 0 END) AS paused FROM agents").first(),
-     env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='draft' THEN 1 ELSE 0 END) AS draft,SUM(CASE WHEN status='approved' OR status='active' THEN 1 ELSE 0 END) AS approved FROM agent_training_modules").first(),
-     env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed FROM agent_training_runs").first(),
+     env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN status='in_progress' THEN 1 ELSE 0 END) AS in_progress,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN status='completed' AND verification_status='needs_human_review' THEN 1 ELSE 0 END) AS review_queue,SUM(CASE WHEN status='pending' AND agent_id IS NULL THEN 1 ELSE 0 END) AS unassigned,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS blocked,SUM(CASE WHEN status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND NOT "+dependencyReadySql("p")+") AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND "+dependencyBlockedSql("p")+") THEN 1 ELSE 0 END) AS waiting FROM tasks WHERE archived_at IS NULL AND (?=1 OR NOT EXISTS (SELECT 1 FROM agents pa WHERE pa.id=tasks.agent_id AND pa.code='FOUNDER_ADVISOR'))").bind(session.role==="founder"?1:0).first(),
+     env.DB.prepare("SELECT SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) AS pending FROM human_approvals WHERE (?='founder' OR payload_json NOT LIKE '%FOUNDER_ADVISOR%')").bind(session.role).first(),
+     env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='active' THEN 1 ELSE 0 END) AS active,SUM(CASE WHEN status='paused' THEN 1 ELSE 0 END) AS paused,SUM(CASE WHEN code<>'FOUNDER_ADVISOR' THEN 1 ELSE 0 END) AS business_total,SUM(CASE WHEN code<>'FOUNDER_ADVISOR' AND status='active' THEN 1 ELSE 0 END) AS business_active,SUM(CASE WHEN code='FOUNDER_ADVISOR' THEN 1 ELSE 0 END) AS personal_total,SUM(CASE WHEN code='FOUNDER_ADVISOR' AND status='active' THEN 1 ELSE 0 END) AS personal_active FROM agents").first(),
+     env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN m.status='draft' THEN 1 ELSE 0 END) AS draft,SUM(CASE WHEN m.status='approved' OR m.status='active' THEN 1 ELSE 0 END) AS approved FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id WHERE (?=1 OR a.code<>'FOUNDER_ADVISOR')").bind(session.role==="founder"?1:0).first(),
+     env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN r.status='failed' THEN 1 ELSE 0 END) AS failed FROM agent_training_runs r JOIN agents a ON a.id=r.agent_id WHERE (?=1 OR a.code<>'FOUNDER_ADVISOR')").bind(session.role==="founder"?1:0).first(),
      env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all(),
      env.DB.prepare("SELECT migration_id FROM d1_migrations").all()
     ]);
+    const founderView=session.role==="founder";
+    const businessTotal=Number(agentStats?.business_total||0),businessActive=Number(agentStats?.business_active||0);
+    const agentSummary=founderView
+      ? {total:Number(agentStats?.total||0),active:Number(agentStats?.active||0),paused:Number(agentStats?.paused||0),business_total:businessTotal,business_active:businessActive,personal_total:Number(agentStats?.personal_total||0),personal_active:Number(agentStats?.personal_active||0),business_roster_expected:12,personal_roster_expected:1,total_roster_expected:13}
+      : {total:businessTotal,active:businessActive,paused:Math.max(0,businessTotal-businessActive),business_total:businessTotal,business_active:businessActive,personal_total:0,personal_active:0,business_roster_expected:12,personal_roster_expected:0,total_roster_expected:12};
     const tables=new Set((schema.results||[]).map(row=>String(row.name)));
     const mediaMigrationReady=tables.has("media_library_assets")&&tables.has("media_asset_analyses")&&tables.has("media_asset_drafts");
     const mediaGenerationJobsReady=tables.has("media_generation_jobs");
     const mediaBucket=resolveMediaBucket(env);
-    const mediaStorageReady=mediaMigrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function");
+    const mediaStorageReady=mediaMigrationReady&&Boolean(mediaBucket&&typeof mediaBucket.createMultipartUpload==="function"&&typeof mediaBucket.get==="function"&&typeof mediaBucket.delete==="function")&&(!isBackblazeB2Active(env)||(b2StorageUsageVerified(env)&&tables.has("b2_storage_write_locks")));
     const mediaAssets=mediaMigrationReady?await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='stored' THEN 1 ELSE 0 END) AS stored,SUM(CASE WHEN status='quarantined' THEN 1 ELSE 0 END) AS quarantined FROM media_library_assets").first():{total:0,stored:0,quarantined:0};
     const mediaJobStatuses=mediaGenerationJobsReady?await env.DB.prepare("SELECT status,COUNT(*) AS total FROM media_generation_jobs GROUP BY status").all():{results:[]};
+    const [audioTranscribeTool,audioTranscribeGrants,audioTranscribeUnexpectedGrants,audioSynthesisTool,audioSynthesisProducerGrants,audioSynthesisUnexpectedGrants]=await Promise.all([
+     env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='audio.transcribe' AND enabled=1").first(),
+     env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions p JOIN agents a ON a.id=p.agent_id WHERE p.tool_key='audio.transcribe' AND p.permission='allow' AND p.enabled=1 AND a.code IN ('SCOUT','RESEARCH','ANALYST','PRODUCER')").first(),
+     env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions p JOIN agents a ON a.id=p.agent_id WHERE p.tool_key='audio.transcribe' AND p.enabled=1 AND (p.permission<>'allow' OR a.code NOT IN ('SCOUT','RESEARCH','ANALYST','PRODUCER'))").first(),
+     env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='audio.synthesize' AND enabled=1").first(),
+     env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions p JOIN agents a ON a.id=p.agent_id WHERE p.tool_key='audio.synthesize' AND p.permission='allow' AND p.enabled=1 AND a.code='PRODUCER'").first(),
+     env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions p JOIN agents a ON a.id=p.agent_id WHERE p.tool_key='audio.synthesize' AND p.enabled=1 AND (p.permission<>'allow' OR a.code<>'PRODUCER')").first()
+    ]);
+    const audioReadiness={transcription_catalog_ready:Number(audioTranscribeTool?.total||0)===1&&Number(audioTranscribeGrants?.total||0)===4&&Number(audioTranscribeUnexpectedGrants?.total||0)===0,transcription_enabled_grants:Number(audioTranscribeGrants?.total||0),transcription_unexpected_grants:Number(audioTranscribeUnexpectedGrants?.total||0),synthesis_catalog_ready:Number(audioSynthesisTool?.total||0)===1&&Number(audioSynthesisProducerGrants?.total||0)===1&&Number(audioSynthesisUnexpectedGrants?.total||0)===0,synthesis_producer_grants:Number(audioSynthesisProducerGrants?.total||0),synthesis_unexpected_grants:Number(audioSynthesisUnexpectedGrants?.total||0),provider_calls_enabled:false};
     const zaiEligible=new Set([
      ...eligibleProviders(env,"standard",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"fast",lane)),
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
     const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));
-    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs","0037_free_audio_transcription","0038_free_audio_synthesis","0039_disable_paid_gemini_tts","0040_restore_free_gemini_tts","0041_platform_service_catalog","0042_openrouter_free_request_guard"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
+    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs","0037_free_audio_transcription","0038_free_audio_synthesis","0039_disable_paid_gemini_tts","0040_restore_free_gemini_tts","0041_platform_service_catalog","0042_openrouter_free_request_guard","0043_audio_synthesis_catalog_reconciliation","0044_whatsapp_inbound_webhook","0045_b2_storage_write_lock","0046_founder_advisor_manual_only"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
-     agents:{total:Number(agentStats?.total||0),active:Number(agentStats?.active||0),paused:Number(agentStats?.paused||0),roster_expected:13},
+     agents:agentSummary,
      tasks:{pending:Number(taskStats?.pending||0),in_progress:Number(taskStats?.in_progress||0),failed:Number(taskStats?.failed||0),review_queue:Number(taskStats?.review_queue||0),unassigned:Number(taskStats?.unassigned||0),blocked:Number(taskStats?.blocked||0),waiting:Number(taskStats?.waiting||0)},
      approvals:{pending:Number(approvalStats?.pending||0)},
      training:{modules:Number(trainingStats?.total||0),draft:Number(trainingStats?.draft||0),approved:Number(trainingStats?.approved||0),failed_runs:Number(trainingRunStats?.failed||0)},
-     media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured",total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),generation_jobs_ready:mediaGenerationJobsReady,generation_jobs_by_status:Object.fromEntries((mediaJobStatuses.results||[]).map(row=>[row.status,Number(row.total||0)])),provider_calls_enabled:false,r2_binding_present:Boolean(env.MEDIA_BUCKET)},
+     media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured",storage_usage_verified:b2StorageUsageVerified(env),total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),generation_jobs_ready:mediaGenerationJobsReady,generation_jobs_by_status:Object.fromEntries((mediaJobStatuses.results||[]).map(row=>[row.status,Number(row.total||0)])),provider_calls_enabled:false,r2_binding_present:Boolean(env.MEDIA_BUCKET)},
+     audio:audioReadiness,
      providers:{zai:{configured:Boolean(env.ZAI_API_KEY),execution_enabled:zaiEligible,standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash"}},
      database:{applied_migration_count:appliedMigrations.size,pending_migrations:pendingMigrations,production_migrations_blocked:pendingMigrations.length>0}
     });
@@ -1896,8 +2086,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   try{
    const [leads,taskSummary,agents,conversations]=await Promise.all([
     env.DB.prepare("SELECT status,COUNT(*) AS total FROM leads GROUP BY status").all(),
-    env.DB.prepare(taskSummaryQuery).first(),
-    env.DB.prepare("SELECT COUNT(*) AS total FROM agents WHERE status='active'").first(),
+    env.DB.prepare(taskSummaryQuery).bind(session.role==="founder"?1:0).first(),
+    env.DB.prepare("SELECT COUNT(*) AS total FROM agents WHERE status='active' AND (?=1 OR code<>'FOUNDER_ADVISOR')").bind(session.role==="founder"?1:0).first(),
     env.DB.prepare("SELECT COUNT(*) AS total FROM ai_conversations WHERE status='open'").first()
    ]);
    const leadCounts=Object.fromEntries((leads.results||[]).map(x=>[x.status,Number(x.total)]));
@@ -1907,13 +2097,13 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/agents"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").all();const agents=(r.results||[]).map(agent=>{const operatingProfile=getAgentOperatingProfile(agent.code);const storedProvider=String(agent.model_provider||"").trim().toLowerCase();const provider=["gemini","zai","openrouter"].includes(storedProvider)?storedProvider:"gemini";const executionChannel=resolveExecutionChannel({agentCode:agent.code,modelClass:operatingProfile.model_class});const taskClass=executionChannel==="advanced"?"complex":"fast";const preferredModel=getProviderModel(env,provider,taskClass,executionChannel);const eligible=eligibleProviders(env,executionChannel,MODEL_REGISTRY,(candidate,lane)=>getProviderModel(env,candidate,lane==="advanced"?"complex":"fast",lane));const effectiveProvider=eligible.includes(provider)?provider:providerFallbackOrder(provider).find(candidate=>eligible.includes(candidate))||null;const effectiveModel=effectiveProvider?getProviderModel(env,effectiveProvider,taskClass,executionChannel):null;return {...agent,model_provider:provider,model_id:preferredModel||agent.model_id,operating_profile:getAgentOperatingProfile(agent.code),effective_provider:effectiveProvider,effective_model:effectiveModel||preferredModel||agent.model_id,effective_model_channel:executionChannel,effective_model_ready:Boolean(effectiveProvider)}});return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT id,code,name,department,purpose,brain,status,model_provider,model_id,skills_json,instructions,created_at FROM agents WHERE (?=1 OR code<>'FOUNDER_ADVISOR') ORDER BY CASE brain WHEN 'mother' THEN 0 WHEN 'third' THEN 1 ELSE 2 END, name").bind(session.role==="founder"?1:0).all();const agents=(r.results||[]).map(agent=>{const operatingProfile=getAgentOperatingProfile(agent.code);const storedProvider=String(agent.model_provider||"").trim().toLowerCase();const provider=["gemini","zai","openrouter"].includes(storedProvider)?storedProvider:"gemini";const executionChannel=resolveExecutionChannel({agentCode:agent.code,modelClass:operatingProfile.model_class});const taskClass=executionChannel==="advanced"?"complex":"fast";const preferredModel=getProviderModel(env,provider,taskClass,executionChannel);const eligible=eligibleProviders(env,executionChannel,MODEL_REGISTRY,(candidate,lane)=>getProviderModel(env,candidate,lane==="advanced"?"complex":"fast",lane));const effectiveProvider=eligible.includes(provider)?provider:providerFallbackOrder(provider).find(candidate=>eligible.includes(candidate))||null;const effectiveModel=effectiveProvider?getProviderModel(env,effectiveProvider,taskClass,executionChannel):null;return {...agent,model_provider:provider,model_id:preferredModel||agent.model_id,operating_profile:getAgentOperatingProfile(agent.code),effective_provider:effectiveProvider,effective_model:effectiveModel||preferredModel||agent.model_id,effective_model_channel:executionChannel,effective_model_ready:Boolean(effectiveProvider)}});return json({agents})}catch{return json({error:"Workspace migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/documents"&&request.method==="GET"){
   try{
    const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit"))||50));
    const offset=Math.max(0,Number(url.searchParams.get("offset"))||0);
-   const r=await env.DB.prepare("SELECT d.id,d.title,d.format,d.content_length,d.content_hash,d.task_id,d.agent_id,a.code AS agent_code,a.name AS agent_name,d.created_at FROM documents d LEFT JOIN agents a ON a.id=d.agent_id ORDER BY d.created_at DESC LIMIT ? OFFSET ?").bind(limit,offset).all();
+   const r=await env.DB.prepare("SELECT d.id,d.title,d.format,d.content_length,d.content_hash,d.task_id,d.agent_id,a.code AS agent_code,a.name AS agent_name,d.created_at FROM documents d LEFT JOIN agents a ON a.id=d.agent_id WHERE (?=1 OR (COALESCE(a.code,'')<>'FOUNDER_ADVISOR' AND NOT EXISTS (SELECT 1 FROM tasks t JOIN agents ta ON ta.id=t.agent_id WHERE t.id=d.task_id AND ta.code='FOUNDER_ADVISOR'))) ORDER BY d.created_at DESC LIMIT ? OFFSET ?").bind(session.role==="founder"?1:0,limit,offset).all();
    return json({documents:r.results||[],limit,offset});
   }catch{return json({error:"Document storage migration not applied"},503)}
  }
@@ -1932,7 +2122,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  }
  if(documentMatch&&request.method==="GET"){
   try{
-   const document=await env.DB.prepare("SELECT d.id,d.title,d.format,d.content,d.content_length,d.content_hash,d.task_id,d.agent_id,a.code AS agent_code,a.name AS agent_name,d.created_at FROM documents d LEFT JOIN agents a ON a.id=d.agent_id WHERE d.id=?").bind(documentMatch[1]).first();
+   const document=await env.DB.prepare("SELECT d.id,d.title,d.format,d.content,d.content_length,d.content_hash,d.task_id,d.agent_id,a.code AS agent_code,a.name AS agent_name,d.created_at FROM documents d LEFT JOIN agents a ON a.id=d.agent_id WHERE d.id=? AND (?=1 OR (COALESCE(a.code,'')<>'FOUNDER_ADVISOR' AND NOT EXISTS (SELECT 1 FROM tasks t JOIN agents ta ON ta.id=t.agent_id WHERE t.id=d.task_id AND ta.code='FOUNDER_ADVISOR')))").bind(documentMatch[1],session.role==="founder"?1:0).first();
    if(!document)return json({error:"Document not found"},404);
    return json({document});
   }catch{return json({error:"Document storage migration not applied"},503)}
@@ -1940,8 +2130,9 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
   try{
    const includeArchived=session.role==="founder"&&url.searchParams.get("include_archived")==="true";
-   const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,t.archived_at,t.archived_by,t.archive_reason,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") AS pending_dependencies,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") AS failed_dependencies,CASE WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") THEN 'blocked' WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") THEN 'waiting' ELSE 'ready' END AS dependency_state,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE (?=1 OR t.archived_at IS NULL) ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").bind(includeArchived?1:0).all();
-   const summary=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM tasks WHERE verification_status='needs_human_review' AND archived_at IS NULL AND status<>'in_progress') AS review_queue_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+")) AS blocked_count,(SELECT COUNT(*) FROM tasks t WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+")) AS waiting_count,(SELECT COUNT(*) FROM tasks WHERE archived_at IS NOT NULL) AS archived_count").first();
+   const personalTaskFilter=session.role==="founder"?"":" AND (a.code IS NULL OR a.code<>'FOUNDER_ADVISOR')";
+   const r=await env.DB.prepare("SELECT t.id,t.title,t.description,t.agent_id,t.priority,t.status,t.verification_status,t.result,t.created_at,t.updated_at,t.attempt_count,t.max_attempts,t.last_error,t.correlation_id,t.acceptance_criteria_json,t.archived_at,t.archived_by,t.archive_reason,(SELECT COUNT(*) FROM task_dependencies d WHERE d.task_id=t.id) AS dependency_count,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") AS pending_dependencies,(SELECT COUNT(*) FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") AS failed_dependencies,CASE WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+") THEN 'blocked' WHEN EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") THEN 'waiting' ELSE 'ready' END AS dependency_state,a.name AS agent_name,(SELECT provider FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_provider,(SELECT model_id FROM task_runs WHERE task_id=t.id ORDER BY started_at DESC LIMIT 1) AS last_model,(SELECT v.result_json FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_result_json,(SELECT v.verifier_type FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verifier_type,(SELECT v.created_at FROM task_verifications v WHERE v.task_id=t.id ORDER BY v.created_at DESC LIMIT 1) AS latest_verification_at FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE (?=1 OR t.archived_at IS NULL)"+personalTaskFilter+" ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,t.created_at DESC LIMIT 200").bind(includeArchived?1:0).all();
+   const summary=await env.DB.prepare("SELECT (SELECT COUNT(*) FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.verification_status='needs_human_review' AND t.archived_at IS NULL AND t.status<>'in_progress'"+personalTaskFilter+") AS review_queue_count,(SELECT COUNT(*) FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+")"+personalTaskFilter+") AS blocked_count,(SELECT COUNT(*) FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.status='pending' AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND "+dependencyBlockedSql("p")+")"+personalTaskFilter+") AS waiting_count,(SELECT COUNT(*) FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.archived_at IS NOT NULL"+personalTaskFilter+") AS archived_count").first();
    return json({tasks:r.results||[],summary:summary||{},can_verify:session.role==="founder",can_archive:session.role==="founder",can_retry:session.role==="founder"});
   }catch{return json({error:"Workspace migration 0019 not applied"},503)}
  }
@@ -2024,6 +2215,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    if(agentId){
     const agent=await env.DB.prepare("SELECT id,code FROM agents WHERE id=? AND status='active'").bind(agentId).first();
     if(!agent)return json({error:"Agent not available"},422);
+    if(String(agent.code||"").toUpperCase()==="FOUNDER_ADVISOR"&&session.role!=="founder")return json({error:"FOUNDER_ADVISOR_FOUNDER_ONLY"},403);
     if(requestedChannel!=="auto"&&!AGENT_CAPABILITY_MATRIX[String(agent.code||"").toUpperCase()]?.includes(requestedChannel))return json({error:"Agent not authorized for channel"},422);
    }
    const id=uuid();
@@ -2035,7 +2227,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(taskMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=String(body.status||"");if(!taskStatuses.includes(status))return json({error:"Invalid task status"},422);
-  try{const r=await env.DB.prepare("UPDATE tasks SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND archived_at IS NULL").bind(status,taskMatch[1]).run();if(!r.meta.changes)return json({error:"Task not found"},404);return json({ok:true})}catch{return json({error:"Unable to update task"},503)}
+  try{const task=await env.DB.prepare("SELECT t.id,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=? AND t.archived_at IS NULL").bind(taskMatch[1]).first();if(!task)return json({error:"Task not found"},404);if(task.code==="FOUNDER_ADVISOR"&&session.role!=="founder")return json({error:"Task not found"},404);const r=await env.DB.prepare("UPDATE tasks SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND archived_at IS NULL").bind(status,taskMatch[1]).run();if(!r.meta.changes)return json({error:"Task not found"},404);return json({ok:true})}catch{return json({error:"Unable to update task"},503)}
  }
  if(url.pathname==="/api/admin/ai/chat"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -2054,7 +2246,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,'user',?)").bind(uuid(),conversationId,message).run();
    const rows=await env.DB.prepare("SELECT role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 16").bind(conversationId).all();
    const history=(rows.results||[]).reverse();
-   const context=await loadApprovedContext(env,"*",taskMessage);
+   const context=await loadApprovedContext(env,"*",taskMessage,"MOTHER");
    const chatChannel=requestedChannel==="auto"?resolveExecutionChannel({agentCode:"MOTHER",title:taskMessage}):resolveExecutionChannel({requestedChannel,agentCode:"MOTHER"});
    const prompt=buildChannelContract(chatChannel,"MOTHER")+"\n\n"+[SYSTEM_PROMPT,"MODO DE TRABALHO SOLICITADO:\n"+planningInstruction,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+taskMessage].join("\n\n");
    validateChannelInput(chatChannel,prompt);
@@ -2069,9 +2261,9 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(!["gemini","zai","openrouter"].includes(requestedProvider))return json({error:"Invalid orchestration provider"},422);
   if(requestedProvider!=="gemini"&&session.role!=="founder")return json({error:"Only the Founder may select a direct non-Gemini provider."},403);
   try{
-   const available=await env.DB.prepare("SELECT id,code,name,department,purpose FROM agents WHERE status='active' ORDER BY department,name").all();
+   const available=await env.DB.prepare("SELECT id,code,name,department,purpose FROM agents WHERE status='active' AND code<>'FOUNDER_ADVISOR' ORDER BY department,name").all();
    const roster=available.results||[];if(!roster.length)return json({error:"Não existem agentes activos"},409);
-   const context=await loadApprovedContext(env,"*",objective),orchestrationChannel="advanced";
+   const context=await loadApprovedContext(env,"*",objective,"MOTHER"),orchestrationChannel="advanced";
    const planShape=JSON.stringify({tasks:[{title:"...",description:"...",agent_code:"...",execution_channel:"auto|standard|advanced",priority:"normal",depends_on:[0],acceptance_criteria:{semantic:["..."]}}]});
    const prompt=buildChannelContract(orchestrationChannel,"MOTHER")+"\n\n"+
     "És a IA Mãe da Pechoty Entertainment. PREPARA UMA PROPOSTA; não cries tarefas nem executes ferramentas. Divide o objectivo em até 8 tarefas concretas, ordenadas por dependência. Usa apenas agent_code da lista de agentes activos. Devolve APENAS JSON válido no formato "+planShape+". Escolhe standard para pesquisa, texto, síntese, classificação e CRM corrente; advanced para código, arquitectura, análise complexa e produção; auto apenas quando a política do agente deve decidir. depends_on contém apenas índices 0-based de tarefas anteriores; nunca criar ciclos. Cada tarefa deve ter 1 a 5 critérios de aceitação semânticos, claros e avaliáveis. Não atribuas operações externas sensíveis como execução automática. O Fundador terá de rever e aprovar esta proposta antes da criação das tarefas. Nenhuma tarefa deve ser criada nesta fase.\nOBJECTIVO: "+objective+"\nCONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt+"\nAGENTES ACTIVOS: "+JSON.stringify(roster.map(a=>({agent_code:a.code,name:a.name,department:a.department,purpose:a.purpose})));
@@ -2096,7 +2288,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     if(!semantic.length)throw new Error("A tarefa "+(index+1)+" não tem critérios semânticos de aceitação.");
     normalizedTasks.push({title,description,agent_code:agent.code,agent_name:agent.name,department:agent.department,priority,execution_channel:executionChannel,depends_on:dependencies,acceptance_criteria:{deterministic:{min_length:80,max_length:12000},semantic}});
    }
-   const payload={kind:"task_plan",plan_version:1,objective,tasks:normalizedTasks.map(({agent_name,department,...task})=>task)},payloadJson=JSON.stringify(payload);
+   const payload={kind:"task_plan",plan_version:1,scope:"company",objective,tasks:normalizedTasks.map(({agent_name,department,...task})=>task)},payloadJson=JSON.stringify(payload);
    if(payloadJson.length>24000)throw new Error("O plano excede o limite de segurança para revisão. Reduza o âmbito.");
    const approvalId=uuid(),approvalTitle=("Plano de tarefas: "+objective).slice(0,180),payloadHash=await tokenHash("sensitive"+String.fromCharCode(10)+approvalTitle+String.fromCharCode(10)+payloadJson),expires=new Date(Date.now()+24*60*60*1000).toISOString();
    await env.DB.batch([
@@ -2115,7 +2307,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(status!==null&&!["active","paused"].includes(status))return json({error:"Invalid agent status"},422);
   if(provider!==null&&!["gemini","zai","openrouter"].includes(provider))return json({error:"Invalid model provider"},422);
   if(provider!==null&&session.role!=="founder")return json({error:"Only the Founder may change an agent model provider."},403);
-  try{const current=await env.DB.prepare("SELECT id,status,model_provider,model_id,instructions,skills_json FROM agents WHERE id=?").bind(agentMatch[1]).first();if(!current)return json({error:"Agent not found"},404);
+  try{const current=await env.DB.prepare("SELECT id,code,status,model_provider,model_id,instructions,skills_json FROM agents WHERE id=?").bind(agentMatch[1]).first();if(!current)return json({error:"Agent not found"},404);if(current.code==="FOUNDER_ADVISOR"&&session.role!=="founder")return json({error:"Agent not found"},404);
    await env.DB.prepare("UPDATE agents SET status=?,model_provider=?,model_id=?,instructions=?,skills_json=?,updated_by='founder',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status||current.status,provider||current.model_provider,model||current.model_id,instructions===null?current.instructions:instructions,skills===null?current.skills_json:skills,agentMatch[1]).run();
    await logEvent(env,{department:"Direcção",type:"agent.updated",actor_type:"founder",entity_type:"agent",entity_id:agentMatch[1],message:"Configuração do agente actualizada"});
    return json({ok:true});
@@ -2124,7 +2316,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
 
  if(url.pathname==="/api/admin/agents"&&request.method==="POST")return json({error:"ROSTER_LOCKED",message:"A Pechoty mantém 12 agentes empresariais e um especialista pessoal separado. A criação genérica de agentes continua desactivada."},403);
   if(url.pathname==="/api/admin/approvals"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT h.id,h.action_type,h.title,CASE WHEN ?='founder' THEN h.payload_json ELSE NULL END AS payload_json,h.status,h.requested_by,h.decided_by,h.decision_note,h.created_at,h.decided_at,i.expires_at,CASE WHEN i.payload_hash IS NULL THEN 'legacy_unbound' WHEN i.expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN 'expired' ELSE 'bound' END AS integrity_status FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id ORDER BY CASE h.status WHEN 'pending' THEN 0 ELSE 1 END,h.created_at DESC LIMIT 100").bind(session.role).all();return json({approvals:r.results||[]})}catch{return json({error:"Approvals migration not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT h.id,h.action_type,h.title,CASE WHEN ?='founder' THEN h.payload_json ELSE NULL END AS payload_json,h.status,h.requested_by,h.decided_by,h.decision_note,h.created_at,h.decided_at,i.expires_at,CASE WHEN i.payload_hash IS NULL THEN 'legacy_unbound' WHEN i.expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN 'expired' ELSE 'bound' END AS integrity_status FROM human_approvals h LEFT JOIN approval_integrity i ON i.approval_id=h.id WHERE (?='founder' OR h.payload_json NOT LIKE '%FOUNDER_ADVISOR%') ORDER BY CASE h.status WHEN 'pending' THEN 0 ELSE 1 END,h.created_at DESC LIMIT 100").bind(session.role,session.role).all();return json({approvals:r.results||[]})}catch{return json({error:"Approvals migration not applied"},503)}
  }
  if(url.pathname==="/api/admin/approvals"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -2161,6 +2353,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     if(isTaskPlanApproval&&status==="approved"){
      let planPayload;try{planPayload=JSON.parse(approval.payload_json||"{}")}catch{return json({error:"O conteúdo do plano não é JSON válido."},409)}
      if(!planPayload||planPayload.plan_version!==1||typeof planPayload.objective!=="string"||!planPayload.objective.trim()||!Array.isArray(planPayload.tasks)||!planPayload.tasks.length||planPayload.tasks.length>8)return json({error:"A estrutura do plano é inválida. Não foram criadas tarefas."},409);
+     if(planPayload.tasks.some(item=>String(item?.agent_code||"").trim().toUpperCase()==="FOUNDER_ADVISOR"))return json({error:"FOUNDER_ADVISOR_PERSONAL_SCOPE_REQUIRES_FOUNDER_DIRECT_TASK"},409);
      const agentsResult=await env.DB.prepare("SELECT id,code,name,department FROM agents WHERE status='active'").all(),activeAgents=agentsResult.results||[],prepared=[];
      for(let index=0;index<planPayload.tasks.length;index++){
       const item=planPayload.tasks[index];
@@ -2209,7 +2402,9 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    }catch(error){await logEvent(env,{type:"approval.decision_failed",message:"Falha ao registar decisão de aprovação",payload:{error:String(error.message||error).slice(0,300)}}).catch(()=>{});return json({error:"Unable to record decision",detail:String(error.message||error).slice(0,300)},503)}
   }
  if(url.pathname==="/api/admin/department-messages"&&request.method==="GET"){
-  const department=url.searchParams.get("department")||"";try{const r=department?await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id WHERE m.department=? ORDER BY m.created_at DESC LIMIT 100").bind(department).all():await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id ORDER BY m.created_at DESC LIMIT 100").all();return json({messages:r.results||[]})}catch{return json({error:"Department messaging migration not applied"},503)}
+  const department=url.searchParams.get("department")||"";
+  if(session.role!=="founder"&&department==="Fundador")return json({messages:[]});
+  try{const r=await env.DB.prepare("SELECT m.id,m.department,m.sender_agent_id,m.recipient_agent_id,m.task_id,m.message,m.created_at,a.name AS sender_name FROM department_messages m LEFT JOIN agents a ON a.id=m.sender_agent_id WHERE (?='' OR m.department=?) AND (?=1 OR m.department<>'Fundador') ORDER BY m.created_at DESC LIMIT 100").bind(department,department,session.role==="founder"?1:0).all();return json({messages:r.results||[]})}catch{return json({error:"Department messaging migration not applied"},503)}
  }
 
 
@@ -2221,7 +2416,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  }
 
  if(url.pathname==="/api/admin/events"&&request.method==="GET"){
-  try{const r=await env.DB.prepare("SELECT id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,created_at FROM operational_events WHERE event_type NOT IN ('architecture.initialized') AND event_type NOT LIKE 'integration.test_%' ORDER BY created_at DESC LIMIT 60").all();return json({events:r.results||[]})}catch{return json({error:"Operational migration 0003 not applied"},503)}
+  try{const r=await env.DB.prepare("SELECT id,department,event_type,actor_type,actor_id,entity_type,entity_id,message,created_at FROM operational_events e WHERE event_type NOT IN ('architecture.initialized') AND event_type NOT LIKE 'integration.test_%' AND (?=1 OR (e.department<>'Fundador' AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.id=e.actor_id AND a.code='FOUNDER_ADVISOR') AND NOT EXISTS (SELECT 1 FROM tasks t JOIN agents a ON a.id=t.agent_id WHERE e.entity_type='task' AND t.id=e.entity_id AND a.code='FOUNDER_ADVISOR') AND NOT EXISTS (SELECT 1 FROM agent_training_modules m JOIN agents a ON a.id=m.agent_id WHERE e.entity_type='agent_training_module' AND m.id=e.entity_id AND a.code='FOUNDER_ADVISOR'))) ORDER BY created_at DESC LIMIT 60").bind(session.role==="founder"?1:0).all();return json({events:r.results||[]})}catch{return json({error:"Operational migration 0003 not applied"},503)}
  }
  if(url.pathname==="/api/admin/integrations/test"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -2236,63 +2431,24 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   let providerTestAccessMode=null;
   try{
    if(provider==="backblaze_b2"){
+    if(session.role!=="founder")return json({error:"B2_AUDIT_FOUNDER_ONLY"},403);
     if(!hasBackblazeB2Config(env))return json({error:"BACKBLAZE_B2_NOT_CONFIGURED",detail:"As credenciais S3 compatíveis do B2 não estão completas."},503);
-    const asset=await env.DB.prepare("SELECT id,object_key,status FROM media_library_assets WHERE status IN ('stored','pending_upload') ORDER BY CASE status WHEN 'stored' THEN 0 ELSE 1 END,created_at DESC LIMIT 1").first();
-    if(!asset)return json({error:"B2_TEST_ASSET_REQUIRED",detail:"Não existe um objecto registado para determinar o prefixo permitido para o teste temporário de escrita."},409);
+    const usage=await getB2VersionedStorageUsage(env);
+    const asset=await env.DB.prepare("SELECT id,object_key,size_bytes,status FROM media_library_assets WHERE status='stored' ORDER BY created_at DESC LIMIT 1").first();
+    if(!asset)return json({error:"B2_READ_ONLY_TEST_ASSET_REQUIRED",detail:"Não existe um activo guardado para validar a leitura autenticada. O inventário de versões foi concluído.",version_inventory:usage},409);
     const bucket=createBackblazeB2Adapter(env);
-    const sourceKey=String(asset.object_key||"");
-    const slash=sourceKey.lastIndexOf("/");
-    const prefix=slash>=0?sourceKey.slice(0,slash+1):"";
-    const putKey=prefix+".pechoty-put-check-"+crypto.randomUUID()+".txt";
-    const multipartKey=prefix+".pechoty-multipart-check-"+crypto.randomUUID()+".txt";
-    const abortKey=prefix+".pechoty-abort-check-"+crypto.randomUUID()+".tmp";
-    const payload="PECHOTY_B2_READ_WRITE_DELETE_CHECK";
-    const payloadBytes=new TextEncoder().encode(payload);
-    let putCreated=false,multipartCreated=false,upload=null,abortUpload=null;
-    try{
-     await bucket.put(putKey,payloadBytes,{httpMetadata:{contentType:"text/plain"}});
-     putCreated=true;
-     const putHead=await bucket.head(putKey);
-     if(!putHead||putHead.size!==payloadBytes.byteLength)throw new Error("B2_PUT_HEAD_VERIFY_FAILED");
-     const putObject=await bucket.get(putKey);
-     if(!putObject)throw new Error("B2_PUT_GET_VERIFY_MISSING");
-     const putReadBack=new TextDecoder().decode(new Uint8Array(await putObject.arrayBuffer()));
-     if(putReadBack!==payload)throw new Error("B2_PUT_GET_VERIFY_MISMATCH");
-     await bucket.delete(putKey);
-     putCreated=false;
-
-     upload=await bucket.createMultipartUpload(multipartKey,{httpMetadata:{contentType:"text/plain"}});
-     const part=await upload.uploadPart(1,payloadBytes);
-     await upload.complete([{partNumber:1,etag:part.etag}]);
-     upload=null;
-     multipartCreated=true;
-     const multipartHead=await bucket.head(multipartKey);
-     if(!multipartHead||multipartHead.size!==payloadBytes.byteLength)throw new Error("B2_MULTIPART_HEAD_VERIFY_FAILED");
-     const multipartObject=await bucket.get(multipartKey);
-     if(!multipartObject)throw new Error("B2_MULTIPART_GET_VERIFY_MISSING");
-     const multipartReadBack=new TextDecoder().decode(new Uint8Array(await multipartObject.arrayBuffer()));
-     if(multipartReadBack!==payload)throw new Error("B2_MULTIPART_GET_VERIFY_MISMATCH");
-     await bucket.delete(multipartKey);
-     multipartCreated=false;
-
-     abortUpload=await bucket.createMultipartUpload(abortKey,{httpMetadata:{contentType:"text/plain"}});
-     await abortUpload.abort();
-     abortUpload=null;
-     const diagnostic="PutObject, HeadObject, GetObject, DeleteObject, CreateMultipartUpload, UploadPart, CompleteMultipartUpload e AbortMultipartUpload autorizados; os dois objectos temporários foram lidos e removidos.";
-     await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Diagnóstico Backblaze B2: escrita simples, multipart, leitura e remoção confirmadas",payload:{provider:"backblaze_b2",asset_id:asset.id,simple_put_status:"success",multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",prefix,diagnostic}});
-     return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,simple_put_status:"success",multipart_status:"success",write_status:"success",head_status:"success",read_status:"success",delete_status:"success",abort_status:"success",temporary_objects_removed:true,diagnostic});
-    }catch(error){
-     const cleanupErrors=[];
-     if(upload)await upload.abort().catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
-     if(abortUpload)await abortUpload.abort().catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
-     await bucket.delete(putKey).then(()=>{putCreated=false}).catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
-     await bucket.delete(multipartKey).then(()=>{multipartCreated=false}).catch(cleanup=>cleanupErrors.push(String(cleanup?.message||cleanup).slice(0,180)));
-     const detail=String(error?.message||error).slice(0,400);
-     const diagnosis=/InvalidAccessKeyId|Malformed Access Key Id/i.test(detail)?"O B2 rejeitou o identificador da chave. Confirme que B2_KEY_ID contém o ID de uma Application Key criada manualmente para a API S3; a chave principal da conta não é aceite. Não partilhe a chave secreta.":/PUT_OBJECT_FAILED:403|UPLOAD_PART_FAILED:403|CREATE_MULTIPART_FAILED:403|COMPLETE_MULTIPART_FAILED:403|ABORT_MULTIPART_FAILED:403/i.test(detail)?"A chave não tem permissão writeFiles para o bucket e prefixo deste ficheiro. Essa permissão inclui criação, envio, conclusão e cancelamento de envios multipart.":/GET_OBJECT_FAILED:403|HEAD_OBJECT_FAILED:403/i.test(detail)?"A chave não tem permissão readFiles para consultar metadados e descarregar o conteúdo do ficheiro.":/DELETE_OBJECT_FAILED:403/i.test(detail)?"A chave necessita das permissões writeFiles e deleteFiles para remover objectos pela API S3 compatível.":/SignatureDoesNotMatch/i.test(detail)?"A assinatura AWS V4 foi rejeitada. Confirme o B2_KEY_ID, a chave de aplicação, a região e o endpoint configurado.":"O teste completo de armazenamento falhou. Verifique o código B2 apresentado e as permissões da Application Key.";
-     const temporaryObjectsRemoved=!putCreated&&!multipartCreated&&cleanupErrors.length===0;
-     await logEvent(env,{department:"Sistema",type:"integration.test_failed",message:"Diagnóstico Backblaze B2 falhou",payload:{provider:"backblaze_b2",asset_id:asset.id,error:detail,diagnosis,prefix,cleanup_errors:cleanupErrors,temporary_objects_removed:temporaryObjectsRemoved,multipart_sessions_closed:!upload&&!abortUpload}}).catch(()=>{});
-     return json({ok:false,provider:"backblaze_b2",error:"B2 diagnostic failed",detail,diagnosis,temporary_objects_removed:temporaryObjectsRemoved,multipart_sessions_closed:!upload&&!abortUpload,cleanup_errors:cleanupErrors},502);
-    }
+    const head=await bucket.head(String(asset.object_key||""));
+    if(!head||Number(head.size)!==Number(asset.size_bytes))throw new Error("B2_READ_ONLY_HEAD_MISMATCH");
+    const object=await bucket.get(String(asset.object_key||""),{range:{offset:0,length:1}});
+    if(!object)throw new Error("B2_READ_ONLY_GET_MISSING");
+    const sample=new Uint8Array(await object.arrayBuffer());
+    if(sample.byteLength!==1)throw new Error("B2_READ_ONLY_RANGE_READ_FAILED");
+    const accountAttested=b2StorageUsageVerified(env);
+    const capacity=accountAttested?await checkB2StorageHeadroom(env,env.DB,0):{allowed:false,reason:"B2_STORAGE_USAGE_NOT_VERIFIED"};
+    const guardStatus=!accountAttested?"account_usage_attestation_required":capacity.allowed?"within_free_storage_guard":"blocked_by_storage_guard";
+    const diagnostic="Auditoria read-only: ListObjectVersions percorreu todas as páginas; HeadObject e leitura de um byte de um activo existente foram confirmados. Nenhum objecto foi criado, alterado ou eliminado.";
+    await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Backblaze B2: inventário de versões e leitura autenticada (só leitura)",payload:{provider:"backblaze_b2",asset_id:asset.id,version_inventory_status:"success",version_count:usage.version_count,delete_marker_count:usage.delete_marker_count,bucket_versioned_bytes:usage.total_bytes,inventory_pages:usage.pages,head_status:"success",read_status:"success",write_status:"not_tested",delete_status:"not_tested",account_usage_attested:accountAttested,storage_guard_status:guardStatus,diagnostic}});
+    return json({ok:true,provider:"backblaze_b2",bucket:env.B2_BUCKET_NAME,region:env.B2_REGION,version_inventory_status:"success",version_count:usage.version_count,delete_marker_count:usage.delete_marker_count,bucket_versioned_bytes:usage.total_bytes,inventory_pages:usage.pages,head_status:"success",read_status:"success",write_status:"not_tested",delete_status:"not_tested",account_usage_attested:accountAttested,other_bucket_bytes:accountAttested?Number(env.B2_OTHER_BUCKETS_BYTES):null,storage_guard_status:guardStatus,diagnostic});
    }
    if(provider==="cloudinary"){
     if(!cloudinaryConfigured(env))return json({error:"CLOUDINARY_NOT_CONFIGURED"},503);
@@ -2372,7 +2528,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   }
  }
    const runMatch=url.pathname.match(new RegExp("^/api/admin/tasks/([0-9a-f-]{36})/run$","i"));
-  if(runMatch&&request.method==="POST")return await executeTask(env,runMatch[1],"manual");
+  if(runMatch&&request.method==="POST")return await executeTask(env,runMatch[1],"manual",session.role);
 
 const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]{36})\/versions$/i);
  if(knowledgeVersions&&request.method==="GET"){
@@ -2661,12 +2817,15 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const usage=await env.DB.prepare("SELECT provider,model,channel,SUM(requests_total) AS requests_total,SUM(requests_succeeded) AS requests_succeeded,SUM(requests_failed) AS requests_failed,SUM(input_characters) AS input_characters,SUM(output_characters) AS output_characters,SUM(input_tokens_reported) AS input_tokens_reported,SUM(output_tokens_reported) AS output_tokens_reported,SUM(total_tokens_reported) AS total_tokens_reported,SUM(usage_reports) AS usage_reports,MAX(updated_at) AS updated_at FROM provider_usage_daily WHERE usage_date>=date('now','-29 days') GROUP BY provider,model,channel ORDER BY requests_total DESC LIMIT 30").all();
    providerUsage={status:"available",window_days:30,rows:usage.results||[],cost_estimates:"not_available",remaining_quota:"not_available"};
   }catch{}
-  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane),openrouterQuota),agent_capabilities:AGENT_CAPABILITY_MATRIX,agent_tool_capabilities:AGENT_TOOL_CAPABILITY_MATRIX,model_registry:getModelRegistrySnapshot(env),provider_usage:providerUsage});
+  const agentCapabilities={...AGENT_CAPABILITY_MATRIX},agentToolCapabilities={...AGENT_TOOL_CAPABILITY_MATRIX};
+  if(session.role!=="founder"){delete agentCapabilities.FOUNDER_ADVISOR;delete agentToolCapabilities.FOUNDER_ADVISOR;}
+  return json({mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane),openrouterQuota),agent_capabilities:agentCapabilities,agent_tool_capabilities:agentToolCapabilities,model_registry:getModelRegistrySnapshot(env),provider_usage:providerUsage});
  }
  if(url.pathname==="/api/admin/integrations/notion/test"&&request.method==="POST"){
+  if(session.role!=="founder")return json({error:"NOTION_ACCESS_FOUNDER_ONLY"},403);
   try{
    const result=await testNotionConnection(env);
-   await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Notion: ligação autenticada e leitura de identidade confirmadas",payload:{provider:"notion",capability:"read_only_search",writes_enabled:false}});
+   await logEvent(env,{department:"Sistema",type:"integration.test_succeeded",message:"Notion: ligação autenticada e identidade da integração confirmadas",payload:{provider:"notion",capability:"read_only_search_and_page_content",writes_enabled:false}});
    return json({ok:true,provider:"notion",bot_name:result.bot_name,capability:result.capability,writes_enabled:false});
   }catch(error){
    const detail=String(error?.message||error).slice(0,180);
@@ -2675,12 +2834,24 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   }
  }
  if(url.pathname==="/api/admin/integrations/notion/search"&&request.method==="GET"){
+  if(session.role!=="founder")return json({error:"NOTION_ACCESS_FOUNDER_ONLY"},403);
   try{
    const result=await searchNotion(env,url.searchParams.get("q")||"");
    return json(result);
   }catch(error){
    const detail=String(error?.message||error).slice(0,180);
    return json({error:detail==="NOTION_NOT_CONFIGURED"?detail:"NOTION_SEARCH_FAILED",detail},503);
+  }
+ }
+ const notionPageMatch=url.pathname.match(/^\/api\/admin\/integrations\/notion\/pages\/([0-9a-f-]{36})$/i);
+ if(notionPageMatch&&request.method==="GET"){
+  if(session.role!=="founder")return json({error:"NOTION_ACCESS_FOUNDER_ONLY"},403);
+  try{
+   return json(await readNotionPage(env,notionPageMatch[1]));
+  }catch(error){
+   const detail=String(error?.message||error).slice(0,180);
+   const status=detail==="NOTION_NOT_CONFIGURED"?503:detail==="NOTION_PAGE_ID_INVALID"?422:detail==="NOTION_PAGE_NOT_FOUND"||detail.startsWith("NOTION_404_")?404:detail.startsWith("NOTION_401_")||detail.startsWith("NOTION_403_")?403:503;
+   return json({error:detail.startsWith("NOTION_")?detail:"NOTION_PAGE_READ_FAILED",detail,writes_enabled:false},status);
   }
  }
  if(url.pathname==="/api/admin/integrations/catalog"&&request.method==="GET"){
@@ -2699,7 +2870,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
   for(const item of tests.results||[]){
    let payload={};try{payload=JSON.parse(item.payload_json||"{}")}catch{}
    const provider=String(payload.provider||"").toLowerCase();
-   if(provider&&!latest[provider]){const b2Checks=["simple_put_status","multipart_status","write_status","head_status","read_status","delete_status","abort_status"];const b2Complete=provider!=="backblaze_b2"||b2Checks.every(key=>payload[key]==="success");const status=item.event_type==="integration.test_failed"?"failed":provider==="backblaze_b2"?(b2Complete?"success":"partial"):"success";latest[provider]={status,tested_at:item.created_at,access_mode:String(payload.access_mode||"").toLowerCase()||null,diagnostic:provider==="backblaze_b2"&&!b2Complete?"Teste parcial: apenas uma verificação de armazenamento foi registada. Execute o diagnóstico completo de escrita, multipart, leitura e remoção.":String(payload.diagnostic||payload.diagnosis||payload.error||"").slice(0,220)};}
+   if(provider&&!latest[provider]){const b2Checks=["simple_put_status","multipart_status","write_status","head_status","read_status","delete_status","abort_status"];const b2Complete=provider!=="backblaze_b2"||b2Checks.every(key=>payload[key]==="success");const b2ReadOnlyComplete=provider==="backblaze_b2"&&payload.version_inventory_status==="success"&&payload.head_status==="success"&&payload.read_status==="success"&&payload.write_status==="not_tested"&&payload.delete_status==="not_tested";const status=item.event_type==="integration.test_failed"?"failed":provider==="backblaze_b2"?(b2ReadOnlyComplete?"read_only":b2Complete?"success":"partial"):"success";latest[provider]={status,tested_at:item.created_at,access_mode:String(payload.access_mode||"").toLowerCase()||null,diagnostic:provider==="backblaze_b2"&&!b2Complete&&!b2ReadOnlyComplete?"Auditoria parcial: inventário de versões ou leitura autenticada não concluídos.":String(payload.diagnostic||payload.diagnosis||payload.error||"").slice(0,220)};}
   }
   let healthStorageStatus="migration_required",healthRows={results:[]};
   try{
@@ -2724,28 +2895,45 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    let state=keylessProvider?(circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":keylessTested?"KEYLESS · TESTADO · OPERACIONAL":keylessFailed?"KEYLESS · TESTADO · INDISPONÍVEL":accountKeyTested?"CHAVE DE CONTA TESTADA · KEYLESS PENDENTE":"KEYLESS · DISPONÍVEL · TESTE PENDENTE"):!configured?"NÃO CONFIGURADO":planPending?"CONFIGURADO · PLANO GRATUITO POR CONFIRMAR":quotaPending?"CONFIGURADO · QUOTA GRATUITA DO MODELO POR CONFIRMAR":!eligible.has(provider)?"CONFIGURADO · BLOQUEADO POR POLÍTICA":circuitOpen?"CIRCUITO ABERTO · EM RECUPERAÇÃO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · NÃO TESTADO";
    return {configured:keylessProvider?true:configured,execution_enabled:keylessProvider||eligible.has(provider),tested:keylessProvider?keylessTested||keylessFailed||accountKeyTested:Boolean(last),keyless_tested:keylessProvider?keylessTested:false,test_status:keylessProvider?(keylessTested||keylessFailed||accountKeyTested?last.status:"not_tested"):last?.status||"not_tested",tested_at:keylessProvider?(keylessTested||keylessFailed||accountKeyTested?last.tested_at:null):last?.tested_at||null,health,health_storage_status:healthStorageStatus,circuit_open:circuitOpen,state,model_free_quota_confirmed:channels.length>0&&channels.every(item=>item.model_free_quota_confirmed),channels:modelState?.channels||null};
   };
-  const geminiModelTestOptions=[
-      {model:"gemini-3.8-flash",channel:"standard"},
-   {model:"gemini-4-hydrogen",channel:"advanced"}
-  ].map(option=>{
-   const eligible=providerCredentialIsPresent(env,"gemini")&&providerBillingIsFree(env,"gemini")&&modelFreeQuotaIsConfirmed(env,"gemini",option.channel,option.model);
-   return {...option,free_quota_confirmed:modelFreeQuotaIsConfirmed(env,"gemini",option.channel,option.model),eligible,blocked_reason:eligible?null:!providerCredentialIsPresent(env,"gemini")?"GEMINI_API_KEY_MISSING":!providerBillingIsFree(env,"gemini")?"GEMINI_FREE_ONLY_POLICY_NOT_CONFIRMED":"MODEL_FREE_QUOTA_NOT_CONFIRMED"};
-  });
+  const geminiModelTestOptions=buildGeminiModelTestOptions(env);
   const tavilyStatus=status("tavily",Boolean(env.TAVILY_API_KEY));
   const openrouterQuota=await readOpenRouterFreeQuota(env);
+  const whatsappChannelStats=await env.DB.prepare("SELECT COUNT(*) AS mapped,SUM(CASE WHEN c.status='active' THEN 1 ELSE 0 END) AS verified FROM workspace_channels c JOIN client_workspaces w ON w.id=c.workspace_id WHERE c.channel='whatsapp' AND c.provider='meta_whatsapp_cloud' AND w.status='active'").first().catch(()=>({mapped:0,verified:0}));
+  const whatsappSchema=await env.DB.prepare("SELECT 1 AS applied FROM d1_migrations WHERE migration_id='0044_whatsapp_inbound_webhook' LIMIT 1").first().catch(()=>null);
+  const whatsappMigrationApplied=Boolean(whatsappSchema?.applied);
+  const whatsappSecretsReady=Boolean(env.WHATSAPP_APP_SECRET&&env.WHATSAPP_VERIFY_TOKEN);
+  const whatsappVerifiedChannels=Number(whatsappChannelStats?.verified||0);
+  const whatsappExecutionReady=whatsappSecretsReady&&whatsappMigrationApplied&&whatsappVerifiedChannels>0;
+  const whatsappStatus={configured:whatsappSecretsReady,secrets_ready:whatsappSecretsReady,migration_applied:whatsappMigrationApplied,channels_mapped:Number(whatsappChannelStats?.mapped||0),channels_verified:whatsappVerifiedChannels,execution_enabled:whatsappExecutionReady,inbound_enabled:whatsappExecutionReady,outbound_enabled:false,tested:whatsappExecutionReady,test_status:whatsappExecutionReady?"success":"not_tested",state:!whatsappSecretsReady?"NÃO CONFIGURADO · WEBHOOK INACTIVO":!whatsappMigrationApplied?"SCHEMA 0044 PENDENTE · WEBHOOK BLOQUEADO":Number(whatsappChannelStats?.mapped||0)===0?"SECRETS CONFIGURADOS · NENHUM CANAL MAPEADO":whatsappVerifiedChannels===0?"CANAL MAPEADO · À ESPERA DE EVENTO ASSINADO":"TESTADO · RECEPÇÃO DE ENTRADA ACTIVA",mode:"WhatsApp Cloud API · recepção assinada · fila de revisão humana · sem respostas ou envios automáticos",webhook_path:"/api/webhooks/whatsapp",required_secrets:["WHATSAPP_APP_SECRET","WHATSAPP_VERIFY_TOKEN"],required_migration:"0044_whatsapp_inbound_webhook"};
   return json({model_registry:getModelRegistrySnapshot(env),mothership:describeMothershipStatus(env,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane),openrouterQuota),integrations:{
    gemini:{...status("gemini",Boolean(env.GEMINI_API_KEY)),model_test_options:geminiModelTestOptions,default_model:getProviderModel(env,"gemini"),fast_model:getProviderModel(env,"gemini","fast"),complex_model:getProviderModel(env,"gemini","complex"),evaluator_model:getProviderModel(env,"gemini","evaluator")},
    zai:{...status("zai",Boolean(env.ZAI_API_KEY)),default_model:getProviderModel(env,"zai"),standard_model:getProviderModel(env,"zai","fast","standard"),advanced_model:getProviderModel(env,"zai","complex","advanced"),vision_model:env.ZAI_VISION_MODEL||"glm-4.6v-flash",vision_model_free_quota_confirmed:String(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED||"").toLowerCase()==="true"},
    tavily:{...tavilyStatus,keyless_tested:tavilyStatus.keyless_tested,mode:"Tavily Search/Extract keyless; chave de conta apenas com quota gratuita e bloqueio de cobrança confirmados",keyless_available:true,account_key_configured:Boolean(env.TAVILY_API_KEY),free_tier_only:true,free_quota_confirmed:String(env.TAVILY_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",paid_overage_disabled:String(env.TAVILY_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",execution_enabled:true},
-   openrouter:{...status("openrouter",Boolean(env.OPENROUTER_API_KEY)),model:getProviderModel(env,"openrouter"),standard_model:getProviderModel(env,"openrouter","fast","standard"),advanced_model:getProviderModel(env,"openrouter","complex","advanced"),billing_mode:openRouterPolicyValue(env,"OPENROUTER_BILLING_MODE")||"unknown",paid_overage_disabled:openRouterPolicyValue(env,"OPENROUTER_PAID_OVERAGE_DISABLED")==="true",execution_enabled:Boolean(env.OPENROUTER_API_KEY)&&providerBillingIsFree(env,"openrouter")&&modelFreeQuotaIsConfirmed(env,"openrouter","standard",getProviderModel(env,"openrouter","fast","standard"))&&modelDataPolicyIsAllowed(env,"openrouter","standard",getProviderModel(env,"openrouter","fast","standard"))&&openrouterQuota.status==="available"&&openrouterQuota.remaining>0,free_model_daily_requests:openrouterQuota.status==="available"?{status:"available",used:openrouterQuota.used,limit:openrouterQuota.limit,remaining:openrouterQuota.remaining,checked_at:openrouterQuota.checked_at,reset_timezone:"UTC"}:{status:openrouterQuota.status,reason:openrouterQuota.reason||"Quota unavailable"},platform_rate_guard:{daily_limit:40,per_minute_limit:15},model_test_options:[
-    {model:getProviderModel(env,"openrouter","fast","standard"),channel:"standard",eligible:providerCredentialIsPresent(env,"openrouter")&&providerBillingIsFree(env,"openrouter")&&modelFreeQuotaIsConfirmed(env,"openrouter","standard",getProviderModel(env,"openrouter","fast","standard"))&&modelDataPolicyIsAllowed(env,"openrouter","standard",getProviderModel(env,"openrouter","fast","standard")),data_scope:"private",data_policy:"ZDR; fornecedor Decart; sem retenção rotineira/treino de prompts; salvaguardas excepcionais de abuso e legais continuam aplicáveis."},
-    {model:getProviderModel(env,"openrouter","complex","advanced"),channel:"advanced",eligible:false,public_test_allowed:true,data_scope:"public_only",free_price_confirmed:modelFreeQuotaIsConfirmed(env,"openrouter","advanced",getProviderModel(env,"openrouter","complex","advanced")),blocked_reason:"MODEL_DATA_POLICY_NOT_ACCEPTED",data_policy:"NVIDIA Free: pedidos registados para segurança e melhoria do produto. Não usar com informação pessoal ou confidencial."}
-   ]},
-   backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=hasBackblazeB2Config(env),active=!env.MEDIA_BUCKET&&configured;return {provider:"backblaze_b2",configured,active,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · ESCRITA/LEITURA/REMOÇÃO":last?.status==="failed"?"TESTADO · INDISPONÍVEL":last?.status==="partial"?"TESTE PARCIAL · VALIDAÇÃO COMPLETA PENDENTE":active?"B2 PRIMÁRIO · TESTE PENDENTE":"R2 PRIMÁRIO · B2 DISPONÍVEL PARA DIAGNÓSTICO",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Diagnóstico B2 independente ainda não executado."};})(),
+   openrouter:(()=>{
+    const configured=Boolean(env.OPENROUTER_API_KEY);
+    const quota=openrouterQuota||{status:"unavailable",reason:"OPENROUTER_ACCOUNT_QUOTA_NOT_CHECKED"};
+    const freeTierConfirmed=quota.status==="available"&&quota.free_tier===true;
+    const accountBillingMode=quota.free_tier===true?"free":quota.free_tier===false?"not_free_tier":"unknown";
+    const policyBillingMode=openRouterPolicyValue(env,"OPENROUTER_BILLING_MODE")||"unknown";
+    const policyReady=providerBillingIsFree(env,"openrouter");
+    const standardModel=getProviderModel(env,"openrouter","fast","standard");
+    const advancedModel=getProviderModel(env,"openrouter","complex","advanced");
+    const standardEligible=configured&&policyReady&&modelFreeQuotaIsConfirmed(env,"openrouter","standard",standardModel)&&modelDataPolicyIsAllowed(env,"openrouter","standard",standardModel)&&freeTierConfirmed&&Number(quota.remaining||0)>0;
+    const base=status("openrouter",configured);
+    const state=!configured?"NÃO CONFIGURADO":quota.free_tier===false?"CONTA FORA DO FREE TIER · BLOQUEADO":!freeTierConfirmed?"PLANO FREE NÃO CONFIRMADO · BLOQUEADO":!policyReady?"POLÍTICA FREE-ONLY NÃO CONFIRMADA · BLOQUEADO":standardEligible?"FREE TIER CONFIRMADO · QUOTA DISPONÍVEL":"BLOQUEADO POR MODELO OU POLÍTICA";
+    return {...base,model:getProviderModel(env,"openrouter"),standard_model:standardModel,advanced_model:advancedModel,billing_mode:accountBillingMode,policy_billing_mode:policyBillingMode,account_free_tier_confirmed:freeTierConfirmed,paid_overage_disabled:policyReady&&freeTierConfirmed,execution_enabled:standardEligible,state,
+     free_model_daily_requests:quota.status==="available"?{status:"available",used:quota.used,limit:quota.limit,remaining:quota.remaining,checked_at:quota.checked_at,reset_timezone:"UTC"}:{status:quota.status,reason:quota.reason||"Quota unavailable",free_tier:quota.free_tier??null},
+     platform_rate_guard:{daily_limit:40,per_minute_limit:15},
+     model_test_options:[
+      {model:standardModel,channel:"standard",eligible:standardEligible,data_scope:"private",data_policy:"ZDR; fornecedor Decart; sem retenção rotineira/treino de prompts; salvaguardas excepcionais de abuso e legais continuam aplicáveis."},
+      {model:advancedModel,channel:"advanced",eligible:false,public_test_allowed:freeTierConfirmed&&modelFreeQuotaIsConfirmed(env,"openrouter","advanced",advancedModel),data_scope:"public_only",free_price_confirmed:modelFreeQuotaIsConfirmed(env,"openrouter","advanced",advancedModel),blocked_reason:"MODEL_DATA_POLICY_NOT_ACCEPTED",data_policy:"NVIDIA Free: pedidos registados para segurança e melhoria do produto. Não usar com informação pessoal ou confidencial."}
+     ]};
+   })(),
+   backblaze_b2:(()=>{const last=latest.backblaze_b2||null,configured=hasBackblazeB2Config(env),active=isBackblazeB2Active(env),usageVerified=b2StorageUsageVerified(env);return {provider:"backblaze_b2",configured,active,storage_usage_verified:usageVerified,other_bucket_bytes:usageVerified?Number(env.B2_OTHER_BUCKETS_BYTES):null,execution_enabled:configured,write_enabled:configured&&usageVerified,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":!usageVerified?"B2 CONFIGURADO · USO DA CONTA E VERSÕES NÃO AUDITADOS · ESCRITA BLOQUEADA":last?.status==="success"?"TESTADO · ESCRITA/LEITURA/REMOÇÃO":last?.status==="read_only"?"INVENTÁRIO DE VERSÕES E LEITURA TESTADOS · SÓ LEITURA":last?.status==="failed"?"AUDITORIA READ-ONLY · INDISPONÍVEL":last?.status==="partial"?"AUDITORIA PARCIAL · VALIDAÇÃO PENDENTE":active?"B2 PRIMÁRIO · AUDITORIA SÓ LEITURA PENDENTE":"B2 DISPONÍVEL PARA AUDITORIA READ-ONLY",bucket:configured?env.B2_BUCKET_NAME:null,region:configured?env.B2_REGION:null,diagnostic:last?.diagnostic||"Auditoria read-only de versões e leitura pendente."};})(),
    cloudinary:(()=>{const last=latest.cloudinary||null,configured=cloudinaryConfigured(env);return {provider:"cloudinary",configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · SINCRONIZAÇÃO PRIVADA":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · QUOTA LIVE CHECK ANTES DO UPLOAD",mode:"B2 → Cloudinary · authenticated delivery · sem URL pública",usage_check_required:true,free_plan_only:true};})(),
    workers_ai:(()=>{const last=latest.workers_ai||null,configured=Boolean(env.AI&&typeof env.AI.run==="function"),freeConfirmed=String(env.WORKERS_AI_FREE_QUOTA_CONFIRMED||"").toLowerCase()==="true",freePlan=String(env.WORKERS_AI_BILLING_MODE||"").toLowerCase()==="free",noPaidOverage=String(env.WORKERS_AI_PAID_OVERAGE_DISABLED||"").toLowerCase()==="true",policyConfirmed=freeConfirmed&&freePlan&&noPaidOverage;return {provider:"workers_ai",configured,execution_enabled:configured&&policyConfirmed,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,policy_confirmed:policyConfirmed,state:!configured?"BINDING AI NÃO CONFIGURADO":!policyConfirmed?"BINDING PRESENTE · BLOQUEADO ATÉ CONFIRMAR PLANO FREE E LIMITE SEM CUSTOS":"PRONTO PARA TESTE REAL · SEM FALLBACK",model:"@cf/meta/llama-3.1-8b-fast-v2",daily_free_allocation_neurons:10000};})(),
-   whatsapp:{...status("whatsapp",Boolean(env.WHATSAPP_ACCESS_TOKEN&&env.WHATSAPP_PHONE_NUMBER_ID&&env.WHATSAPP_VERIFY_TOKEN)),mode:"Credenciais detectadas; webhook/envio ainda não implementados"},
-   notion:(()=>{const last=latest.notion||null,configured=Boolean(env.NOTION_API_KEY);return {configured,execution_enabled:configured,tested:Boolean(last),test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"TESTADO · OPERACIONAL":last?.status==="failed"?"TESTADO · INDISPONÍVEL":"CONFIGURADO · TESTE PENDENTE",mode:"Pesquisa de páginas autorizadas; modo somente leitura",writes_enabled:false,api_version:"2022-06-28"};})()
+   whatsapp:whatsappStatus,
+   notion:(()=>{const last=latest.notion||null,configured=Boolean(env.NOTION_API_KEY);return {configured,execution_enabled:configured,tested:Boolean(last),identity_tested:last?.status==="success",search_tested:false,page_read_tested:false,test_scope:"identity_only",test_status:last?.status||"not_tested",tested_at:last?.tested_at||null,state:!configured?"NÃO CONFIGURADO":last?.status==="success"?"IDENTIDADE AUTENTICADA · PESQUISA/CONTEÚDO NÃO VALIDADOS":last?.status==="failed"?"TESTE DE IDENTIDADE FALHOU":"CONFIGURADO · TESTE DE IDENTIDADE PENDENTE",mode:"Pesquisa e pré-visualização de conteúdo de páginas autorizadas; somente leitura",writes_enabled:false,api_version:"2022-06-28",page_read_limits:{max_blocks:200,max_depth:2,max_requests:12}};})()
   }});
  }
   const campaignMatch=url.pathname.match(/^\/api\/admin\/traffic\/campaigns\/([0-9a-f-]{36})$/i);

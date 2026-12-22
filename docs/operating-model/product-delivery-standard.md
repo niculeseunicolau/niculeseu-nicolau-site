@@ -96,6 +96,16 @@ Estas regras aplicam-se ao código humano e a todos os agentes:
 9. Não usar o mesmo agente como único produtor e verificador de trabalho de risco elevado.
 10. Nunca simular chamada externa, publicação, venda, pagamento ou teste de integração.
 
+
+
+### Separação de dados do FOUNDER_ADVISOR
+
+- O FOUNDER_ADVISOR é pessoal, não é um 13.º agente empresarial nem uma extensão do orçamento ou CRM da Pechoty.
+- O seu contexto aprovado limita-se a knowledge_items e operational_memory com access_level=restricted e department=Fundador. Não recebe automaticamente registos company ou department.
+- A criação de tarefas para FOUNDER_ADVISOR é exclusiva do Fundador.
+- A orquestração empresarial padrão da IA Mãe exclui FOUNDER_ADVISOR. O Fundador pode criar uma tarefa pessoal directa; qualquer oportunidade empresarial deve ser convertida em pedido de delegação à IA Mãe.
+- O contexto pessoal não é copiado para os agentes empresariais. A partilha exige decisão explícita e um novo registo com âmbito adequado.
+
 ### Perfis e ferramentas
 - A IA Mãe planeia, delega, acompanha e escala; não pode conceder a si própria permissões.
 - Cada ferramenta exige esquema, adaptador real, permissão por agente, classificação de risco, timeout, limites, idempotência, auditoria e teste.
@@ -230,3 +240,37 @@ Se qualquer ponto obrigatório falhar, o estado é EM REVISÃO ou BLOQUEADO, nun
 Qualquer excepção a este padrão precisa de requisito e motivo; risco aceite; âmbito e duração; aprovador; compensações e teste; data de revisão.
 
 Sem esse registo, prevalece este padrão.
+
+## Salvaguarda de armazenamento Backblaze B2
+
+A contagem D1 de activos da aplicação não representa necessariamente o consumo total do bucket: podem existir objectos fora do registo e versões anteriores retidas. Os buckets B2 são versionados; um DELETE pelo nome não remove as versões anteriores. Por isso, antes de cada escrita, o Worker percorre todas as páginas de `ListObjectVersions`, soma o tamanho de todas as versões, reconcilia os activos persistidos e reserva uploads multipart pendentes. Esta operação é uma leitura de inventário (Class C); não cria nem elimina objectos. A escrita permanece bloqueada até `B2_STORAGE_USAGE_VERIFIED=true`, definido pelo Fundador apenas depois de auditar o uso total da conta. O valor `B2_OTHER_BUCKETS_BYTES` representa os bytes usados pelos restantes buckets e é somado ao inventário do bucket Pechoty e às reservas pendentes. Produção e preview mantêm `B2_STORAGE_USAGE_VERIFIED=false` por defeito e `B2_OTHER_BUCKETS_BYTES=0` até essa auditoria; o valor deve ser revisto sempre que outros buckets mudem. O teste de integração B2 é estritamente read-only: inventaria versões e testa HeadObject/leitura parcial; não cria, elimina nem altera objectos. A quota interna de 8 GiB é uma margem adicional, não uma garantia de billing nem um limite imposto pelo fornecedor.
+
+
+
+## 13. Fase 45 — salvaguarda de escrita Backblaze B2
+
+- A leitura do inventário usa ListObjectVersions com paginação e contabiliza versões retidas e marcadores de eliminação.
+- O uso dos restantes buckets da conta é uma atestação separada do Fundador; o valor desconhecido nunca é tratado como zero.
+- A escrita exige B2_STORAGE_USAGE_VERIFIED=true, valor numérico auditado em B2_OTHER_BUCKETS_BYTES e a tabela b2_storage_write_locks.
+- Um lease global, exclusivo e expirável serializa a leitura de capacidade e a reserva inicial de novas escritas. Se a D1, a tabela, o lease ou o inventário não estiverem disponíveis, a operação falha fechada.
+- A reserva pending_upload é persistida antes de libertar o lease; uploads multipart em curso continuam contabilizados enquanto a transferência ocorre.
+- O diagnóstico de integração é somente de leitura: inventário de versões, HeadObject e leitura parcial de um activo existente. Não cria, elimina ou altera objectos.
+- Um evento de auditoria read-only tem estado read_only, nunca success de escrita. A UI não o apresenta como teste de escrita/remoção.
+- A migration 0045_b2_storage_write_lock.sql é aditiva e não foi aplicada em produção nesta execução.
+
+
+## 14. Fase 46 — FOUNDER_ADVISOR manual-only
+
+- O briefing pessoal diário é iniciado pelo Fundador através do endpoint protegido company-opening; o scheduler geral não o executa.
+- A tarefa pessoal do FOUNDER_ADVISOR e a tarefa empresarial do CREATOR são independentes. Não existe dependência automática nem transmissão do resultado pessoal para o pipeline empresarial.
+- Planos empresariais aprovados pela IA Mãe não podem atribuir tarefas a FOUNDER_ADVISOR. O Fundador cria tarefas pessoais directamente.
+- A migration 0046_founder_advisor_manual_only.sql desactiva a linha de schedule legada sem apagar histórico.
+- A health/readiness e o Command Center exigem o registo 0046; a migration ainda não foi aplicada em produção.
+
+
+## 15. Fase 47 — leitura de conteúdo Notion em modo read-only
+
+- O adaptador pesquisa páginas e lê a página e os seus blocos/filhos por GET, com paginação limitada.
+- Limites máximos por leitura: 200 blocos, profundidade 2, 12 pedidos HTTP e 100.000 caracteres; o resultado declara quando foi truncado.
+- A interface apresenta uma pré-visualização escapada e mantém o link para abrir a página no Notion.
+- Não existem operações de escrita Notion. Pesquisa, teste de credencial e leitura são Founder-only. O estado só pode ser marcado como testado após Secret e acesso reais, não por testes simulados.

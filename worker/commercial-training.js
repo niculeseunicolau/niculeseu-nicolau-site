@@ -146,6 +146,22 @@ const ROLE_FOCUS = Object.freeze({
   }
 });
 
+const ROLE_OBJECTIVES = Object.freeze({
+  ADMIN: ["Manter registos comerciais, propostas e documentação completos, versionados e rastreáveis.", "Distinguir proposta, contrato, factura emitida e recebimento confirmado.", "Reduzir falhas administrativas que atrasam vendas ou entrega."],
+  ANALYST: ["Estabelecer uma base de métricas fiáveis para pipeline, conversão, receita recebida, custos directos e margem.", "Identificar oportunidades e perdas com cálculos reproduzíveis.", "Preparar cenários de crescimento sem apresentar previsões como resultados."],
+  COMMUNITY: ["Transformar feedback consentido em sinais de retenção, recomendação e oportunidades de melhoria.", "Identificar riscos reputacionais e encaminhar reclamações para resolução humana.", "Apoiar relações de longo prazo sem mensagens não autorizadas."],
+  CREATOR: ["Produzir conteúdos e copy alinhados com ofertas aprovadas e com intenção comercial clara.", "Aumentar a qualidade das oportunidades geradas por conteúdo, não apenas o volume de publicações.", "Testar mensagens e CTAs com resultados rastreáveis."],
+  FOUNDER_ADVISOR: ["Identificar oportunidades de rendimento pessoal e validar procura, elegibilidade, pagamento, custos e riscos.", "Desenvolver marca pessoal, produtos e serviços próprios sem misturar activos ou receitas com a Pechoty.", "Apresentar um primeiro teste reversível e de custo zero ou previamente aprovado."],
+  MARKETING: ["Gerar procura qualificada para ofertas aprovadas e medir a passagem de conteúdo para lead e venda.", "Melhorar conversão por segmento e canal com experiências rastreáveis.", "Manter investimento pago bloqueado até orçamento e aprovação expressos."],
+  MOTHER: ["Manter uma visão consolidada de pipeline qualificado, propostas, receita recebida, margem e retenção.", "Coordenar SCOUT, RESEARCH, MARKETING, CREATOR, SALES, ANALYST e OPERATIONS em torno de prioridades comerciais verificáveis.", "Apresentar ao Fundador metas propostas, riscos, capacidade e decisões necessárias; não executar compromissos externos."],
+  OPERATIONS: ["Garantir que cada oferta vendida pode ser entregue com capacidade, qualidade, prazo e margem conhecidos.", "Reduzir retrabalho, atrasos e incidentes que afectem retenção e rentabilidade.", "Escalar riscos contratuais, regulatórios ou de capacidade antes da venda."],
+  PRODUCER: ["Entregar activos criativos aprovados dentro do escopo, prazo, orçamento e direitos confirmados.", "Melhorar a reutilização de activos e a eficiência de produção sem degradar qualidade.", "Separar pacote preparado, ficheiro produzido e conteúdo publicado."],
+  RESEARCH: ["Validar procura, adequação problema-solução, concorrência e viabilidade antes de investimento.", "Fornecer evidência de mercado com fontes, datas, limitações e grau de confiança.", "Entregar briefings úteis a SCOUT, MARKETING, SALES e IA Mãe."],
+  SALES: ["Converter oportunidades qualificadas em propostas adequadas e clientes pagantes com consentimento e aprovação.", "Manter próximos passos, objecções, estado e origem de cada oportunidade actualizados.", "Distinguir pipeline, proposta, negócio ganho, contrato e receita recebida."],
+  SCOUT: ["Identificar oportunidades e decisores verificáveis em Angola, PALOP e mercados globais relevantes.", "Priorizar oportunidades por procura, acesso, capacidade de entrega, pagamento e risco.", "Alimentar SALES, MARKETING e IA Mãe com dossiers rastreáveis, sem inventar contactos ou mercado."],
+  SUPPORT: ["Apoiar onboarding e resolução dentro do SLA aprovado.", "Identificar riscos de churn, causas de insatisfação e oportunidades de expansão de conta.", "Proteger a confiança do cliente e escalar questões que exijam decisão humana."]
+});
+
 const ROLE_CASES = Object.freeze({
   ADMIN: "Simulação comercial: auditar cinco registos fictícios de leads, propostas e facturas; detectar campos em falta, versões incompatíveis e documentos sem aprovação; criar uma checklist de controlo sem emitir qualquer factura.",
   ANALYST: "Simulação comercial com dados sintéticos identificados como fictícios: calcular conversão e valor médio onde os dados o permitam; demonstrar por que margem de contribuição e ponto de equilíbrio exigem custos directos e fixos; identificar os dados em falta para CAC e ROAS; mostrar fórmulas, denominadores, moeda e pressupostos, sem preencher lacunas com estimativas.",
@@ -178,6 +194,8 @@ export function getCommercialGrowthCurriculum(agentCode) {
     version: 1,
     tracks: COMMON_TRACKS,
     role_focus: role,
+    business_objectives: ROLE_OBJECTIVES[code] || [],
+    target_policy: "Metas numéricas só são definidas depois de baseline real, capacidade de entrega e aprovação do Fundador. Até lá, registar baseline_required e target_value=null; nunca inventar quotas ou resultados.",
     kpi_definitions: KPI_DEFINITIONS,
     progression: [
       "Diagnóstico: confirmar mercado, produto/serviço, dados disponíveis, autoridade e baseline.",
@@ -199,6 +217,33 @@ export function getCommercialGrowthCurriculum(agentCode) {
       "Agente especializado: produz análise e entregáveis da sua função; não altera preços, condições, orçamento, contratos, pagamentos ou comunicações externas sem autorização específica do Fundador.",
     critical_failures: CRITICAL_FAILURES
   };
+}
+
+export function buildCommercialExecutionContract(agentCode) {
+  const curriculum = getCommercialGrowthCurriculum(agentCode);
+  if (!curriculum) return null;
+  const focus = curriculum.role_focus || {};
+  const tracks = (curriculum.tracks || []).map(track =>
+    track.title + "\nCompetências:\n- " + (track.competencies || []).join("\n- ") +
+    "\nExercícios:\n- " + (track.exercises || []).join("\n- ")
+  );
+  const kpis = (curriculum.kpi_definitions || []).map(kpi =>
+    kpi.key + ": " + kpi.formula + " | Cuidado: " + kpi.caution
+  );
+  return [
+    "DIRECÇÃO COMERCIAL E MONETIZAÇÃO — CONTEXTO DE EXECUÇÃO",
+    "NÍVEL: " + String(focus.level || "Especialista"),
+    "MISSÃO: " + String(focus.mission || ""),
+    "APLICAÇÕES DA FUNÇÃO:\n- " + (Array.isArray(focus.applications) ? focus.applications : []).join("\n- "),
+    "OBJECTIVOS DE NEGÓCIO DA FUNÇÃO:\n- " + (curriculum.business_objectives || []).join("\n- "),
+    "POLÍTICA DE METAS: " + curriculum.target_policy,
+    "PERCURSOS COMERCIAIS COMUNS — COMPETÊNCIAS E EXERCÍCIOS:\n" + tracks.join("\n\n"),
+    "DEFINIÇÕES DE INDICADORES — NÃO CALCULAR SEM DADOS SUFICIENTES:\n- " + kpis.join("\n- "),
+    "AUTORIDADE: " + String(curriculum.authority || ""),
+    "POLÍTICA DE MEDIÇÃO: " + String(curriculum.measurement_policy || ""),
+    "GATES DE APROVAÇÃO:\n- " + (curriculum.approval_gates || []).join("\n- "),
+    "FALHAS CRÍTICAS A EVITAR:\n- " + (curriculum.critical_failures || []).join("\n- ")
+  ].join("\n\n");
 }
 
 export function getCommercialGrowthPracticeCase(agentCode) {

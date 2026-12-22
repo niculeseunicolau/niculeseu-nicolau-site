@@ -20,7 +20,7 @@ Transformar a página existente **Salas virtuais** numa sala de trabalho operaci
 ## Limitações confirmadas — não implementadas
 
 As APIs e o backend actualmente disponíveis não fornecem:
-- saldos oficiais ou limites restantes de Gemini, Groq, Workers AI e Tavily;
+- saldos/limites de Gemini, Z.AI, OpenRouter, Workers AI e Tavily; Groq é histórico e não integra o runtime actual;
 - telemetria completa de tokens, custos ou consumo por fornecedor;
 - ciclos e datas de renovação confirmados;
 - armazenamento persistente de configurações manuais de quotas;

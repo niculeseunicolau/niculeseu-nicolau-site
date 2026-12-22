@@ -142,3 +142,109 @@ test("agent automations, scheduled execution and automatic recovery are disabled
   assert.deepEqual(agentExecutionPolicy({ AGENT_AUTOMATIONS_ENABLED: "true", AGENT_SCHEDULER_EXECUTION_ENABLED: "true", AGENT_AUTO_RECOVERY_ENABLED: "true" }), { automations: true, schedulerExecution: true, automaticRecovery: true });
   assert.deepEqual(agentExecutionPolicy({ AGENT_AUTOMATIONS_ENABLED: "1", AGENT_SCHEDULER_EXECUTION_ENABLED: "yes", AGENT_AUTO_RECOVERY_ENABLED: "TRUE " }), { automations: false, schedulerExecution: false, automaticRecovery: false });
 });
+
+test('scheduled automation never queues the personal Founder Advisor', async () => {
+  const calls = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return {
+          bind() { return this; },
+          async all() {
+            if (sql.includes("FROM agent_automation_schedules")) {
+              return { results: [
+                { schedule_key: "daily_founder_briefing", title: "Founder briefing", agent_code: "FOUNDER_ADVISOR", frequency: "daily", local_time: "07:00", timezone: "Africa/Luanda", enabled: 1 },
+                { schedule_key: "daily_idea_to_copy", title: "Daily ideation", agent_code: "RESEARCH", frequency: "daily", local_time: "08:00", timezone: "Africa/Luanda", enabled: 1 }
+              ] };
+            }
+            return { results: [] };
+          },
+          async first() { return null; },
+          async run() { return { meta: { changes: 1 } }; }
+        };
+      }
+    }
+  };
+  const result = await enqueueDueAgentAutomationSchedules(env, {
+    now: new Date("2026-12-18T09:00:00Z"),
+    enqueueTask: async (_env, agentCode, details) => {
+      calls.push({ agentCode, details });
+      return { queued: true, task_id: agentCode === "RESEARCH" ? "research-task" : "copy-task" };
+    }
+  });
+  assert.equal(calls.some(call => call.agentCode === "FOUNDER_ADVISOR"), false);
+  assert.equal(calls.length, 2);
+  assert.equal(result.queued, 1);
+});
+
+test('Founder-triggered daily opening keeps personal and company work independent', async () => {
+  const calls = [];
+  const env = {
+    DB: {
+      prepare() {
+        return { async all() { return { results: [] }; } };
+      }
+    }
+  };
+  const response = await handleAgentAutomationRequest({
+    env,
+    request: new Request("https://unit.test/api/admin/company-opening", { method: "POST" }),
+    url: new URL("https://unit.test/api/admin/company-opening"),
+    session: { role: "founder" },
+    enqueueTask: async (agentCode, details) => {
+      calls.push({ agentCode, details });
+      return { queued: true, task_id: agentCode === "FOUNDER_ADVISOR" ? "personal-task" : "company-copy-task" };
+    },
+    logEvent: async () => {},
+    json: (data, status = 200) => new Response(JSON.stringify(data), { status })
+  });
+  assert.equal(response.status, 202);
+  const personal = calls.find(call => call.agentCode === "FOUNDER_ADVISOR");
+  const company = calls.find(call => call.agentCode === "CREATOR");
+  assert.ok(personal);
+  assert.ok(company);
+  assert.equal(company.details.parentTaskId, undefined);
+  assert.match(company.details.description, /plano editorial empresarial independente/);
+  assert.match(company.details.description, /Não uses nem solicites o conteúdo pessoal/);
+  assert.doesNotMatch(company.details.description, /como dependência/);
+});
+
+test('automation status exposes the personal schedule only to Founder as manual-only', async () => {
+  const queries = [];
+  const makeEnv = () => ({
+    DB: {
+      prepare(sql) {
+        queries.push(sql);
+        return {
+          bind(...args) { this.args = args; return this; },
+          async first() { return { name: "agent_automation_schedules" }; },
+          async all() {
+            if (sql.includes("FROM agent_automation_schedules")) return { results: [
+              { schedule_key: "daily_founder_briefing", agent_code: "FOUNDER_ADVISOR", enabled: 1, title: "Founder briefing" },
+              { schedule_key: "daily_idea_to_copy", agent_code: "RESEARCH", enabled: 1, title: "Company ideation" }
+            ] };
+            return { results: [] };
+          }
+        };
+      }
+    }
+  });
+  const invoke = async role => {
+    const response = await handleAgentAutomationRequest({
+      env: makeEnv(),
+      request: new Request("https://unit.test/api/admin/automation"),
+      url: new URL("https://unit.test/api/admin/automation"),
+      session: { role },
+      json: (data, status = 200) => new Response(JSON.stringify(data), { status })
+    });
+    return response.json();
+  };
+  const operator = await invoke("operator");
+  assert.equal(operator.schedules.some(item => item.agent_code === "FOUNDER_ADVISOR"), false);
+  const founder = await invoke("founder");
+  const personal = founder.schedules.find(item => item.agent_code === "FOUNDER_ADVISOR");
+  assert.ok(personal);
+  assert.equal(personal.enabled, 0);
+  assert.equal(personal.configured_enabled, true);
+  assert.equal(personal.execution_mode, "founder_triggered_manual");
+});
