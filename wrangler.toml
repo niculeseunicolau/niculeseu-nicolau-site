@@ -37,7 +37,7 @@ ZAI_ADVANCED_MODEL = "glm-4.5-flash"
 ZAI_VISION_MODEL = "glm-4.6v-flash"
 MEDIA_STORAGE_PROVIDER = "backblaze_b2"
 # External multipart aborts are disabled until explicitly approved.
-MEDIA_MULTIPART_CLEANUP_ENABLED = "false"
+# MEDIA_MULTIPART_CLEANUP_ENABLED is deliberately unset in production; the Worker requires explicit true.
 CLOUDINARY_CLOUD_NAME = "chpvde3y"
 # Workers AI is bound but must remain blocked until the Founder confirms the Free plan and no paid overage.
 WORKERS_AI_FREE_QUOTA_CONFIRMED = "false"
