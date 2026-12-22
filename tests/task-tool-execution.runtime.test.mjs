@@ -14,7 +14,9 @@ function makeDb() {
             if (!rows.has(idempotency_key)) rows.set(idempotency_key, { id, task_run_id, task_id, agent_id, call_index, tool_key, idempotency_key, arguments_hash, arguments_summary_json, status, lease_expires_at, result_json: null, error_text: null });
           } else if (sql.includes("UPDATE task_tool_executions SET status='running'")) {
             const row = [...rows.values()].find(item => item.id === this.values[1]);
-            if (row) { row.status = "running"; row.lease_expires_at = this.values[0]; row.error_text = null; }
+            const reclaimable = row && (row.status === "failed" || (row.status === "running" && row.lease_expires_at && row.lease_expires_at <= this.values[2]));
+            if (reclaimable) { row.status = "running"; row.lease_expires_at = this.values[0]; row.error_text = null; }
+            return { meta: { changes: reclaimable ? 1 : 0 } };
           } else if (sql.includes("UPDATE task_tool_executions SET status='failed'")) {
             const row = [...rows.values()].find(item => item.id === this.values[1]);
             if (row) { row.status = "failed"; row.error_text = this.values[0]; }
@@ -31,8 +33,10 @@ function makeDb() {
     async batch(statements) {
       const result = JSON.parse(statements[1].values[0]);
       const row = [...rows.values()].find(item => item.id === statements[1].values[1]);
-      if (row) { row.status = "completed"; row.result_json = JSON.stringify(result); row.lease_expires_at = null; }
-      documents.push({ id: statements[0].values[0], title: statements[0].values[4] });
+      const leaseMatches = row && row.status === "running" && row.lease_expires_at === statements[1].values[2];
+      if (!leaseMatches) return [{ meta: { changes: 0 } }, { meta: { changes: 0 } }];
+      row.status = "completed"; row.result_json = JSON.stringify(result); row.lease_expires_at = null;
+      documents.push({ id: statements[0].values[0], title: statements[0].values[5] });
       return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }];
     }
   };
@@ -63,4 +67,22 @@ test("rejects changed arguments for the same idempotency key", async () => {
   await executeAgentTool({ DB }, agent, task, "run-1", call, 0);
   const changed = { ...call, arguments: { ...call.arguments, title: "Different title" } };
   await assert.rejects(() => executeAgentTool({ DB }, agent, task, "run-1", changed, 0), /TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH/);
+});
+
+
+test("only one concurrent worker can reclaim an expired tool execution lease", async () => {
+  const { DB, rows, documents } = makeDb();
+  const env = { DB };
+  await executeAgentTool(env, agent, task, "run-1", call, 0);
+  const row = [...rows.values()][0];
+  row.status = "running";
+  row.result_json = null;
+  row.lease_expires_at = "2000-01-01T00:00:00.000Z";
+  const attempts = await Promise.allSettled([
+    executeAgentTool(env, agent, task, "run-2", call, 0),
+    executeAgentTool(env, agent, task, "run-3", call, 0)
+  ]);
+  assert.equal(attempts.filter(item => item.status === "fulfilled").length, 1);
+  assert.equal(attempts.filter(item => item.status === "rejected" && /TOOL_EXECUTION_IN_PROGRESS/.test(String(item.reason))).length, 1);
+  assert.equal(documents.length, 2, "only one retry may execute the tool side effect");
 });

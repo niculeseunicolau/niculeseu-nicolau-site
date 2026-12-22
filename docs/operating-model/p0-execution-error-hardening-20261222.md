@@ -32,3 +32,17 @@ Estado: implementado e validado localmente; ainda não integrado nem publicado.
 ## Decisão
 
 Este checkpoint fecha apenas a parcela local de sanitização de erros e demonstração isolada do executor. Não autoriza anúncio de prontidão operacional nem substitui a validação de produção, E2E, red team, rollback e aprovação do Fundador.
+
+## Concorrência e fencing de leases de ferramentas
+
+A revisão adicional identificou uma janela de corrida ao recuperar execuções de ferramentas com lease expirado: dois workers podiam observar simultaneamente o lease expirado e ambos mudar a mesma execução para `running`, sem compare-and-swap. Isso podia duplicar efeitos internos em caso de concorrência.
+
+Correcção local:
+
+- Recuperação de execução falhada/expirada usa `UPDATE ... WHERE` condicional e só o worker que altera exactamente uma linha pode avançar.
+- Finalização com sucesso exige que o lease continue a pertencer ao worker; um worker antigo não pode marcar como concluída uma execução já recuperada por outro.
+- Falha de execução só é persistida enquanto o worker ainda detém o lease, evitando que um worker antigo sobrescreva o resultado do novo.
+- `document.create` condiciona a gravação e finalização ao lease activo, em batch D1.
+- Teste concorrente simula dois workers a recuperar o mesmo lease expirado; apenas um executa a ferramenta.
+
+Validação focada: 3/3 testes de execução de ferramentas aprovados. A prova é feita com D1 simulada; não foi injectada concorrência artificial na D1 de produção.

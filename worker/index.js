@@ -605,12 +605,17 @@ export async function executeAgentTool(env,agent,task,runId,call,callIndex){
  if(!existing)throw new Error("TOOL_EXECUTION_RECORD_MISSING");
  if(existing.arguments_hash!==argsHash)throw new Error("TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH: "+toolKey);
  if(existing.status==="completed")return {tool:toolKey,status:"completed",result:JSON.parse(existing.result_json||"{}"),reused:true};
- if(existing.status==="running"&&existing.lease_expires_at&&existing.lease_expires_at>new Date().toISOString()&&existing.id!==executionId)throw new Error("TOOL_EXECUTION_IN_PROGRESS: "+toolKey);
- await env.DB.prepare("UPDATE task_tool_executions SET status='running',lease_expires_at=?,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
-  .bind(leaseExpiry,existing.id).run();
+ if(existing.id!==executionId){
+  if(existing.status==="running"&&existing.lease_expires_at&&existing.lease_expires_at>new Date().toISOString())throw new Error("TOOL_EXECUTION_IN_PROGRESS: "+toolKey);
+  if(!["failed","running"].includes(existing.status))throw new Error("TOOL_EXECUTION_STATE_INVALID: "+toolKey);
+  const reclaimed=await env.DB.prepare("UPDATE task_tool_executions SET status='running',lease_expires_at=?,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND (status='failed' OR (status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?))")
+   .bind(leaseExpiry,existing.id,new Date().toISOString()).run();
+  if(Number(reclaimed.meta?.changes||0)!==1)throw new Error("TOOL_EXECUTION_IN_PROGRESS: "+toolKey);
+ }
  const finish=async result=>{
-  await env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
-   .bind(JSON.stringify(result),existing.id).run();
+  const finalized=await env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running' AND lease_expires_at=?")
+   .bind(JSON.stringify(result),existing.id,leaseExpiry).run();
+  if(Number(finalized.meta?.changes||0)!==1)throw new Error("TOOL_EXECUTION_LEASE_LOST: "+toolKey);
   return {tool:toolKey,status:"completed",result,reused:false};
  };
  try{
@@ -720,12 +725,12 @@ export async function executeAgentTool(env,agent,task,runId,call,callIndex){
    const documentId=uuid(),contentHash=await tokenHash(content);
    result={document_id:documentId,title,format,content_length:content.length,content_hash:contentHash,storage:"d1_documents",download_state:"available_via_admin_documents_api"};
    const writes=await env.DB.batch([
-    env.DB.prepare("INSERT INTO documents(id,task_tool_execution_id,task_run_id,task_id,agent_id,title,format,content,content_hash,content_length) VALUES(?,?,?,?,?,?,?,?,?,?)")
-     .bind(documentId,existing.id,runId,task.id,agent.agent_id,title,format,content,contentHash,content.length),
-    env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'")
-     .bind(JSON.stringify(result),existing.id)
+    env.DB.prepare("INSERT INTO documents(id,task_tool_execution_id,task_run_id,task_id,agent_id,title,format,content,content_hash,content_length) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM task_tool_executions WHERE id=? AND status='running' AND lease_expires_at=?)")
+     .bind(documentId,existing.id,runId,task.id,agent.agent_id,title,format,content,contentHash,content.length,existing.id,leaseExpiry),
+    env.DB.prepare("UPDATE task_tool_executions SET status='completed',result_json=?,lease_expires_at=NULL,error_text=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running' AND lease_expires_at=?")
+     .bind(JSON.stringify(result),existing.id,leaseExpiry)
    ]);
-   if(Number(writes?.[1]?.meta?.changes||0)!==1)throw new Error("DOCUMENT_EXECUTION_FINALIZATION_FAILED");
+   if(Number(writes?.[0]?.meta?.changes||0)!==1||Number(writes?.[1]?.meta?.changes||0)!==1)throw new Error("DOCUMENT_EXECUTION_FINALIZATION_FAILED");
    return {tool:toolKey,status:"completed",result,reused:false};
   }
   if(toolKey==="repo.read_file"){
@@ -756,8 +761,8 @@ export async function executeAgentTool(env,agent,task,runId,call,callIndex){
   }
   throw new Error("AGENT_TOOL_IMPLEMENTATION_MISSING: "+toolKey);
  }catch(error){
-  await env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text=?,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?")
-   .bind(summarizeOperationalError(error),existing.id).run().catch(()=>{});
+  await env.DB.prepare("UPDATE task_tool_executions SET status='failed',error_text=?,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running' AND lease_expires_at=?")
+   .bind(summarizeOperationalError(error),existing.id,leaseExpiry).run().catch(()=>{});
   throw error;
  }
 }
