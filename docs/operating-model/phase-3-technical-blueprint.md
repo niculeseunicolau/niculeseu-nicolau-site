@@ -450,3 +450,40 @@ Na consulta remota de 22-12-2026, Worker `niculeseu-company-api` permanecia na v
 6. Os smoke tests e o rollback da versão anterior sejam documentados.
 
 **Estado em 22-12-2026: Fase 3 EM CURSO.** Validação local aprovada; publicação e alterações D1 ainda não realizadas.
+
+
+## 16. Evidência pós-publicação e fecho da Fase 3 — 22-12-2026
+
+Esta secção é o registo mais recente e **prevalece sobre os snapshots históricos das secções 14.4 e 15.4**, que descreviam o estado anterior à integração e publicação.
+
+### 16.1 Repositório, CI e Pages
+
+- PR #151 integrou o conjunto de Fase 3 (85 ficheiros) na branch `main`; o gate remoto passou com 276 testes Node e 325 testes Python.
+- PR #152 corrigiu o limite de variáveis da conta Cloudflare Free sem abrir plano pago; o gate remoto voltou a passar com a mesma suite. O controlo de limpeza multipart B2 continua fail-closed.
+- Commit actual de `main`: `52c9e5de4f6acba957b67a4cf9895f09d0ab1d8c`.
+- Pages deployment de produção `a49fa1f8-21b7-406d-968e-c2443cf263e1`: `success`, associado ao commit acima.
+
+### 16.2 Worker activo e salvaguardas
+
+- Worker deployment activo `8afe1a52-f9e6-4de7-9356-1627f956c47f`: versão 325 (`b2ad515b-a785-41fe-a6b6-05cfeb87033a`), 100% do tráfego.
+- Conteúdo do módulo activo obtido pela API Cloudflare: SHA-256 `c7330dcfc246772b4cf8acbe2462ffcd62103b8c1dc46baff026075fc0d4741c`, idêntico ao bundle local validado no dry-run.
+- Bindings preservados: 53 variáveis `plain_text`, 11 bindings `secret_text`, D1 `DB` e AI `AI`. Os valores dos Secrets não foram lidos nem alterados. A contagem de variáveis + Secrets é 64, no limite Free documentado pela resposta de deployment.
+- Gates verificados na versão activa: `FOUNDER_LEGACY_LOGIN_ENABLED=false`; OpenRouter `billing_mode=unknown`, quota e overage não confirmados; `INDEPENDENT_VERIFIER_ENABLED=false` e limite diário 0; `B2_STORAGE_USAGE_VERIFIED=false` e `B2_MULTIPART_CLEANUP_ENABLED=false`. As atestações de Gemini e Z.AI mantêm-se em Free/overage desactivado segundo a configuração aprovada pelo Fundador, sem substituir auditoria independente dos painéis de billing.
+- No código efectivamente servido, `GET /health` calcula os diagnósticos internamente, mas as respostas são apenas `{"status":"ok"}` (200), `{"status":"degraded"}` (503) ou `{"status":"unavailable"}` (503). Os nomes/campos de diagnóstico não são serializados na resposta pública. **O pedido HTTP directo ao endpoint ainda não foi executado:** a máquina de validação ficou offline e o leitor web não conseguiu aceder ao endereço. Manter este smoke test como pendente, sem declarar a resposta HTTP observada.
+
+### 16.3 D1 e migrações 0043–0046
+
+- Backup actual criado em 22-12-2026: `backups/production/niculeseu-company-crm-2026-12-22.sql`, 945.546 bytes, permissões `0600`, SHA-256 `a6b930e1adc1b98194cb50cd1ab51f70b823ef39e8702bebd5c67af0f7a1a59a`. O backup está guardado na máquina de projecto, fora do Git.
+- A restauração isolada desse export passou `PRAGMA integrity_check=ok` e `PRAGMA foreign_key_check` com zero violações. As migrações 0043–0046 foram aplicadas duas vezes à cópia restaurada, sem erros, duplicações ou perda dos dados-base.
+- As quatro migrações foram depois aplicadas à D1 de produção, em ordem, através de batch SQL; a API confirmou sucesso em todas. Uma consulta SELECT posterior confirmou as quatro linhas no ledger.
+- Verificações read-only pós-migração: 13 agentes (12 empresariais + `FOUNDER_ADVISOR`), 67 tarefas, 0 conversas, tabela `b2_storage_write_locks` presente, índice único parcial WhatsApp presente, briefing agendado do `FOUNDER_ADVISOR` com `enabled=0` e uma permissão activa `audio.synthesize` para `PRODUCER`.
+- A API D1 bloqueia `PRAGMA` no endpoint remoto; a integridade foi confirmada na cópia de backup restaurada, e as consultas de produção usadas para confirmar dados foram SELECT/read-only, com `rows_written=0`.
+
+### 16.4 Limites operacionais e decisão de certificação
+
+- B2 continua read-only: não foi feita escrita, remoção ou limpeza multipart. A atestação de consumo total e versões retidas ainda falta.
+- WhatsApp não está activado para recepção porque os Secrets de verificação/assinatura e o canal de workspace não estão presentes; envio automático permanece desactivado.
+- Notion permanece read-only; a credencial e o acesso às páginas partilhadas não foram certificados end-to-end.
+- Workers AI, Tavily com chave, Nano Banana e OpenRouter continuam bloqueados quando quota gratuita/overage/política não estão demonstrados.
+- **Estado:** implementação e publicação de Fase 3 efectuadas; D1 migrada e verificada por SELECT; Pages e Worker activos com 100% do tráfego no Worker v325. A Fase 3 permanece **EM CURSO para certificação final** até ser executado e registado o pedido HTTP directo a `/health` e smoke test básico autenticado do fluxo de sessão/MFA, sem expor tokens. Não avançar para a Fase 4B antes dessa verificação.
+
