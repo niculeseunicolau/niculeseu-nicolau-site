@@ -42,6 +42,20 @@ class Phase3AuthGovernanceTests(unittest.TestCase):
         self.assertIn('reason:requiredPermission||"route_not_registered"', self.worker)
         self.assertIn('return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);', self.worker)
 
+    def test_logout_audit_uses_verified_session_identity_not_hardcoded_founder(self):
+        route = self.worker.split('if(url.pathname==="/api/auth/logout"', 1)[1].split('if(url.pathname==="/api/contact"', 1)[0]
+        self.assertIn('const session=await getSession(request,env).catch(()=>null);', route)
+        self.assertIn('actor_type:session?.role||"unknown"', route)
+        self.assertIn('actor_id:session?.actor_id||null,role:session?.role||null', route)
+        self.assertIn('reason:session?null:"invalid_or_expired_session"', route)
+        self.assertNotIn('actor_id:"founder",role:"founder"', route)
+
+    def test_task_creation_records_authenticated_actor_role(self):
+        route = self.worker.split('if(url.pathname==="/api/admin/tasks"&&request.method==="POST")', 1)[1].split('const taskMatch=', 1)[0]
+        self.assertIn("VALUES(?,?,?,?,?,'pending',?,?)", route)
+        self.assertIn('priority,session.role,requestedChannel', route)
+        self.assertNotIn("'pending','founder'", route)
+
     def test_login_ui_requires_an_account_email(self):
         self.assertIn('id="loginEmail" class="field" type="email" autocomplete="username" placeholder="nome@empresa.com" required', self.admin)
         self.assertNotIn('deixe vazio para o fundador', self.admin.lower())

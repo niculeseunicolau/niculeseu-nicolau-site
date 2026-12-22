@@ -1562,7 +1562,12 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  }
  if(url.pathname==="/api/auth/logout"&&request.method==="POST"){
   const token=cookieValue(request,"pechoty_session");
-  if(token){const hash=await tokenHash(token);await env.DB.prepare("UPDATE admin_session_controls SET revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND revoked_at IS NULL").bind(hash).run();await logSecurity(env,{type:"auth.logout",actor_type:"founder",actor_id:"founder",role:"founder",outcome:"success",resource_type:"session",request_id:request.headers.get("CF-Ray")||null})}
+  if(token){
+   const session=await getSession(request,env).catch(()=>null);
+   const hash=await tokenHash(token);
+   const revoked=await env.DB.prepare("UPDATE admin_session_controls SET revoked_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE token_hash=? AND revoked_at IS NULL").bind(hash).run();
+   await logSecurity(env,{type:"auth.logout",actor_type:session?.role||"unknown",actor_id:session?.actor_id||null,role:session?.role||null,outcome:session&&Number(revoked.meta?.changes||0)===1?"success":"denied",reason:session?null:"invalid_or_expired_session",resource_type:"session",request_id:request.headers.get("CF-Ray")||null});
+  }
   return json({ok:true},200,{"Set-Cookie":"pechoty_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"});
  }
 
@@ -2224,7 +2229,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     if(requestedChannel!=="auto"&&!AGENT_CAPABILITY_MATRIX[String(agent.code||"").toUpperCase()]?.includes(requestedChannel))return json({error:"Agent not authorized for channel"},422);
    }
    const id=uuid();
-   await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,execution_channel) VALUES(?,?,?,?,?,'pending','founder',?)").bind(id,title,description,agentId||null,priority,requestedChannel).run();
+   await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,execution_channel) VALUES(?,?,?,?,?,'pending',?,?)").bind(id,title,description,agentId||null,priority,session.role,requestedChannel).run();
    return json({ok:true,id,execution_channel:requestedChannel},201);
   }catch(error){return json({error:"Unable to create task",detail:summarizeOperationalError(error)},503)}
  }
