@@ -16,7 +16,7 @@ Plataforma operacional interna da Pechoty Entertainment. A IA Mãe coordena 12 a
 | Armazenamento de ficheiros | Backblaze B2 S3, bucket privado `pechoty2`; diagnóstico actual read-only; migration 0045 e atestação de consumo total pendentes; escritas bloqueadas |
 | Fuso de operação | `Africa/Luanda` |
 
-O último snapshot histórico de deployment registado neste README indicava Pages `c404cfb2-dfd8-41bf-b8b6-4394a0a67cf3` e Worker `0c2de81a-2bde-4da2-aed2-4813ef443104`. Estes identificadores não foram revalidados em 21-12-2026 e não devem ser tratados como estado actual. Nenhum deploy foi efectuado nesta execução. Um deploy automático não significa que as integrações externas estejam activas.
+**Estado de publicação verificado em 22-12-2026:** Pages `niculeseu-nicolau-site` tem deployment de produção `a49fa1f8-21b7-406d-968e-c2443cf263e1` em estado `success`, associado ao commit `52c9e5de4f6acba957b67a4cf9895f09d0ab1d8c`. O Worker `niculeseu-company-api` está no deployment `8afe1a52-f9e6-4de7-9356-1627f956c47f`, com 100% do tráfego na versão 325 (`b2ad515b-a785-41fe-a6b6-05cfeb87033a`). O conteúdo activo do Worker foi comparado com o bundle de release e o SHA-256 coincide (`c7330dcfc246772b4cf8acbe2462ffcd62103b8c1dc46baff026075fc0d4741c`). A resposta pública de `/health` foi reduzida no código servido a estados `ok`, `degraded` ou `unavailable`, sem campos de diagnóstico interno; o pedido HTTP directo de smoke test continua pendente de reconexão da máquina de validação. A publicação de código não implica que integrações externas bloqueadas estejam activas.
 
 ## Experiência administrativa
 
