@@ -56,6 +56,14 @@ class Phase3AuthGovernanceTests(unittest.TestCase):
         self.assertIn('priority,session.role,requestedChannel', route)
         self.assertNotIn("'pending','founder'", route)
 
+    def test_archived_knowledge_can_only_return_as_a_new_draft_version(self):
+        update = self.worker.split('if(knowledgeMatch&&request.method==="PATCH")', 1)[1].split('const knowledgeReview=', 1)[0]
+        review = self.worker.split('if(knowledgeReview&&request.method==="POST")', 1)[1].split('if(url.pathname==="/api/admin/memory"', 1)[0]
+        self.assertIn("status='draft'", update)
+        self.assertIn('const next=expected+1', update)
+        self.assertIn("if(status===\"approved\"&&", review)
+        self.assertIn('if(item.status==="archived")return json({error:"Archived knowledge cannot be reviewed again"},409);', review)
+
     def test_login_ui_requires_an_account_email(self):
         self.assertIn('id="loginEmail" class="field" type="email" autocomplete="username" placeholder="nome@empresa.com" required', self.admin)
         self.assertNotIn('deixe vazio para o fundador', self.admin.lower())
