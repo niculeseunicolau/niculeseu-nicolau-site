@@ -2242,7 +2242,9 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
  if(taskMatch&&request.method==="PATCH"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
   const status=String(body.status||"");if(!taskStatuses.includes(status))return json({error:"Invalid task status"},422);
-  try{const task=await env.DB.prepare("SELECT t.id,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=? AND t.archived_at IS NULL").bind(taskMatch[1]).first();if(!task)return json({error:"Task not found"},404);if(task.code==="FOUNDER_ADVISOR"&&session.role!=="founder")return json({error:"Task not found"},404);const r=await env.DB.prepare("UPDATE tasks SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND archived_at IS NULL").bind(status,taskMatch[1]).run();if(!r.meta.changes)return json({error:"Task not found"},404);return json({ok:true})}catch{return json({error:"Unable to update task"},503)}
+  if(session.role!=="founder")return json({error:"Only the Founder may make a manual task status correction."},403);
+  if(status==="completed")return json({error:"TASK_COMPLETION_REQUIRES_VERIFICATION",detail:"Use the human verification endpoint; a manual status update cannot mark a task as completed."},409);
+  try{const task=await env.DB.prepare("SELECT t.id,t.status,a.code FROM tasks t LEFT JOIN agents a ON a.id=t.agent_id WHERE t.id=? AND t.archived_at IS NULL").bind(taskMatch[1]).first();if(!task)return json({error:"Task not found"},404);if(task.code==="FOUNDER_ADVISOR"&&session.role!=="founder")return json({error:"Task not found"},404);const r=await env.DB.prepare("UPDATE tasks SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status=? AND archived_at IS NULL").bind(status,taskMatch[1],task.status).run();if(!r.meta.changes)return json({error:"Task changed before update; reload and retry."},409);return json({ok:true})}catch{return json({error:"Unable to update task"},503)}
  }
  if(url.pathname==="/api/admin/ai/chat"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}

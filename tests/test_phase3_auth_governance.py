@@ -56,6 +56,13 @@ class Phase3AuthGovernanceTests(unittest.TestCase):
         self.assertIn('priority,session.role,requestedChannel', route)
         self.assertNotIn("'pending','founder'", route)
 
+    def test_manual_task_status_updates_cannot_bypass_founder_review(self):
+        route = self.worker.split('if(taskMatch&&request.method==="PATCH")', 1)[1].split('if(url.pathname==="/api/admin/ai/chat"', 1)[0]
+        self.assertIn('if(session.role!=="founder")return json({error:"Only the Founder may make a manual task status correction."},403);', route)
+        self.assertIn('if(status==="completed")return json({error:"TASK_COMPLETION_REQUIRES_VERIFICATION"', route)
+        self.assertIn('WHERE id=? AND status=? AND archived_at IS NULL', route)
+        self.assertIn('Task changed before update; reload and retry.', route)
+
     def test_archived_knowledge_can_only_return_as_a_new_draft_version(self):
         update = self.worker.split('if(knowledgeMatch&&request.method==="PATCH")', 1)[1].split('const knowledgeReview=', 1)[0]
         review = self.worker.split('if(knowledgeReview&&request.method==="POST")', 1)[1].split('if(url.pathname==="/api/admin/memory"', 1)[0]

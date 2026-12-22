@@ -46,3 +46,15 @@ Correcção local:
 - Teste concorrente simula dois workers a recuperar o mesmo lease expirado; apenas um executa a ferramenta.
 
 Validação focada: 3/3 testes de execução de ferramentas aprovados. A prova é feita com D1 simulada; não foi injectada concorrência artificial na D1 de produção.
+
+## 2026-12-22 — revisão das permissões de estado das tarefas
+
+A auditoria da rota `PATCH /api/admin/tasks/:id` identificou que a permissão geral `tasks.update`, atribuída também a operadores, permitia alterar directamente o estado de uma tarefa para `completed`. Esse caminho não passava pelo endpoint de verificação humana (`/verify`) e podia contornar o controlo de aceitação.
+
+Correcção local aplicada:
+- alterações manuais de estado nesta rota passam a exigir sessão Founder;
+- `completed` é recusado com `TASK_COMPLETION_REQUIRES_VERIFICATION`; a conclusão continua dependente do fluxo de execução/verificação;
+- a actualização usa comparação do estado previamente lido (`WHERE status=?`) para evitar sobrescrever uma alteração concorrente;
+- foi acrescentado teste de regressão em `tests/test_phase3_auth_governance.py`.
+
+Validação local após a correcção: 295 testes Node passaram; 333 testes Python passaram; `node --check` em todos os ficheiros `worker/*.js`, `node --check app.js`, `bash -n scripts/final-validation.sh` e `git diff --check` passaram. Estes testes não substituem teste E2E autenticado em produção.
