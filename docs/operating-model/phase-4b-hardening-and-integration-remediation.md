@@ -149,6 +149,7 @@ Esta secção complementa o snapshot de publicação da secção 11. Não substi
 ### Produção e repositório
 
 - GitHub `main`: commit `0b670281c91e6c8fb942cceaf9c05c835ce4cf75` (`Registar evidência de produção da Fase 4B`). A branch `main` local foi sincronizada por fast-forward e ficou igual a `origin/main`; a branch local histórica `phase-4b-session-integration-hardening` foi preservada.
+- GitHub Actions: workflow `Pechoty platform validation`, run `51042735023`, evento `push`, estado `completed`, conclusão `success` para o commit `0b670281c91e6c8fb942cceaf9c05c835ce4cf75`.
 - Cloudflare Pages: deployment `be8249b0-611f-44b4-bc0f-fcc22288add2`, URL `https://be8249b0.niculeseu-nicolau-site.pages.dev`, ambiente `production`, commit `0b670281c91e6c8fb942cceaf9c05c835ce4cf75`, estado `success`.
 - Cloudflare Worker: deployment `d051e101-8d0c-4134-be88-af05a45a6be1`; versão `330`, ID `fc8948f0-5593-40bd-8391-29a160d335cb`, `100%` do tráfego. A API da Cloudflare devolveu 51 bindings `plain_text`, 11 `secret_text`, um binding D1 e um binding AI. Foram consultados apenas nomes/tipos de Secrets; nenhum valor foi lido.
 - A diferença entre o snapshot da secção 11 (Worker 329 / Pages `05ac50c6…`) e esta secção é temporal: a secção 11 regista a primeira publicação da Fase 4B; esta secção regista a publicação posterior do commit de reconciliação documental na `main`.
