@@ -7,9 +7,9 @@ Data de auditoria: 2026-12-22
 
 - O `README.md` descreve a Pechoty como plataforma operacional interna, com 12 agentes empresariais, um especialista pessoal separado e autoridade final do Fundador.
 - A migração `0013_founder_reviewable_company_knowledge.sql` criou o perfil empresarial inicial como `draft`, explicitamente sujeito a revisão do Fundador.
-- O snapshot D1 isolado de 2026-12-22 contém dois registos `company_profile`, ambos `archived`, e zero registos em `operational_memory`.
-- O snapshot contém um catálogo de 25 entradas em `platform_service_catalog`, mas os tipos existentes são `tool`, `database` e `data_service`; não é o catálogo de serviços comerciais vendidos pela Pechoty.
-- O snapshot contém uma conta Founder activa com MFA activado e registos de sessão associados a essa identidade. É evidência do snapshot, não uma consulta ao estado remoto actual nem prova de uma sessão válida neste momento.
+- A consulta read-only à D1 de produção em 2026-12-22 confirmou dois registos `company_profile`, ambos `archived`, e zero registos em `operational_memory`.
+- A D1 de produção contém 25 entradas em `platform_service_catalog`, mas os tipos existentes são `tool`, `database` e `data_service`; não é o catálogo de serviços comerciais vendidos pela Pechoty.
+- A D1 de produção confirma uma conta Founder activa com MFA activado e 12 registos de identidade de sessão ligados a essa conta; 11 sessões cumprem os critérios temporais e de revogação no momento da consulta. Isto não identifica o cookie actualmente usado no browser.
 - O manual de verdade operacional foi fornecido pelo Fundador em 15-12-2026, mas o registo está arquivado e a sua versão indica que aguardava aprovação autenticada. Por isso, não é injectado como conhecimento aprovado aos agentes.
 
 ## 2. Catálogo de áreas de serviço documentado pelo Fundador
