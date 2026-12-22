@@ -65,4 +65,4 @@ Fontes oficiais consultadas em 21-12-2026:
 
 ### Limpeza de multipart expirada
 
-A rotina automática de abortar multipart expirado também é uma mutação externa. Está desactivada por defeito (`MEDIA_MULTIPART_CLEANUP_ENABLED=false` e `B2_MULTIPART_CLEANUP_ENABLED=false` para B2) e só pode executar após aprovação explícita, atestação do uso total da conta e aquisição do lease D1 global. O mesmo bloqueio por defeito aplica-se ao R2. Sem qualquer destes pré-requisitos, a rotina devolve um estado de bloqueio e não chama o B2.
+A rotina automática de abortar multipart expirado também é uma mutação externa. Em produção, `MEDIA_MULTIPART_CLEANUP_ENABLED` fica deliberadamente ausente (o Worker exige o valor explícito `true`); para B2, `B2_MULTIPART_CLEANUP_ENABLED=false`. A rotina só pode executar após aprovação explícita, atestação do uso total da conta e aquisição do lease D1 global. O mesmo bloqueio por defeito aplica-se ao R2. Sem qualquer destes pré-requisitos, a rotina devolve um estado de bloqueio e não chama o B2.
