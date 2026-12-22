@@ -7,7 +7,7 @@ Data de auditoria: 2026-12-22
 
 - O `README.md` descreve a Pechoty como plataforma operacional interna, com 12 agentes empresariais, um especialista pessoal separado e autoridade final do Fundador.
 - A migração `0013_founder_reviewable_company_knowledge.sql` criou o perfil empresarial inicial como `draft`, explicitamente sujeito a revisão do Fundador.
-- A consulta read-only à D1 de produção em 2026-12-22 confirmou dois registos `company_profile`, ambos `archived`, e zero registos em `operational_memory`.
+- A consulta read-only inicial à D1 de produção confirmou dois registos `company_profile` arquivados e zero registos em `operational_memory`. Após autorização explícita do Fundador, o Manual de Verdade Operacional foi recuperado como versão 2 em `draft`, preservando a versão 1 no histórico. O perfil empresarial inicial continua arquivado.
 - A D1 de produção contém 25 entradas em `platform_service_catalog`, mas os tipos existentes são `tool`, `database` e `data_service`; não é o catálogo de serviços comerciais vendidos pela Pechoty.
 - A D1 de produção confirma uma conta Founder activa com MFA activado e 12 registos de identidade de sessão ligados a essa conta; 11 sessões cumprem os critérios temporais e de revogação no momento da consulta. Isto não identifica o cookie actualmente usado no browser.
 - O manual de verdade operacional foi fornecido pelo Fundador em 15-12-2026, mas o registo está arquivado e a sua versão indica que aguardava aprovação autenticada. Por isso, não é injectado como conhecimento aprovado aos agentes.
@@ -57,9 +57,13 @@ O próprio manual proíbe inferir clientes, contratos, resultados, certificaçõ
 
 Nenhuma etapa deve avançar por mera resposta de IA. O percurso só é considerado concluído quando cada registo existe e está ligado ao anterior.
 
-## 6. Como recuperar o manual sem aprovar por engano
+## 6. Recuperação autorizada — estado confirmado em produção
 
-O endpoint de edição do conhecimento cria uma nova versão e devolve o registo a `draft`; a revisão de um registo arquivado é recusada directamente. Assim, o caminho seguro é editar/restaurar o conteúdo arquivado como nova versão `draft`, rever o texto e só depois o Fundador aprovar explicitamente essa versão. A aprovação do registo não activa integrações, campanhas, pagamentos ou compromissos externos.
+- O Fundador autorizou explicitamente a recuperação do Manual de Verdade Operacional.
+- Foi criada a versão 2 com o mesmo conteúdo de origem, `status='draft'`, `reviewed_by=NULL` e `reviewed_at=NULL`.
+- A versão 1 ficou preservada em `knowledge_item_versions`; a versão 2 também foi registada no histórico com nota de recuperação autorizada.
+- A verificação posterior confirmou versão 2 em `draft`, zero perfis empresariais aprovados e zero memórias operacionais aprovadas.
+- O conteúdo ainda não é injectado como conhecimento aprovado. A aprovação da versão 2 continua a exigir revisão explícita do Fundador. A aprovação não activa integrações, campanhas, pagamentos ou compromissos externos.
 
 ## 7. Critérios para fechar este P0
 
@@ -67,7 +71,8 @@ O endpoint de edição do conhecimento cria uma nova versão e devolve o registo
 - [ ] Cada serviço tem escopo incluído/excluído, entregáveis, dependências e critérios de aceitação.
 - [ ] Preços, moeda, condições, SLA e política de revisão estão aprovados ou explicitamente marcados como “sob avaliação”.
 - [ ] Evidência de capacidade e portfólio é anexada; ausência de evidência permanece declarada.
-- [ ] Nova versão do manual é criada como `draft`, revista e aprovada pelo Fundador na D1.
+- [x] Nova versão 2 do manual criada como `draft` e histórico preservado na D1.
+- [ ] Fundador revê e aprova explicitamente a versão 2 na D1.
 - [ ] Contexto dos agentes é verificado após aprovação, sem incluir registos arquivados/rejeitados.
 
 **Conclusão:** existe material de origem suficiente para preparar o catálogo, mas não existe ainda uma versão aprovada e activa da verdade comercial no snapshot consultado. Nenhum preço, SLA, cliente, resultado ou compromisso foi inventado neste documento.
