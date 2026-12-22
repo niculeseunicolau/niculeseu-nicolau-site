@@ -215,6 +215,22 @@ O código actual já normaliza `research_ideation` e `briefing_diario` para `ana
 
 **Conclusão técnica do motor:** o problema histórico combina incompatibilidades do contrato JSON de entrega, limites de quota/capacidade dos fornecedores e erros de execução sem stack trace suficiente. O parser actual continua intencionalmente fechado para tipos desconhecidos. A próxima correcção deve reforçar o contrato/schema enviado ao modelo e guardar, de forma sanitizada, a categoria do tipo recebido, sem persistir conteúdo pessoal do prompt nem aceitar categorias arbitrárias. As falhas de provider devem continuar a respeitar backoff/circuit breaker e não podem gerar reexecuções em massa.
 
+### Telemetria histórica dos fornecedores
+
+A tabela `provider_health` mantém apenas registos históricos; o último `last_attempt_at` observado é de 21-12-2026. Valores acumulados consultados, não testes de disponibilidade em tempo real:
+
+| Fornecedor / canal | Sucessos | Falhas | Última tentativa registada |
+|---|---:|---:|---|
+| Gemini Standard | 24 | 51 | 19-12-2026 |
+| Gemini Advanced | 3 | 14 | 19-12-2026 |
+| Z.AI Standard | 12 | 37 | 19-12-2026 |
+| Z.AI Advanced | 7 | 10 | 21-12-2026 |
+| OpenRouter Standard | 0 | 3 | 21-12-2026 (HTTP 429) |
+| OpenRouter Advanced | 4 | 0 | 19-12-2026 |
+| Tavily Standard | 3 | 2 | 21-12-2026 |
+
+A telemetria de `provider_usage_daily` regista pedidos e, quando o fornecedor devolve, tokens; não contém custo monetário facturado nem prova de que uma chamada futura continuará dentro da quota. Os sucessos antigos do OpenRouter Advanced não anulam a política actual de bloqueio por billing, quota e tratamento de dados.
+
 ### Validação local desta reconciliação
 
 - `scripts/final-validation.sh`: resultado `FINAL VALIDATION PASSED` no código local equivalente à `main` remota.
