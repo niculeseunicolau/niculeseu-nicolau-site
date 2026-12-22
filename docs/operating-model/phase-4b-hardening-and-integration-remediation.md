@@ -231,6 +231,18 @@ A tabela `provider_health` mantém apenas registos históricos; o último `last_
 
 A telemetria de `provider_usage_daily` regista pedidos e, quando o fornecedor devolve, tokens; não contém custo monetário facturado nem prova de que uma chamada futura continuará dentro da quota. Os sucessos antigos do OpenRouter Advanced não anulam a política actual de bloqueio por billing, quota e tratamento de dados.
 
+### Plano P0 de correcção — proposto, ainda não executado
+
+1. **Preservar antes de tocar na fila.** Produzir uma exportação D1 actual, descarregar e restaurar numa base isolada, validar integridade e contagens; conservar o export e os hashes. Não apagar, reatribuir, reiniciar ou reabrir as 28 tarefas falhadas/29 pendentes em massa.
+2. **Fechar o contrato de entrega.** Rever os prompts e o `AGENT_ACTION_PLAN_SCHEMA` para que os três fornecedores elegíveis recebam o mesmo contrato JSON explícito. Manter a lista de tipos/aliases fechada. Guardar apenas o tipo recebido sanitizado e a categoria do erro; nunca o prompt integral, dados de cliente ou segredos. Testar campos em falta, JSON malformado, tipo conhecido, alias histórico e tipo desconhecido.
+3. **Manter a recuperação limitada.** O código já tem uma tentativa de reparação controlada do plano. Não acrescentar ciclos indefinidos: se a reparação falhar, a tarefa deve terminar em erro legível, conservar a causa e não executar ferramentas.
+4. **Pilotar manualmente, uma tarefa de cada vez.** Após autorização específica do Fundador para chamadas de modelo, executar primeiro uma tarefa interna sem acção externa e com limite de tokens baixo, usando apenas Gemini ou Z.AI sob as atestações Free-only existentes. Confirmar o provider/model realmente seleccionados e guardar o uso devolvido. Não usar OpenRouter, Workers AI, Tavily com chave de conta, B2 write ou qualquer fallback pago.
+5. **Provar uma ferramenta sem efeitos externos.** Num piloto separado, usar apenas uma ferramenta read-only autorizada, como `knowledge.search`; confirmar exactamente um registo `task_tool_executions` concluído, hash/idempotency key consistente e nenhum envio/publicação/contacto. Repetir a mesma operação só em ambiente de teste para provar que o resultado é reutilizado e não duplica a acção.
+6. **Verificar a entrega.** Com o verificador independente ainda desligado, manter `needs_human_review` e exigir revisão explícita do Fundador. Não promover tarefas antigas a `passed` por inferência, não usar o executor como seu próprio avaliador e não ligar o scheduler.
+7. **Só depois considerar activação gradual.** Exigir pilotos manuais aprovados nos canais Standard e Advanced, ausência de erros de contrato, um registo por ferramenta efectivamente chamada, telemetria de provider, limites de quota confirmados e rollback testado. A activação de scheduler/auto-recovery requer autorização separada do Fundador.
+
+**Critérios de aceitação do P0:** backup D1 restaurável; zero tarefas alteradas durante a triagem; tipos conhecidos normalizados e desconhecidos bloqueados com diagnóstico sanitizado; um piloto manual de texto e um piloto read-only com evidência D1; nenhuma operação externa; revisão humana preservada; quotas/overage sem custo pago; scheduler e auto-recovery continuam `false`.
+
 ### Validação local desta reconciliação
 
 - `scripts/final-validation.sh`: resultado `FINAL VALIDATION PASSED` no código local equivalente à `main` remota.
