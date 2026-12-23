@@ -2651,8 +2651,18 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const existing=await env.DB.prepare("SELECT id,status FROM social_dispatch_jobs WHERE idempotency_key=?").bind(idempotencyKey).first();
    if(existing)return json({ok:true,id:existing.id,status:existing.status,idempotent_reuse:true},200);
    const id=uuid();
-   await env.DB.prepare("INSERT INTO social_dispatch_jobs(id,editorial_package_id,provider_key,idempotency_key,payload_hash,channels_json,scheduled_for,status,created_by) VALUES(?,?,'metricool',?,?,?,?, 'awaiting_founder_authorization',?)").bind(id,packageId,idempotencyKey,payloadHash,JSON.stringify(channels),item.scheduled_for,session.actor_id).run();
-   for(const channel of channels)await env.DB.prepare("INSERT INTO social_dispatch_channels(id,job_id,channel,status,scheduled_for) VALUES(?,?,?,'awaiting_manual_handoff',?)").bind(uuid(),id,channel,item.scheduled_for).run();
+   const createStatements=[
+    env.DB.prepare("INSERT INTO social_dispatch_jobs(id,editorial_package_id,provider_key,idempotency_key,payload_hash,channels_json,scheduled_for,status,created_by) VALUES(?,?,'metricool',?,?,?,?, 'awaiting_founder_authorization',?)").bind(id,packageId,idempotencyKey,payloadHash,JSON.stringify(channels),item.scheduled_for,session.actor_id),
+    ...channels.map(channel=>env.DB.prepare("INSERT INTO social_dispatch_channels(id,job_id,channel,status,scheduled_for) VALUES(?,?,?,'awaiting_manual_handoff',?)").bind(uuid(),id,channel,item.scheduled_for))
+   ];
+   try{
+    const created=await env.DB.batch(createStatements);
+    if(created.length!==createStatements.length||created.some(result=>Number(result?.meta?.changes||0)!==1))throw new Error("SOCIAL_DISPATCH_ATOMIC_CREATE_INCOMPLETE");
+   }catch(error){
+    const raced=await env.DB.prepare("SELECT id,status FROM social_dispatch_jobs WHERE idempotency_key=?").bind(idempotencyKey).first().catch(()=>null);
+    if(raced)return json({ok:true,id:raced.id,status:raced.status,idempotent_reuse:true},200);
+    throw error;
+   }
    await logEvent(env,{department:"Marketing",type:"social.dispatch.prepared",actor_type:"founder",actor_id:session.actor_id,entity_type:"social_dispatch_job",entity_id:id,message:"Despacho social preparado para autorização: "+item.title,payload:{channels,scheduled_for:item.scheduled_for,provider:"metricool_manual",payload_hash:payloadHash}});
    return json({ok:true,id,status:"awaiting_founder_authorization",external_publish:false,idempotency_key:idempotencyKey},201);
   }catch(error){return json({error:"Unable to prepare social dispatch.",detail:summarizeOperationalError(error)},503)}
