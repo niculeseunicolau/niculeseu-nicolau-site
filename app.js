@@ -11,7 +11,7 @@ const translations = {
     methodEyebrow:"COMO TRABALHO",methodTitle:"Clareza antes<br>da execução.",methodDesc:"Cada projecto começa por compreender o problema. A solução deve ser adequada ao contexto, mensurável e simples de manter.",
     step1Title:"Compreender",step1Text:"Identificar objectivos, necessidades, limitações e prioridades.",step2Title:"Estruturar",step2Text:"Definir o processo, a solução e os passos de implementação.",step3Title:"Construir",step3Text:"Implementar, testar e ajustar com base no funcionamento real.",step4Title:"Evoluir",step4Text:"Documentar o essencial e identificar melhorias sustentáveis.",
     aboutEyebrow:"SOBRE",aboutTitle:"Tecnologia com<br>sentido prático.",aboutLead:"A Pechoty Entertainment é uma iniciativa fundada por Niculeseu Nicolau, dedicada ao desenvolvimento e aplicação de soluções de Inteligência Artificial.",aboutText:"Criamos soluções de IA para marketing, vendas e gestão, dirigidas a empresas, profissionais autónomos e pessoas. A iniciativa parte de Angola e está aberta a colaborações locais e internacionais.",institutionalEmail:"Contacto institucional",
-    contactEyebrow:"CONTACTO",contactTitle:"Tem um desafio<br>em mente?",contactText:"Descreva brevemente o que pretende construir, organizar ou melhorar.",nameLabel:"Nome",emailLabel:"Email",messageLabel:"Como posso ajudar?",sendButton:'Enviar pedido <span>↗</span>',formNote:"Os dados serão enviados de forma segura para registo e acompanhamento do pedido.",rights:"Todos os direitos reservados.",backTop:"Voltar ao topo ↑",mailSubject:"Pedido de contacto — Niculeseu Nicolau",mailIntro:"Olá, Niculeseu.",mailName:"Nome",mailEmail:"Email",mailMessage:"Projecto"
+    contactEyebrow:"CONTACTO",contactTitle:"Tem um desafio<br>em mente?",contactText:"Descreva brevemente o que pretende construir, organizar ou melhorar.",nameLabel:"Nome",emailLabel:"Email",messageLabel:"Como posso ajudar?",sendButton:'Enviar pedido <span>↗</span>',formNote:"Os dados serão enviados de forma segura para registo e acompanhamento do pedido.",contactPaused:"O formulário está temporariamente suspenso enquanto confirmamos a identificação do responsável e concluímos a revisão de privacidade. Para contacto institucional, utilize o email indicado acima.",rights:"Todos os direitos reservados.",backTop:"Voltar ao topo ↑",mailSubject:"Pedido de contacto — Niculeseu Nicolau",mailIntro:"Olá, Niculeseu.",mailName:"Nome",mailEmail:"Email",mailMessage:"Projecto"
   },
   en: {
     navServices:"Solutions",navMethod:"Approach",navAbout:"About",navContact:"Contact",serviceLabel:"Solution needed",serviceChoose:"Choose an option",serviceWebsite:"AI for Marketing",serviceSystems:"AI for Sales",serviceAutomation:"AI for Management",serviceContent:"AI for People and Careers",serviceOther:"Other / Not sure yet",privacyConsentLabel:"I have read and accept the Privacy Policy, including campaign-source attribution (UTM) when I submit this form through a tagged link.",
@@ -25,7 +25,7 @@ const translations = {
     methodEyebrow:"HOW I WORK",methodTitle:"Clarity before<br>execution.",methodDesc:"Every project starts with understanding the problem. The solution should fit its context, be measurable and easy to maintain.",
     step1Title:"Understand",step1Text:"Identify goals, needs, constraints and priorities.",step2Title:"Structure",step2Text:"Define the process, solution and implementation steps.",step3Title:"Build",step3Text:"Implement, test and adjust based on real-world operation.",step4Title:"Improve",step4Text:"Document what matters and identify sustainable improvements.",
     aboutEyebrow:"ABOUT",aboutTitle:"Technology with<br>practical purpose.",aboutLead:"Pechoty Entertainment is an initiative founded by Niculeseu Nicolau, focused on developing and applying Artificial Intelligence solutions.",aboutText:"We create AI solutions for marketing, sales and management for companies, independent professionals and individuals. The initiative is based in Angola and open to local and international collaboration.",institutionalEmail:"Institutional contact",
-    contactEyebrow:"CONTACT",contactTitle:"Have a challenge<br>in mind?",contactText:"Briefly describe what you want to build, organise or improve.",nameLabel:"Name",emailLabel:"Email",messageLabel:"How can I help?",sendButton:'Send request <span>↗</span>',formNote:"Your details will be securely submitted so the request can be recorded and followed up.",rights:"All rights reserved.",backTop:"Back to top ↑",mailSubject:"Contact request — Niculeseu Nicolau",mailIntro:"Hello, Niculeseu.",mailName:"Name",mailEmail:"Email",mailMessage:"Project"
+    contactEyebrow:"CONTACT",contactTitle:"Have a challenge<br>in mind?",contactText:"Briefly describe what you want to build, organise or improve.",nameLabel:"Name",emailLabel:"Email",messageLabel:"How can I help?",sendButton:'Send request <span>↗</span>',formNote:"Your details will be securely submitted so the request can be recorded and followed up.",contactPaused:"This form is temporarily unavailable while the data controller identity and privacy review are being confirmed. For institutional enquiries, use the email address shown above.",rights:"All rights reserved.",backTop:"Back to top ↑",mailSubject:"Contact request — Niculeseu Nicolau",mailIntro:"Hello, Niculeseu.",mailName:"Name",mailEmail:"Email",mailMessage:"Project"
   }
 };
 let language = "pt";
@@ -57,8 +57,15 @@ const API_ENDPOINT = "/api/contact";
 const contactForm = document.getElementById("contact-form");
 const formNote = document.getElementById("form-note");
 const submitButton = contactForm.querySelector('button[type="submit"]');
+const PUBLIC_LEAD_CAPTURE_ENABLED = false;
+if (!PUBLIC_LEAD_CAPTURE_ENABLED) {
+  submitButton.disabled = true;
+  contactForm.querySelectorAll("input,select,textarea").forEach(control => { control.disabled = true; });
+  formNote.textContent = translations[language].contactPaused;
+}
 contactForm.addEventListener("submit", async event => {
   event.preventDefault();
+  if (!PUBLIC_LEAD_CAPTURE_ENABLED) { formNote.textContent = translations[language].contactPaused; return; }
   if (!contactForm.reportValidity()) return;
   const data = new FormData(contactForm);
   const campaignParams = new URLSearchParams(window.location.search);
