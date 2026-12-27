@@ -1,0 +1,34 @@
+Local-only verification evidence — 2026-12-27
+
+Backup source:
+  backups/production/niculeseu-company-crm-2026-12-22.sql
+  bytes: 945546
+  sha256: a6b930e1adc1b98194cb50cd1ab51f70b823ef39e8702bebd5c67af0f7a1a59a
+
+Isolated SQLite restore:
+  /tmp/pechoty-restore-20261227-n06ndud2/restore.sqlite
+  PRAGMA integrity_check: ok
+  table count: 67
+  d1_migrations rows: 40
+  latest numeric migration: 0042_openrouter_free_request_guard
+  The dump predates production migrations 0043–0046 and is not a current production backup.
+
+0038 source verification:
+  GitHub source commit: 76a6bacc0ed68f8a88353e9778d54b3290d2f510
+  GitHub blob SHA: e76d6a0536eff578a3f199223a8aa22c180fd812
+  local git hash-object: e76d6a0536eff578a3f199223a8aa22c180fd812
+  local SHA-256: 1ae14b3e3330ab2fc283c2493510e2ab5eb2dc21e966bb57340d65b4d843a774
+  SQL execution on disposable restored SQLite: PASS
+  audio.synthesize catalogue row: 1
+  migration ledger row: 1
+  PRAGMA integrity_check: ok
+
+Regression:
+  bash scripts/final-validation.sh: exit 0
+  Node: 295 passed, 0 failed
+  Python unittest: 333 passed, 0 failed
+  git diff --check: PASS
+  wrangler.toml parse and preview_urls=false assertion: PASS
+  privacy/terms sole-person and placeholder assertions: PASS
+
+No production D1 writes, migrations, deployment, secrets, domain or route changes were made.
