@@ -1566,6 +1566,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  }
 
  if(url.pathname==="/api/contact"&&request.method==="POST"){
+  if(String(env.PUBLIC_LEAD_CAPTURE_ENABLED||"false").trim().toLowerCase()!=="true")return json({error:"O formulário de contacto está temporariamente suspenso enquanto a identificação do responsável e a revisão de privacidade são concluídas."},503,{"Retry-After":"86400"});
   if(Number(request.headers.get("Content-Length")||0)>12000)return json({error:"Request too large."},413);
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON."},400)}
   if(typeof body.website==="string"&&body.website.trim())return json({ok:true});
