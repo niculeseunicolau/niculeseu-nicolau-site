@@ -24,6 +24,8 @@ persist = true
 enabled = true
 
 [vars]
+# Public lead intake remains closed until legal controller identity and privacy processing review are confirmed.
+PUBLIC_LEAD_CAPTURE_ENABLED = "false"
 # Legacy password-only Founder login is disabled; Founder must use the MFA account flow.
 FOUNDER_LEGACY_LOGIN_ENABLED = "false"
 # Agent work is founder-triggered until provider routing and deliverable validation are explicitly approved.
@@ -123,6 +125,7 @@ database_id = "fb7a2b4b-5b92-4d2c-8eb5-4b2f875bfa77"
 
 # Isolated preview bindings. Never point previews at production D1.
 [previews.vars]
+PUBLIC_LEAD_CAPTURE_ENABLED = "false"
 FOUNDER_LEGACY_LOGIN_ENABLED = "false"
 AGENT_AUTOMATIONS_ENABLED = "false"
 AGENT_SCHEDULER_EXECUTION_ENABLED = "false"

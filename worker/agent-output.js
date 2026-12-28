@@ -172,7 +172,7 @@ export function buildToolResultSynthesisPrompt({ basePrompt, taskBrief = "", dra
     "Separa factos directamente observados, inferências e hipóteses. Cita apenas URLs efectivamente devolvidos. Para multimédia, descreve apenas o que a ferramenta realmente analisou.",
     "Não declares que criaste, renderizaste, carregaste, publicaste, enviaste, contactaste ou alteraste algo, excepto quando o resultado correspondente confirmar explicitamente essa acção.",
     "Não solicites nem executes novas ferramentas nesta etapa. Devolve exclusivamente JSON válido com deliverable_type, deliverable, tool_calls como array vazio e notes."
-  ].join("\\n\\n");
+  ].join("\n\n");
   const compactResults = toolResults.map(item => {
     let serialized = "";
     try { serialized = JSON.stringify(item?.result ?? null); }
@@ -193,11 +193,11 @@ export function buildToolResultSynthesisPrompt({ basePrompt, taskBrief = "", dra
   const baseBudget = Math.max(1200, limit - overhead - taskBudget - draftBudget - evidenceBudget);
   const output = [
     basePrompt.slice(0, baseBudget),
-    "RESUMO EXACTO DA TAREFA E DOS CRITÉRIOS:\\n" + String(taskBrief || "").trim().slice(0, taskBudget),
+    "RESUMO EXACTO DA TAREFA E DOS CRITÉRIOS:\n" + String(taskBrief || "").trim().slice(0, taskBudget),
     fixed,
-    "RASCUNHO NÃO VERIFICADO DA PRIMEIRA ETAPA:\\n" + String(draft || "").trim().slice(0, draftBudget),
-    "RESULTADOS REAIS DAS FERRAMENTAS EXECUTADAS (excerto limitado; não presumir conteúdo omitido):\\n" + evidence.slice(0, evidenceBudget)
-  ].filter(Boolean).join("\\n\\n");
+    "RASCUNHO NÃO VERIFICADO DA PRIMEIRA ETAPA:\n" + String(draft || "").trim().slice(0, draftBudget),
+    "RESULTADOS REAIS DAS FERRAMENTAS EXECUTADAS (excerto limitado; não presumir conteúdo omitido):\n" + evidence.slice(0, evidenceBudget)
+  ].filter(Boolean).join("\n\n");
   if (output.length > limit) throw new Error("AGENT_SYNTHESIS_INPUT_LIMIT_EXCEEDED");
   return output;
 }

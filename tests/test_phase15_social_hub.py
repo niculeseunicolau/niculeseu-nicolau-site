@@ -6,6 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations" / "0020_social_hub_dispatch.sql"
 WORKER = (ROOT / "worker" / "index.js").read_text(encoding="utf-8")
 ADMIN = (ROOT / "admin.html").read_text(encoding="utf-8")
+SOCIAL_DISPATCH = (ROOT / "worker" / "social-dispatch.js").read_text(encoding="utf-8")
 
 
 class Phase15SocialHubTests(unittest.TestCase):
@@ -107,6 +108,16 @@ class Phase15SocialHubTests(unittest.TestCase):
         self.assertIn("p.content_json AS package_content_json", WORKER)
         self.assertIn("Não cries rascunhos nem alteres dados no Metricool", ADMIN)
         self.assertIn("instrução explícita posterior do Fundador", ADMIN)
+
+
+    def test_social_job_creation_delegates_to_atomic_d1_persistence(self):
+        route = WORKER.split('if(url.pathname==="/api/admin/social-hub/jobs"&&request.method==="POST"){', 1)[1].split("const socialAuthorizeMatch", 1)[0]
+        self.assertIn('import { persistSocialDispatch } from "./social-dispatch.js";', WORKER)
+        self.assertIn("persistSocialDispatch(env,{", route)
+        self.assertIn("await env.DB.batch(statements)", SOCIAL_DISPATCH)
+        self.assertIn("idempotencyKey", SOCIAL_DISPATCH)
+        self.assertIn("idempotent_reuse:true", route)
+        self.assertNotIn("for(const channel of channels)await env.DB.prepare", route)
 
 
 if __name__ == "__main__":

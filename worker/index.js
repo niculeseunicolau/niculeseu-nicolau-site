@@ -24,6 +24,9 @@ import { cloudinaryConfigured, syncPrivateMediaToCloudinary } from "./cloudinary
 import { listPlatformServiceCatalog } from "./platform-service-catalog.js";
 import { buildCommercialExecutionContract, getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } from "./commercial-training.js";
 import { createOrReuseLead } from "./crm-leads.js";
+import { handleEnterpriseCrmRequest, readCrmSummarySnapshot } from "./crm-enterprise.js";
+import { buildExecutionDiagnostics, checkExecutionBudget, wouldCreateDependencyCycle } from "./execution-guard.js";
+import { persistSocialDispatch } from "./social-dispatch.js";
 import { readOpenRouterFreeQuota, reserveOpenRouterRequest, finishOpenRouterRequest } from "./openrouter-quota.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
 import { AGENT_CAPABILITY_MATRIX, AGENT_TOOL_CAPABILITY_MATRIX, buildChannelContract, buildGeminiModelTestOptions, channelModel, channelPolicy, describeMothershipStatus, eligibleProviders, filterChannelTools, modelAllowedForChannel, normalizeExecutionChannel, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, openRouterPolicyValue, providerFallbackOrder, resolveExecutionChannel, validateChannelInput } from "./mothership.js";
@@ -137,6 +140,7 @@ function permissionFor(method,path){
  if(m==="POST"&&path==="/api/admin/agents")return "agents.manage";
  if(m==="PATCH"&&/^\/api\/admin\/agents\/[0-9a-f-]{36}$/i.test(path))return "agents.manage";
  if(m==="GET"&&path==="/api/admin/tasks")return "tasks.read";
+ if(m==="GET"&&path==="/api/admin/tasks/diagnostics")return "tasks.read";
  if(m==="GET"&&path==="/api/admin/pipelines")return "pipelines.read";
  if(m==="GET"&&path==="/api/admin/automation")return "tasks.read";
  if(m==="POST"&&path==="/api/admin/company-opening")return "tasks.create";
@@ -146,6 +150,9 @@ function permissionFor(method,path){
  if(m==="GET"&&path==="/api/admin/traffic/campaigns")return "leads.read";
  if(m==="POST"&&path==="/api/admin/traffic/campaigns")return "leads.update";
  if(m==="PATCH"&&/^\/api\/admin\/traffic\/campaigns\/[0-9a-f-]{36}$/i.test(path))return "leads.update";
+ if(m==="GET"&&path==="/api/admin/crm/export")return "security.manage";
+ if(m==="GET"&&path.startsWith("/api/admin/crm/"))return "leads.read";
+ if((m==="POST"||m==="PATCH")&&path.startsWith("/api/admin/crm/"))return "leads.update";
  if(path.startsWith("/api/admin/media-library/"))return "media.manage";
  if(path.startsWith("/api/admin/media-jobs"))return "media.manage";
  if(m==="GET"&&path==="/api/admin/documents")return "tasks.read";
@@ -721,7 +728,7 @@ export async function executeAgentTool(env,agent,task,runId,call,callIndex){
    const content=String(args.content||"").trim();
    const format=String(args.format||"markdown").toLowerCase();
    if(title.length<3||content.length<80||content.length>50000||format!=="markdown")throw new Error("DOCUMENT_CREATE_ARGUMENTS_INVALID");
-   if(/<script\\b|<iframe\\b|javascript:/i.test(content))throw new Error("DOCUMENT_CONTENT_ACTIVE_MARKUP_REJECTED");
+   if(/<script\b|<iframe\b|javascript:/i.test(content))throw new Error("DOCUMENT_CONTENT_ACTIVE_MARKUP_REJECTED");
    const documentId=uuid(),contentHash=await tokenHash(content);
    result={document_id:documentId,title,format,content_length:content.length,content_hash:contentHash,storage:"d1_documents",download_state:"available_via_admin_documents_api"};
    const writes=await env.DB.batch([
@@ -1106,7 +1113,7 @@ async function executeTask(env,taskId,triggerType="manual",actorRole=null){
    task_id:String(taskId),
    trigger_type:String(triggerType||"manual"),
    error_category:String(classifyProviderError(error)||"unknown").slice(0,80),
-   error_code:message.split(/[\\s:]/,1)[0].slice(0,80)
+   error_code:message.split(/[\s:]/,1)[0].slice(0,80)
   }));
   if(claimed){
    const permanent=/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|TAVILY_NOT_CONFIGURED|RESEARCH_PROVIDER_NOT_CONFIGURED|WEB_SEARCH_TOOL_NOT_GRANTED|WEB_RESEARCH_ACTION_REQUIRED|TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH|CRM_LEAD_DATA_NOT_PRESENT_IN_TASK|AGENT_TOOL_IMPLEMENTATION_MISSING/.test(message);
@@ -1153,7 +1160,9 @@ function luandaMinuteOfDay(value=new Date()){
  return hour*60+minute;
 }
 function isAgentScheduled(code,minute){
- const windows=AGENT_WORK_SCHEDULES[String(code||"").toUpperCase()]||[[420,720],[870,1380]];
+ const normalized=String(code||"").toUpperCase();
+ if(normalized==="FOUNDER_ADVISOR")return false;
+ const windows=AGENT_WORK_SCHEDULES[normalized]||[[420,720],[870,1380]];
  return windows.some(([start,end])=>minute>=start&&minute<end);
 }
 async function processScheduledTasks(env,cron){
@@ -1175,8 +1184,8 @@ async function processScheduledTasks(env,cron){
   env.DB.prepare("UPDATE task_runs SET status='failed',error_text='Task execution lease expired',finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='running' AND task_id IN (SELECT id FROM tasks WHERE status='in_progress' AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))"),
   env.DB.prepare("UPDATE tasks SET status='failed',last_error='Execution lease expired; safe retry scheduled',available_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+2 minutes'),claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='in_progress' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') AND attempt_count<max_attempts"),
   env.DB.prepare("UPDATE tasks SET status='failed',attempt_count=max_attempts,last_error='Execution lease expired; retry limit reached',claimed_by=NULL,claimed_at=NULL,lease_expires_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='in_progress' AND lease_expires_at IS NOT NULL AND lease_expires_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now') AND attempt_count>=max_attempts"),
-  env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))"),
-  env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND (p.status IN ('failed','cancelled') OR (p.status='completed' AND p.verification_status='failed')))")
+  env.DB.prepare("UPDATE tasks SET last_error='DEPENDENCY_FAILED: a prerequisite task failed or was cancelled',updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND (last_error IS NULL OR last_error NOT LIKE 'DEPENDENCY_FAILED:%') AND EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND "+dependencyBlockedSql("p")+")"),
+  env.DB.prepare("UPDATE tasks SET last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status='pending' AND last_error LIKE 'DEPENDENCY_FAILED:%' AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=tasks.id AND "+dependencyBlockedSql("p")+")")
  ]);
  const automationEnabled=executionPolicy.automations;
  const schedulerExecutionEnabled=executionPolicy.schedulerExecution;
@@ -1184,15 +1193,18 @@ async function processScheduledTasks(env,cron){
   ? await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent})
   : {status:"paused",queued:0,reused:0,skipped:0,reason:"AGENT_AUTOMATIONS_ENABLED is not true"};
  const processed=[];
+ let budgetBlocked=null;
  if(schedulerExecutionEnabled) for(let slot=0;slot<2;slot++){
-  const candidates=await env.DB.prepare("SELECT t.id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND t.created_by<>'ia_mother' AND (t.created_by<>'founder_approved_plan' OR EXISTS (SELECT 1 FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=t.correlation_id AND h.action_type='sensitive' AND json_extract(h.payload_json,'$.kind')='task_plan' AND h.status='approved' AND i.consumed_at IS NOT NULL)) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
+  const candidates=await env.DB.prepare("SELECT t.id,t.agent_id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' AND a.code<>'FOUNDER_ADVISOR' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND t.created_by<>'ia_mother' AND (t.created_by<>'founder_approved_plan' OR EXISTS (SELECT 1 FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=t.correlation_id AND h.action_type='sensitive' AND json_extract(h.payload_json,'$.kind')='task_plan' AND h.status='approved' AND i.consumed_at IS NOT NULL)) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
   const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
   if(!candidate)break;
+  const budget=await checkExecutionBudget(env,{agentId:candidate.agent_id});
+  if(!budget.allowed){budgetBlocked=budget;break;}
   await executeTask(env,candidate.id,"scheduler");
   processed.push({task_id:candidate.id,agent_code:candidate.code});
  }
  await syncAgentAutomationRuns(env).catch(()=>false);
- return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,retention,reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
+ return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,retention,budget_blocked:budgetBlocked,reason:budgetBlocked?budgetBlocked.reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:summarizeOperationalError(error)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
@@ -1577,6 +1589,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  }
 
  if(url.pathname==="/api/contact"&&request.method==="POST"){
+  if(String(env.PUBLIC_LEAD_CAPTURE_ENABLED||"false").trim().toLowerCase()!=="true")return json({error:"O formulário de contacto está temporariamente suspenso enquanto a identificação do responsável e a revisão de privacidade são concluídas."},503,{"Retry-After":"86400"});
   if(Number(request.headers.get("Content-Length")||0)>12000)return json({error:"Request too large."},413);
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON."},400)}
   if(typeof body.website==="string"&&body.website.trim())return json({ok:true});
@@ -1714,6 +1727,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
  if(pipelineResponse)return pipelineResponse;
  const automationResponse=await handleAgentAutomationRequest({env,request,url,json,session,enqueueTask:(agentCode,details)=>enqueueEventTask(env,agentCode,details),logEvent});
  if(automationResponse)return automationResponse;
+ const crmResponse=await handleEnterpriseCrmRequest({env,request,url,session,json,logEvent,logSecurity,uuid});
+ if(crmResponse)return crmResponse;
  const enableWebchatMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/webchat\/enable$/i);
  if(enableWebchatMatch&&request.method==="POST"){
   const workspace=await env.DB.prepare("SELECT id,slug FROM client_workspaces WHERE id=?").bind(enableWebchatMatch[1]).first();
@@ -2082,12 +2097,18 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
      ...eligibleProviders(env,"advanced",MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,"complex",lane))
     ]).has("zai");
     const appliedMigrations=new Set((migrationRows.results||[]).map(row=>String(row.migration_id)));
-    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs","0037_free_audio_transcription","0038_free_audio_synthesis","0039_disable_paid_gemini_tts","0040_restore_free_gemini_tts","0041_platform_service_catalog","0042_openrouter_free_request_guard","0043_audio_synthesis_catalog_reconciliation","0044_whatsapp_inbound_webhook","0045_b2_storage_write_lock","0046_founder_advisor_manual_only"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
+    const [crmSnapshot,toolExecStats]=await Promise.all([
+     readCrmSummarySnapshot(env).catch(()=>({schema_ready:false,migration_required:"0048_enterprise_crm"})),
+     env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed,SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed FROM task_tool_executions").first().catch(()=>({total:0,completed:0,failed:0}))
+    ]);
+    const requiredMigrations=["0019_operational_archive_editorial_and_retry_recovery","0020_social_hub_dispatch","0021_event_driven_read_tools","0022_public_repository_read_tool","0023_provider_usage_daily_telemetry","0024_reusable_production_pipelines","0025_owned_media_assets","0026_unified_media_library","0027_provider_resilience","0028_openrouter_provider_usage","0029_tigris_storage_usage","0030_specialist_agents_and_workflows","0031_founder_personal_advisor","0032_operational_retention_traffic_and_governance","0033_traffic_attribution_and_campaigns","0034_provider_health_openrouter","0035_tavily_keyless_extract","0036_async_media_generation_jobs","0037_free_audio_transcription","0038_free_audio_synthesis","0039_disable_paid_gemini_tts","0040_restore_free_gemini_tts","0041_platform_service_catalog","0042_openrouter_free_request_guard","0043_audio_synthesis_catalog_reconciliation","0044_whatsapp_inbound_webhook","0045_b2_storage_write_lock","0046_founder_advisor_manual_only","0047_reconcile_disabled_tool_grants","0048_enterprise_crm"];const pendingMigrations=requiredMigrations.filter(id=>!appliedMigrations.has(id));
     return json({
      generated_at:new Date().toISOString(),
      source:"D1 production state and Worker configuration; no model inference",
      agents:agentSummary,
      tasks:{pending:Number(taskStats?.pending||0),in_progress:Number(taskStats?.in_progress||0),failed:Number(taskStats?.failed||0),review_queue:Number(taskStats?.review_queue||0),unassigned:Number(taskStats?.unassigned||0),blocked:Number(taskStats?.blocked||0),waiting:Number(taskStats?.waiting||0)},
+     tool_executions:{total:Number(toolExecStats?.total||0),completed:Number(toolExecStats?.completed||0),failed:Number(toolExecStats?.failed||0)},
+     crm:crmSnapshot,
      approvals:{pending:Number(approvalStats?.pending||0)},
      training:{modules:Number(trainingStats?.total||0),draft:Number(trainingStats?.draft||0),approved:Number(trainingStats?.approved||0),failed_runs:Number(trainingRunStats?.failed||0)},
      media:{migration_ready:mediaMigrationReady,storage_ready:mediaStorageReady,storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured",storage_usage_verified:b2StorageUsageVerified(env),total:Number(mediaAssets?.total||0),stored:Number(mediaAssets?.stored||0),quarantined:Number(mediaAssets?.quarantined||0),generation_jobs_ready:mediaGenerationJobsReady,generation_jobs_by_status:Object.fromEntries((mediaJobStatuses.results||[]).map(row=>[row.status,Number(row.total||0)])),provider_calls_enabled:false,r2_binding_present:Boolean(env.MEDIA_BUCKET)},
@@ -2141,6 +2162,12 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    if(!document)return json({error:"Document not found"},404);
    return json({document});
   }catch{return json({error:"Document storage migration not applied"},503)}
+ }
+ if(url.pathname==="/api/admin/tasks/diagnostics"&&request.method==="GET"){
+  try{
+   const diagnostics=await buildExecutionDiagnostics(env,{includeFounderAdvisor:session.role==="founder"});
+   return json(diagnostics);
+  }catch(error){return json({error:"EXECUTION_DIAGNOSTICS_UNAVAILABLE",detail:String(error.message||error).slice(0,180)},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
   try{
@@ -2226,6 +2253,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(title.length<3)return json({error:"Task title is required"},422);
   if(!priorities.includes(priority))return json({error:"Invalid priority"},422);
   if(!["auto","standard","advanced"].includes(requestedChannel))return json({error:"Invalid execution channel"},422);
+  const dependsOnTaskId=String(body.depends_on_task_id||"").trim();
+  if(dependsOnTaskId&&!/^[0-9a-f-]{36}$/i.test(dependsOnTaskId))return json({error:"DEPENDENCY_TASK_ID_INVALID"},422);
   try{
    if(agentId){
     const agent=await env.DB.prepare("SELECT id,code FROM agents WHERE id=? AND status='active'").bind(agentId).first();
@@ -2234,6 +2263,17 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     if(requestedChannel!=="auto"&&!AGENT_CAPABILITY_MATRIX[String(agent.code||"").toUpperCase()]?.includes(requestedChannel))return json({error:"Agent not authorized for channel"},422);
    }
    const id=uuid();
+   if(dependsOnTaskId){
+    const parent=await env.DB.prepare("SELECT id FROM tasks WHERE id=? AND archived_at IS NULL").bind(dependsOnTaskId).first();
+    if(!parent)return json({error:"DEPENDENCY_TASK_NOT_FOUND"},404);
+    const edges=await env.DB.prepare("SELECT task_id,depends_on_task_id FROM task_dependencies").all();
+    if(wouldCreateDependencyCycle(edges.results||[],id,dependsOnTaskId))return json({error:"TASK_DEPENDENCY_CYCLE_DETECTED"},409);
+    await env.DB.batch([
+     env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,execution_channel) VALUES(?,?,?,?,?,'pending',?,?)").bind(id,title,description,agentId||null,priority,session.role,requestedChannel),
+     env.DB.prepare("INSERT INTO task_dependencies(task_id,depends_on_task_id) VALUES(?,?)").bind(id,dependsOnTaskId)
+    ]);
+    return json({ok:true,id,execution_channel:requestedChannel,depends_on_task_id:dependsOnTaskId},201);
+   }
    await env.DB.prepare("INSERT INTO tasks(id,title,description,agent_id,priority,status,created_by,execution_channel) VALUES(?,?,?,?,?,'pending',?,?)").bind(id,title,description,agentId||null,priority,session.role,requestedChannel).run();
    return json({ok:true,id,execution_channel:requestedChannel},201);
   }catch(error){return json({error:"Unable to create task",detail:summarizeOperationalError(error)},503)}
@@ -2651,18 +2691,10 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    const existing=await env.DB.prepare("SELECT id,status FROM social_dispatch_jobs WHERE idempotency_key=?").bind(idempotencyKey).first();
    if(existing)return json({ok:true,id:existing.id,status:existing.status,idempotent_reuse:true},200);
    const id=uuid();
-   const createStatements=[
-    env.DB.prepare("INSERT INTO social_dispatch_jobs(id,editorial_package_id,provider_key,idempotency_key,payload_hash,channels_json,scheduled_for,status,created_by) VALUES(?,?,'metricool',?,?,?,?, 'awaiting_founder_authorization',?)").bind(id,packageId,idempotencyKey,payloadHash,JSON.stringify(channels),item.scheduled_for,session.actor_id),
-    ...channels.map(channel=>env.DB.prepare("INSERT INTO social_dispatch_channels(id,job_id,channel,status,scheduled_for) VALUES(?,?,?,'awaiting_manual_handoff',?)").bind(uuid(),id,channel,item.scheduled_for))
-   ];
-   try{
-    const created=await env.DB.batch(createStatements);
-    if(created.length!==createStatements.length||created.some(result=>Number(result?.meta?.changes||0)!==1))throw new Error("SOCIAL_DISPATCH_ATOMIC_CREATE_INCOMPLETE");
-   }catch(error){
-    const raced=await env.DB.prepare("SELECT id,status FROM social_dispatch_jobs WHERE idempotency_key=?").bind(idempotencyKey).first().catch(()=>null);
-    if(raced)return json({ok:true,id:raced.id,status:raced.status,idempotent_reuse:true},200);
-    throw error;
-   }
+   const persisted=await persistSocialDispatch(env,{
+    id,packageId,idempotencyKey,payloadHash,channels,scheduledFor:item.scheduled_for,createdBy:session.actor_id
+   });
+   if(!persisted.created)return json({ok:true,id:persisted.id,status:persisted.status,idempotent_reuse:true},200);
    await logEvent(env,{department:"Marketing",type:"social.dispatch.prepared",actor_type:"founder",actor_id:session.actor_id,entity_type:"social_dispatch_job",entity_id:id,message:"Despacho social preparado para autorização: "+item.title,payload:{channels,scheduled_for:item.scheduled_for,provider:"metricool_manual",payload_hash:payloadHash}});
    return json({ok:true,id,status:"awaiting_founder_authorization",external_publish:false,idempotency_key:idempotencyKey},201);
   }catch(error){return json({error:"Unable to prepare social dispatch.",detail:summarizeOperationalError(error)},503)}
