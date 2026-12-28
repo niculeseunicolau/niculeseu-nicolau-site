@@ -74,7 +74,7 @@ class Phase3AuthGovernanceTests(unittest.TestCase):
     def test_login_ui_requires_an_account_email_and_mfa(self):
         self.assertIn('id="loginEmail" name="username" class="field" type="email" autocomplete="username"', self.admin)
         self.assertIn('id="loginCode" name="one-time-code" class="field" type="text"', self.admin)
-        self.assertRegex(self.admin, r'<input id="loginCode"[^>]*\\brequired(?:\\s|>)')
+        self.assertIn('maxlength="128" placeholder="Código de 6 dígitos ou código de recuperação" aria-describedby="loginError" required', self.admin)
         login_form = self.admin.split('<form id="loginForm"', 1)[1].split('>', 1)[0]
         self.assertNotIn('novalidate', login_form)
         self.assertNotIn('deixe vazio para o fundador', self.admin.lower())
