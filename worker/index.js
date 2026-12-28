@@ -1,4 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
+import { buildHealthReport } from "./health.mjs";
 import { hasVerifiedAdminSessionIdentity } from "./admin-session.js";
 import { dependencyReadySql, dependencyBlockedSql, formatDependencyContext } from "./dependency-gates.js";
 import { cleanupOperationalRetention } from "./retention.js";
@@ -1428,8 +1429,16 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(checks.phase30_automation==="pending"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"]),...(isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?["b2_versioned_storage_usage_unverified"]:[])];
-   if(blockers.length)return json({status:"degraded"},503);
-   return json({status:"ok"},200);
+   const health=buildHealthReport({
+    coreBlockers:blockers,
+    featureBlockers,
+    capabilities:{
+     ai_provider:providerCount?"ready":"blocked",
+     media_storage:!mediaStorageConfigured(env)?"not_configured":isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?"configured_read_only":"configured",
+     b2_writes:isBackblazeB2Active(env)?b2StorageUsageVerified(env)?"ready":"blocked_usage_unverified":"not_applicable"
+    }
+   });
+   return json(health,blockers.length?503:200);
   }catch{return json({status:"unavailable"},503)}
  }
  if(url.pathname==="/api/webhooks/whatsapp"&&request.method==="GET"){

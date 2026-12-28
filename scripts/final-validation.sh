@@ -11,7 +11,7 @@ node --version
 python3 --version
 
 printf '\n== WORKER JAVASCRIPT SYNTAX ==\n'
-for file in worker/*.js; do
+for file in worker/*.js worker/*.mjs; do
   node --check "$file"
 done
 printf 'PASS: worker JavaScript syntax\n'

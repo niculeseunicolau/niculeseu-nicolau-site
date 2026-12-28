@@ -133,13 +133,18 @@ class HealthReadinessTests(unittest.TestCase):
         self.assertIn('provider==="backblaze_b2"?(b2ReadOnlyComplete?"read_only":b2Complete?"success":"partial")', SOURCE)
         self.assertIn("AUDITORIA PARCIAL · VALIDAÇÃO PENDENTE", SOURCE)
 
-    def test_public_health_response_is_minimal_and_hides_internal_readiness_details(self):
+    def test_public_health_response_distinguishes_core_health_from_feature_readiness(self):
         route = SOURCE.split('if(url.pathname==="/health"&&request.method==="GET"){', 1)[1].split('if(url.pathname==="/api/webhooks/whatsapp"', 1)[0]
-        self.assertIn('json({status:"degraded"},503)', route)
-        self.assertIn('json({status:"ok"},200)', route)
+        helper = (ROOT / "worker/health.mjs").read_text(encoding="utf-8")
+        self.assertIn('const health=buildHealthReport', route)
+        self.assertIn('json(health,blockers.length?503:200)', route)
+        self.assertIn('status: core.length ? "degraded" : features.length ? "partial" : "ok"', helper)
+        self.assertIn('feature_blockers: features', helper)
+        self.assertIn('core_blocker_count: core.length', helper)
         self.assertIn('json({status:"unavailable"},503)', route)
-        for field in ("checks,missing_migrations", "missing_tables:missingTables", "blockers,feature_blockers", "detail:String(error"):
+        for field in ("checks,missing_migrations", "missing_tables:missingTables", "detail:String(error"):
             self.assertNotIn(field, route)
+            self.assertNotIn(field, helper)
         self.assertIn("pending_migrations:pendingMigrations", SOURCE)
 
     def test_health_recognizes_r2_and_backblaze_b2_storage(self):
