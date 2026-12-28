@@ -45,6 +45,7 @@ function fixture({ asset, children = [], imageBytes = jpegBytes(1920,1080) } = {
   ZAI_BILLING_MODE: "free",
   ZAI_PAID_OVERAGE_DISABLED: "true",
   ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED: "true",
+  ZAI_FREE_TIER_DATA_POLICY_ACCEPTED: "false",
   MEDIA_BUCKET: {
    async get(key) {
     const child = children.find(item => item.object_key === key);
@@ -72,6 +73,7 @@ test("vision analysis uses a private JPEG derivative when the original format is
   content_type: "image/jpeg", original_filename: "source_analise.jpg", size_bytes: FIVE_MB - 1, metadata_json: JSON.stringify({ image_dimensions: { width: 1920, height: 1080 } })
  };
  const f = fixture({ asset, children: [child] });
+ f.env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "true";
  const originalFetch = globalThis.fetch;
  let captured = null;
  globalThis.fetch = async (_url, init) => {
@@ -119,6 +121,27 @@ test("vision analysis does not send WebP without a normalized JPEG or PNG deriva
   await assert.rejects(
    () => inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1" }),
    /MEDIA_IMAGE_FORMAT_REQUIRES_JPEG_OR_PNG_DERIVATIVE/
+  );
+  assert.equal(calls, 0);
+ } finally {
+  globalThis.fetch = originalFetch;
+ }
+});
+
+test("private vision analysis is blocked before any provider call until Z.AI data policy is accepted", async () => {
+ const asset = mediaAsset({
+  content_type: "image/jpeg", original_filename: "private.jpg",
+  object_key: "library/image/private.jpg", size_bytes: 1024 * 1024
+ });
+ const f = fixture({ asset });
+ f.env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "false";
+ const originalFetch = globalThis.fetch;
+ let calls = 0;
+ globalThis.fetch = async () => { calls++; return new Response("unexpected", { status: 200 }); };
+ try {
+  await assert.rejects(
+   () => inspectLinkedMedia(f.env, { assetId: asset.id, taskId: "task-1", objective: "Analisar ficheiro privado" }),
+   /MEDIA_CAPABILITY_BLOCKED:vision:data_policy_accepted/
   );
   assert.equal(calls, 0);
  } finally {
@@ -221,6 +244,7 @@ test("GLM-4.6V receives video by signed URL and not base64", async () => {
   object_key: "library/video/clip.mp4", size_bytes: 100 * 1024 * 1024
  });
  const f = fixture({ asset });
+ f.env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "true";
  Object.assign(f.env, {
   CF_ACCOUNT_ID: "account-id", R2_BUCKET_NAME: "bucket",
   R2_ACCESS_KEY_ID: "access-id", R2_SECRET_ACCESS_KEY: "secret-key"
@@ -249,6 +273,7 @@ test("GLM-4.6V receives PDFs by signed file URL and does not mix media part type
   object_key: "library/document/brief.pdf", size_bytes: 1024 * 1024
  });
  const f = fixture({ asset });
+ f.env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "true";
  Object.assign(f.env, {
   CF_ACCOUNT_ID: "account-id", R2_BUCKET_NAME: "bucket",
   R2_ACCESS_KEY_ID: "access-id", R2_SECRET_ACCESS_KEY: "secret-key"
@@ -296,6 +321,7 @@ test("actual stored dimensions are sufficient when browser metadata is absent", 
   size_bytes: 1024, metadata_json: "{}"
  });
  const f = fixture({ asset, imageBytes: jpegBytes(1920,1080) });
+ f.env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "true";
  const originalFetch = globalThis.fetch;
  let calls = 0;
  globalThis.fetch = async () => { calls++; return new Response(JSON.stringify({choices:[{message:{content:"Imagem analisada"}}]}),{status:200}); };
@@ -399,6 +425,7 @@ test("GLM-4.6V receives DOCX and XLSX through file_url without mixing media bloc
   ]){
    const asset=mediaAsset({kind:"document",content_type:contentType,original_filename:filename,object_key:"library/document/"+filename,size_bytes:1024});
    const f=fixture({asset});
+   f.env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "true";
    Object.assign(f.env,{CF_ACCOUNT_ID:"account-id",R2_BUCKET_NAME:"bucket",R2_ACCESS_KEY_ID:"access-id",R2_SECRET_ACCESS_KEY:"secret-key"});
    await inspectLinkedMedia(f.env,{assetId:asset.id,taskId:"task-1",objective:"Analisar documento"});
    const content=captured.messages[0].content;
@@ -413,6 +440,7 @@ test("GLM-4.6V receives DOCX and XLSX through file_url without mixing media bloc
 test("B2-backed image inspection reads bytes from Backblaze instead of requiring an R2 binding", async () => {
  const asset = mediaAsset({ content_type: "image/jpeg", original_filename: "source.jpg", size_bytes: 1024 });
  const f = fixture({ asset, imageBytes: jpegBytes(1920, 1080) });
+ f.env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "true";
  delete f.env.MEDIA_BUCKET;
  Object.assign(f.env, {
   B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
@@ -446,6 +474,7 @@ test("B2-backed video and PDF inspection use short-lived signed GET URLs", async
   kind: "video", content_type: "video/mp4", original_filename: "clip.mp4",
   object_key: "library/video/clip.mp4", size_bytes: 1024
  }) });
+ f.env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "true";
  delete f.env.MEDIA_BUCKET;
  Object.assign(f.env, {
   B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",
@@ -472,6 +501,7 @@ test("B2-backed video and PDF inspection use short-lived signed GET URLs", async
   kind: "document", content_type: "application/pdf", original_filename: "brief.pdf",
   object_key: "library/document/brief.pdf", size_bytes: 2048
  }) });
+ pdfFixture.env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "true";
  delete pdfFixture.env.MEDIA_BUCKET;
  Object.assign(pdfFixture.env, {
   B2_S3_ENDPOINT: "https://s3.eu-central-003.backblazeb2.com",

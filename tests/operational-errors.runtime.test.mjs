@@ -47,3 +47,9 @@ test("does not trust malformed provider identifiers", () => {
 test("preserves the safe document.create argument validation code", () => {
  assert.equal(summarizeOperationalError(new Error("DOCUMENT_CREATE_ARGUMENTS_INVALID: missing required content")), "DOCUMENT_CREATE_ARGUMENTS_INVALID");
 });
+
+test("preserves the safe media policy block without retaining its detail", () => {
+ const value = summarizeOperationalError(new Error("MEDIA_CAPABILITY_BLOCKED:vision:data_policy_accepted"));
+ assert.equal(value, "MEDIA_CAPABILITY_BLOCKED");
+ assert.doesNotMatch(value, /vision|data_policy/);
+});
