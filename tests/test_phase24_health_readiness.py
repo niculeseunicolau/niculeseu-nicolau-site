@@ -37,6 +37,9 @@ class HealthReadinessTests(unittest.TestCase):
             "0043_audio_synthesis_catalog_reconciliation",
             "0044_whatsapp_inbound_webhook",
             "0045_b2_storage_write_lock",
+            "0046_founder_advisor_manual_only",
+            "0047_reconcile_disabled_tool_grants",
+            "0048_enterprise_crm",
         ):
             with self.subTest(migration=migration):
                 self.assertIn(migration, SOURCE)
@@ -71,6 +74,35 @@ class HealthReadinessTests(unittest.TestCase):
         self.assertIn("phase45_b2_storage_lock", SOURCE)
         self.assertIn('phase45:["b2_storage_write_locks"]', SOURCE)
         self.assertIn('tables.has("b2_storage_write_locks")', SOURCE)
+
+    def test_health_requires_phase47_disabled_grants_and_phase48_enterprise_crm(self):
+        for marker in (
+            "phase47Required",
+            "0047_reconcile_disabled_tool_grants",
+            "unsafeDisabledCatalogEntries",
+            "unsafeDisabledPermissionEntries",
+            "phase47_disabled_tool_grants",
+            "phase48Required",
+            "0048_enterprise_crm",
+            "phase48_enterprise_crm",
+        ):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, SOURCE)
+        for table in (
+            "crm_accounts",
+            "crm_contacts",
+            "crm_consent_events",
+            "crm_services",
+            "crm_opportunities",
+            "crm_activities",
+            "crm_proposals",
+            "crm_post_sale_records",
+        ):
+            with self.subTest(table=table):
+                self.assertIn(table, SOURCE)
+        self.assertIn("Number(unsafeDisabledCatalogEntries?.total||0)>0", SOURCE)
+        self.assertIn("Number(unsafeDisabledPermissionEntries?.total||0)>0", SOURCE)
+        self.assertIn('missingTablesFor("phase48").length', SOURCE)
 
     def test_health_checks_new_production_tables_and_pipeline_seeds(self):
         for table in (

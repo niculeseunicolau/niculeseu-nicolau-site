@@ -1283,12 +1283,14 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const phase44Required=["0044_whatsapp_inbound_webhook"];
    const phase45Required=["0045_b2_storage_write_lock"];
    const phase46Required=["0046_founder_advisor_manual_only"];
-   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase31Required,...phase32Required,...phase33Required,...phase34Required,...phase35Required,...phase36Required,...phase37Required,...phase38Required,...phase39Required,...phase40Required,...phase41Required,...phase42Required,...phase43Required,...phase44Required,...phase45Required,...phase46Required];
+   const phase47Required=["0047_reconcile_disabled_tool_grants"];
+   const phase48Required=["0048_enterprise_crm"];
+   const required=[...phase5Required,...phase6Required,...phase7Required,...phase7bRequired,...phase14Required,...phase15Required,...phase21Required,...phase22Required,...phase23Required,...phase24Required,...phase25Required,...phase26Required,...phase27Required,...phase30Required,...phase31Required,...phase32Required,...phase33Required,...phase34Required,...phase35Required,...phase36Required,...phase37Required,...phase38Required,...phase39Required,...phase40Required,...phase41Required,...phase42Required,...phase43Required,...phase44Required,...phase45Required,...phase46Required,...phase47Required,...phase48Required];
    const applied=await env.DB.prepare("SELECT migration_id FROM d1_migrations WHERE migration_id IN ("+required.map(()=>" ? ").join(",")+")").bind(...required).all();
    const present=new Set((applied.results||[]).map(row=>row.migration_id));
    const missing=required.filter(id=>!present.has(id));
    const missingFor=group=>missing.filter(id=>group.includes(id));
-   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase31Missing=missingFor(phase31Required),phase32Missing=missingFor(phase32Required),phase33Missing=missingFor(phase33Required),phase34Missing=missingFor(phase34Required),phase35Missing=missingFor(phase35Required),phase36Missing=missingFor(phase36Required),phase37Missing=missingFor(phase37Required),phase38Missing=missingFor(phase38Required),phase39Missing=missingFor(phase39Required),phase40Missing=missingFor(phase40Required),phase41Missing=missingFor(phase41Required),phase42Missing=missingFor(phase42Required),phase43Missing=missingFor(phase43Required),phase44Missing=missingFor(phase44Required),phase45Missing=missingFor(phase45Required),phase46Missing=missingFor(phase46Required);
+   const phase5Missing=missingFor(phase5Required),phase6Missing=missingFor(phase6Required),phase7Missing=missingFor(phase7Required),phase7bMissing=missingFor(phase7bRequired),phase14Missing=missingFor(phase14Required),phase15Missing=missingFor(phase15Required),phase21Missing=missingFor(phase21Required),phase22Missing=missingFor(phase22Required),phase23Missing=missingFor(phase23Required),phase24Missing=missingFor(phase24Required),phase25Missing=missingFor(phase25Required),phase26Missing=missingFor(phase26Required),phase27Missing=missingFor(phase27Required),phase30Missing=missingFor(phase30Required),phase31Missing=missingFor(phase31Required),phase32Missing=missingFor(phase32Required),phase33Missing=missingFor(phase33Required),phase34Missing=missingFor(phase34Required),phase35Missing=missingFor(phase35Required),phase36Missing=missingFor(phase36Required),phase37Missing=missingFor(phase37Required),phase38Missing=missingFor(phase38Required),phase39Missing=missingFor(phase39Required),phase40Missing=missingFor(phase40Required),phase41Missing=missingFor(phase41Required),phase42Missing=missingFor(phase42Required),phase43Missing=missingFor(phase43Required),phase44Missing=missingFor(phase44Required),phase45Missing=missingFor(phase45Required),phase46Missing=missingFor(phase46Required),phase47Missing=missingFor(phase47Required),phase48Missing=missingFor(phase48Required);
    const tableGroups={
     phase23:["provider_usage_daily"],
     phase24:["pipeline_templates","pipeline_runs","pipeline_run_steps"],
@@ -1303,13 +1305,16 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase36:["media_generation_jobs"],
     phase41:["platform_service_catalog"],
     phase42:["openrouter_request_reservations"],
-    phase45:["b2_storage_write_locks"]
+    phase45:["b2_storage_write_locks"],
+    phase48:["crm_accounts","crm_contacts","crm_consent_events","crm_services","crm_opportunities","crm_activities","crm_proposals","crm_post_sale_records"]
    };
    const requiredTables=[...new Set(Object.values(tableGroups).flat())];
    const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+requiredTables.map(()=>" ? ").join(",")+")").bind(...requiredTables).all();
    const tablePresent=new Set((tableRows.results||[]).map(row=>row.name));
    const missingTables=requiredTables.filter(name=>!tablePresent.has(name));
    const missingTablesFor=group=>tableGroups[group].filter(name=>!tablePresent.has(name));
+   const unsafeDisabledCatalogEntries=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key IN ('image.generate','booking.confirm','booking.request.create','payment.execute','messaging.send') AND enabled<>0").first();
+   const unsafeDisabledPermissionEntries=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_permissions WHERE tool_key IN ('image.generate','booking.confirm','booking.request.create','payment.execute','messaging.send') AND (enabled<>0 OR permission<>'deny')").first();
    const activeAgentRoster=await env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN code='FOUNDER_ADVISOR' THEN 1 ELSE 0 END) AS personal,SUM(CASE WHEN code<>'FOUNDER_ADVISOR' THEN 1 ELSE 0 END) AS business FROM agents WHERE status='active'").first();
    const tavilyTools=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key IN ('web.extract','tavily.docs.search') AND enabled=1").first();
    const audioTranscribeTool=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_tool_catalog WHERE tool_key='audio.transcribe' AND enabled=1").first();
@@ -1361,6 +1366,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase44_whatsapp_inbound:phase44Missing.length?"pending":"ready",
     phase45_b2_storage_lock:phase45Missing.length||missingTablesFor("phase45").length?"pending":"ready",
     phase46_founder_advisor_manual_only:phase46Missing.length?"pending":"ready",
+    phase47_disabled_tool_grants:phase47Missing.length||Number(unsafeDisabledCatalogEntries?.total||0)>0||Number(unsafeDisabledPermissionEntries?.total||0)>0?"pending":"ready",
+    phase48_enterprise_crm:phase48Missing.length||missingTablesFor("phase48").length?"pending":"ready",
     phase30_automation:!automationEnabled?"disabled_by_policy":Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:!mediaStorageConfigured(env)?"not_configured":isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?"configured_usage_unverified":"configured",
     independent_training_evaluator:evaluatorReady?"ready":"not_configured",
@@ -1397,6 +1404,8 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase44Missing.length?["phase44_whatsapp_inbound"]:[]),
     ...(phase45Missing.length||checks.phase45_b2_storage_lock!=="ready"?["phase45_b2_storage_lock"]:[]),
     ...(phase46Missing.length?["phase46_founder_advisor_manual_only"]:[]),
+    ...(phase47Missing.length||checks.phase47_disabled_tool_grants!=="ready"?["phase47_disabled_tool_grants"]:[]),
+    ...(phase48Missing.length||checks.phase48_enterprise_crm!=="ready"?["phase48_enterprise_crm"]:[]),
     ...(checks.phase30_automation==="pending"?["phase30_automation"]:[])
    ];
    const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"]),...(isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?["b2_versioned_storage_usage_unverified"]:[])];
