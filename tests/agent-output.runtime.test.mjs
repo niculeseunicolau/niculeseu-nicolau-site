@@ -271,3 +271,52 @@ test("fails closed when an authorized tool has malformed input schema", () => {
     notes: []
   }, [{ tool_key: "document.create", input_schema_json: "{" }]), /AGENT_TOOL_SCHEMA_INVALID/);
 });
+
+test("rejects unknown JSON Schema types and unsupported schema keywords", () => {
+  const base = {
+    deliverable_type: "document",
+    deliverable: DELIVERABLE,
+    tool_calls: [{ tool: "custom.tool", arguments: { value: "valid" } }],
+    notes: []
+  };
+  assert.throws(() => parseAgentActionPlan(base, [{
+    tool_key: "custom.tool",
+    input_schema_json: JSON.stringify({ type: "mystery", properties: {} })
+  }]), /AGENT_TOOL_SCHEMA_INVALID.*unsupported_or_invalid_type/);
+  assert.throws(() => parseAgentActionPlan(base, [{
+    tool_key: "custom.tool",
+    input_schema_json: JSON.stringify({ type: "object", properties: { value: { type: "string", patternProperties: {} } } })
+  }]), /AGENT_TOOL_SCHEMA_INVALID.*unsupported_keyword/);
+});
+
+test("validates UUID and HTTP(S) URI formats from the active tool catalog", () => {
+  const run = (schema, args) => parseAgentActionPlan({
+    deliverable_type: "document",
+    deliverable: DELIVERABLE,
+    tool_calls: [{ tool: "custom.tool", arguments: args }],
+    notes: []
+  }, [{ tool_key: "custom.tool", input_schema_json: JSON.stringify(schema) }]);
+
+  const uuidSchema = {
+    type: "object",
+    properties: { asset_id: { type: "string", format: "uuid" } },
+    required: ["asset_id"],
+    additionalProperties: false
+  };
+  assert.doesNotThrow(() => run(uuidSchema, { asset_id: "550e8400-e29b-41d4-a716-446655440000" }));
+  assert.throws(() => run(uuidSchema, { asset_id: "not-a-uuid" }), /AGENT_TOOL_ARGUMENTS_INVALID.*format_invalid/);
+
+  const uriSchema = {
+    type: "object",
+    properties: { url: { type: "string", format: "uri" } },
+    required: ["url"],
+    additionalProperties: false
+  };
+  assert.doesNotThrow(() => run(uriSchema, { url: "https://example.com/resource" }));
+  assert.throws(() => run(uriSchema, { url: "javascript:alert(1)" }), /AGENT_TOOL_ARGUMENTS_INVALID.*format_invalid/);
+  assert.throws(() => run({
+    type: "object",
+    properties: { email: { type: "string", format: "email" } },
+    required: ["email"]
+  }, { email: "user@example.com" }), /AGENT_TOOL_SCHEMA_INVALID.*unsupported_format/);
+});
