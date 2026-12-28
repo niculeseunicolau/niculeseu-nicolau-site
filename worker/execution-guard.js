@@ -71,6 +71,9 @@ export function classifyTaskFailure(lastError = "", attemptCount = 0, maxAttempt
   if (/AGENT_DELIVERABLE_TYPE_INVALID|AGENT_ACTION_PLAN_INVALID|AGENT_DELIVERABLE_INCOMPLETE|AGENT_NOTES_INVALID|AGENT_TOOL_CALLS_INVALID/.test(msg)) {
     return { category: "invalid_deliverable_format", retryable: false, recommended_action: "review_prompt_contract_and_reopen_manually" };
   }
+  if (/AGENT_TOOL_ARGUMENTS_INVALID|AGENT_TOOL_SCHEMA_INVALID|DOCUMENT_CREATE_ARGUMENTS_INVALID/.test(msg)) {
+    return { category: "invalid_tool_arguments", retryable: Number(attemptCount) < Number(maxAttempts), recommended_action: "repair_tool_input_schema_or_agent_arguments_before_retry" };
+  }
   if (/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|MODEL_DATA_POLICY_NOT_ACCEPTED/.test(msg)) {
     return { category: "provider_policy_blocked", retryable: false, recommended_action: "verify_free_tier_policy_and_keep_blocked_if_unconfirmed" };
   }

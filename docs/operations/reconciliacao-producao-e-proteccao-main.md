@@ -187,3 +187,31 @@ Esta secção substitui qualquer afirmação anterior deste runbook que ainda de
 - Branch local: `fix/scheduler-budgeted-provider-fallback-20261228`, ainda não publicada. Alterações locais incluem reserva atómica de quota no fallback, propagação do `taskRunId` na síntese, gate de privacidade Z.AI e testes de regressão.
 - `bash scripts/final-validation.sh`: exit code 0; Node 326/326, Python 348/348, sintaxe Wrangler/Worker, compilação dos testes e `git diff --check` aprovados.
 - Próximo gate: reconciliar a branch com `origin/main` (agora `f5fd0c8`), rever o diff, publicar PR e validar CI. Só depois coordenar deploy do Worker, binding Z.AI em `false`, smoke tests autenticados e teste de uma tarefa sintética de baixo risco. Scheduler/automations continuam desactivados até haver execução de ferramenta comprovada e controlo de quota real.
+
+
+## 8. Incidente real de document.create e correcção da validação de argumentos (2026-12-28, 20:15 UTC)
+
+### Causa confirmada na D1 de produção
+- A tarefa sintética de conteúdos 4716c79e-e6b6-43e4-9439-4c23aac4ccde chegou ao agente CREATOR e iniciou a execução ca95f8b2-ddcf-43a2-836d-290424f0fb65.
+- O registo real de ferramenta 5d035c17-7efa-4f0d-9006-a5028a506d0c confirma tool_key=document.create, mas o arguments_hash é 44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a, SHA-256 do objecto vazio {}.
+- O esquema activo do catálogo D1 exige title, format e content; format só aceita markdown, content exige 80–50.000 caracteres e propriedades adicionais são proibidas.
+- A implementação de executeAgentTool rejeitou correctamente os argumentos vazios antes de tentar inserir o documento. A rejeição DOCUMENT_CREATE_ARGUMENTS_INVALID não estava na lista segura de erros operacionais, pelo que foi reduzida a OPERATION_FAILED. A falha não foi causada por ausência da tabela documents nem por uma falha comprovada de persistência D1.
+- A leitura posterior confirmou documents=0, e o registo da ferramenta ficou failed. Não houve criação parcial do documento.
+
+### Correcção local implementada
+- parseAgentActionPlan valida agora os argumentos de cada ferramenta contra o input_schema_json real recebido do catálogo D1, incluindo tipo, campos obrigatórios, enum, limites, itens e additionalProperties=false.
+- Um esquema ausente mantém compatibilidade com os testes que passam apenas nomes de ferramentas; um esquema presente mas malformado bloqueia a execução (fail-closed).
+- Argumentos inválidos passam a activar o mecanismo de reparação do plano antes de qualquer chamada de ferramenta. O prompt proíbe arguments={} quando existem campos obrigatórios e instrui o agente a não chamar a ferramenta quando não dispõe dos dados.
+- DOCUMENT_CREATE_ARGUMENTS_INVALID e AGENT_TOOL_SCHEMA_INVALID são agora códigos seguros preservados na auditoria, sem guardar conteúdo pessoal ou respostas brutas de fornecedores.
+
+### Evidência de validação local
+- Testes de contrato: document.create válido aceite; {} rejeitado antes da execução; tipos, enum, comprimentos e propriedades extra rejeitados; esquema malformado bloqueado.
+- Teste de integração SQLite com node:sqlite executa a função real executeAgentTool contra DDL compatível com as tabelas D1 relevantes, confirma leitura posterior do documento, estado completed, repetição idempotente e concorrência com apenas um efeito persistido.
+- A validação local não é uma chamada real ao fornecedor nem uma escrita na D1 de produção. A certificação de execução real em produção permanece bloqueada até existir quota gratuita actual confirmada e um teste controlado com orçamento, autorização e ferramenta de baixo risco.
+- O scheduler e os dois schedules continuam desactivados; nenhum token foi consumido durante estes testes locais.
+
+### Próximos gates
+1. Executar a suite integral e CI na branch de correcção.
+2. Publicar via PR sem merge automático; não promover Worker/Pages enquanto o CI e a revisão não estiverem concluídos.
+3. Após confirmação explícita de quota gratuita actual, executar uma tarefa sintética de baixo risco com limite de uma chamada e verificar task_tool_executions, resultado e custo reportado.
+4. Só depois reactivar scheduler em modo limitado e validar pausa/retoma e circuit breaker.
