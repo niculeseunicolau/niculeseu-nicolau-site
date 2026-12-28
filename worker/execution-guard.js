@@ -141,6 +141,40 @@ export async function checkExecutionBudget(env, { agentId = null, provider = nul
 }
 
 /**
+ * Atomically move a running task's provider reservation before a fallback request.
+ * The current run is excluded from the provider count; other running reservations
+ * and recorded usage still consume the daily/monthly limits.
+ */
+export async function reserveTaskRunProvider(env, { runId = null, provider = null, model = null, limits = DEFAULT_EXECUTION_LIMITS } = {}) {
+  const id = String(runId || "").trim();
+  const selectedProvider = String(provider || "").trim().toLowerCase();
+  const selectedModel = String(model || "").trim() || "provider-default";
+  const effective = { ...DEFAULT_EXECUTION_LIMITS, ...(limits || {}) };
+  if (!id || !selectedProvider) {
+    return { allowed: false, reason: "PROVIDER_BUDGET_RESERVATION_INPUT_INVALID" };
+  }
+  try {
+    const result = await env.DB.prepare(
+      "UPDATE task_runs SET provider=?,model_id=? WHERE id=? AND status='running' " +
+      "AND (COALESCE((SELECT SUM(requests_total) FROM provider_usage_daily WHERE provider=? AND usage_date=date('now')),0) " +
+      "+ (SELECT COUNT(*) FROM task_runs WHERE provider=? AND status='running' AND started_at>=strftime('%Y-%m-%dT00:00:00.000Z','now') AND id<>?)) < ? " +
+      "AND (COALESCE((SELECT SUM(requests_total) FROM provider_usage_daily WHERE provider=? AND substr(usage_date,1,7)=strftime('%Y-%m','now')),0) " +
+      "+ (SELECT COUNT(*) FROM task_runs WHERE provider=? AND status='running' AND started_at>=strftime('%Y-%m-01T00:00:00.000Z','now') AND id<>?)) < ?"
+    ).bind(
+      selectedProvider, selectedModel, id,
+      selectedProvider, selectedProvider, id, effective.max_runs_per_provider_daily,
+      selectedProvider, selectedProvider, id, effective.max_runs_per_provider_monthly
+    ).run();
+    if (Number(result?.meta?.changes || 0) !== 1) {
+      return { allowed: false, reason: "PROVIDER_BUDGET_RESERVATION_BLOCKED", provider: selectedProvider, limits: effective };
+    }
+    return { allowed: true, provider: selectedProvider, model: selectedModel, limits: effective };
+  } catch (error) {
+    return { allowed: false, reason: "PROVIDER_BUDGET_RESERVATION_UNAVAILABLE", detail: summarizeOperationalError(error) };
+  }
+}
+
+/**
  * Classify the HTTP/JSON result returned by executeTask; task starts are not successes.
  */
 export function classifyTaskExecutionResponse(httpStatus, payload) {

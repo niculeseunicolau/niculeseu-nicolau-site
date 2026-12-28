@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { modelAllowedForChannel, buildGeminiModelTestOptions, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, eligibleProviders, describeMothershipStatus, openRouterPolicyValue, AGENT_CAPABILITY_MATRIX, resolveExecutionChannel, CHANNEL_POLICIES } from "../worker/mothership.js";
+import { modelAllowedForChannel, buildGeminiModelTestOptions, filterChannelTools, providerBillingIsFree, providerCredentialIsPresent, modelFreeQuotaIsConfirmed, modelDataPolicyIsAllowed, eligibleProviders, describeMothershipStatus, openRouterPolicyValue, providerFallbackOrder, AGENT_CAPABILITY_MATRIX, resolveExecutionChannel, CHANNEL_POLICIES } from "../worker/mothership.js";
 
 test("Groq and Workers AI are no longer eligible for runtime routing",()=>{
  const env={GROQ_API_KEY:"configured",WORKERS_AI_FREE_QUOTA_CONFIRMED:"true",WORKERS_AI_BILLING_MODE:"free",WORKERS_AI_PLAN_FREE_CONFIRMED:"true",WORKERS_AI_PAID_OVERAGE_DISABLED:"true"};
@@ -21,6 +21,27 @@ test("production-like provider keys cannot bypass free quota and no-overage gate
  };
  assert.deepEqual(eligibleProviders(env,"standard",CHANNEL_POLICIES.standard.models),[]);
  assert.deepEqual(eligibleProviders(env,"advanced",CHANNEL_POLICIES.advanced.models),[]);
+});
+
+test("Gemini can fall back to Z.AI only while both routes satisfy free quota and no-overage policy", () => {
+ const env={
+  GEMINI_API_KEY:"configured",GEMINI_FREE_QUOTA_CONFIRMED:"true",GEMINI_BILLING_MODE:"free",GEMINI_PAID_OVERAGE_DISABLED:"true",GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED:"true",GEMINI_MODEL_GEMINI_35_FLASH_LITE_FREE_CONFIRMED:"true",
+  ZAI_API_KEY:"configured",ZAI_FREE_QUOTA_CONFIRMED:"true",ZAI_BILLING_MODE:"free",ZAI_PAID_OVERAGE_DISABLED:"true",ZAI_FREE_TIER_DATA_POLICY_ACCEPTED:"true",ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"true"
+ };
+ const registry={gemini:{},zai:{}};
+ const modelFor=provider=>provider==="gemini"?"gemini-3.5-flash-lite":"glm-4.7-flash";
+ assert.deepEqual(eligibleProviders(env,"standard",registry,modelFor),["gemini","zai"]);
+ assert.deepEqual(providerFallbackOrder("gemini"),["zai","openrouter"]);
+ const paidOverageNotDisabled={...env,ZAI_PAID_OVERAGE_DISABLED:"false"};
+ assert.deepEqual(eligibleProviders(paidOverageNotDisabled,"standard",registry,modelFor),["gemini"]);
+});
+
+test("Z.AI private-data routing fails closed until its data-processing policy is explicitly accepted",()=>{
+ const env={ZAI_API_KEY:"configured",ZAI_FREE_QUOTA_CONFIRMED:"true",ZAI_BILLING_MODE:"free",ZAI_PAID_OVERAGE_DISABLED:"true",ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"true"};
+ assert.equal(modelDataPolicyIsAllowed(env,"zai","standard","glm-4.7-flash"),false);
+ assert.equal(modelDataPolicyIsAllowed(env,"zai","standard","glm-4.7-flash","public_only"),false);
+ assert.equal(modelDataPolicyIsAllowed({...env,ZAI_FREE_TIER_DATA_POLICY_ACCEPTED:"true"},"zai","standard","glm-4.7-flash"),true);
+ assert.deepEqual(eligibleProviders(env,"standard",{zai:{}},()=>"glm-4.7-flash"),[]);
 });
 
 test("Z.AI text channels allow only the two free text models",()=>{

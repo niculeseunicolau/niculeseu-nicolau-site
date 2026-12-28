@@ -21,6 +21,7 @@ class Phase16ZaiProviderTests(unittest.TestCase):
         self.assertIn('ZAI_VISION_MODEL = "glm-4.6v-flash"', wrangler)
         self.assertIn('ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED = "false"', wrangler)
         self.assertIn('ZAI_MODEL_GLM_45_FLASH_FREE_CONFIRMED = "false"', wrangler)
+        self.assertIn('ZAI_FREE_TIER_DATA_POLICY_ACCEPTED = "false"', wrangler)
 
     def test_zai_requests_use_bearer_secret_and_official_api_endpoint(self):
         worker = WORKER.read_text(encoding="utf-8")
@@ -52,8 +53,10 @@ assert(CHANNEL_POLICIES.advanced.models.zai==="glm-4.5-flash","advanced model mi
 assert(modelAllowedForChannel("standard","zai","glm-4.7-flash"),"standard model blocked");
 assert(modelAllowedForChannel("advanced","zai","glm-4.5-flash"),"advanced model blocked");
 assert(!modelFreeQuotaIsConfirmed(env,"zai","standard","glm-4.7-flash"),"model quota must stay disabled by default");
-const enabled={...env,ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"true"};
-assert(modelFreeQuotaIsConfirmed(enabled,"zai","standard","glm-4.7-flash"),"exact model quota flag should enable model");
+const modelEnabled={...env,ZAI_MODEL_GLM_47_FLASH_FREE_CONFIRMED:"true"};
+assert(modelFreeQuotaIsConfirmed(modelEnabled,"zai","standard","glm-4.7-flash"),"exact model quota flag should enable model");
+assert(eligibleProviders(modelEnabled,"standard",{zai:{}},()=> "glm-4.7-flash").length===0,"model quota alone must not bypass data-policy acceptance");
+const enabled={...modelEnabled,ZAI_FREE_TIER_DATA_POLICY_ACCEPTED:"true"};
 assert(!modelFreeQuotaIsConfirmed(enabled,"zai","advanced","glm-4.5-flash"),"enabling standard model must not enable advanced");
 assert(!providerBillingIsFree({...env,ZAI_BILLING_MODE:"unknown"},"zai"),"unknown billing must fail closed");
 assert(eligibleProviders(env,"standard",{zai:{}},()=> "glm-4.7-flash").length===0,"model quota gate must block routing");

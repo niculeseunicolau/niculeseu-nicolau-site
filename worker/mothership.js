@@ -208,6 +208,7 @@ export function modelDataPolicyIsAllowed(env, provider, channel, model, dataScop
   const key = String(provider || "").toLowerCase();
   const lane = normalizeExecutionChannel(channel);
   const selectedModel = String(model || "").trim();
+  if (key === "zai") return env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED === "true";
   if (key !== "openrouter") return true;
   if (!lane || !modelAllowedForChannel(lane, key, selectedModel)) return false;
   if (lane === "standard" && selectedModel === "z-ai/glm-5.3:free") {
