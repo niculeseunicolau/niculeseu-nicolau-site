@@ -7,8 +7,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 class Phase2SitePlatformNavigationTests(unittest.TestCase):
     def test_public_site_exposes_private_area_on_same_origin_path(self):
         html = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertIn('href="/admin"', html)
-        self.assertIn('aria-label="Aceder à área privada da Pechoty"', html)
+        self.assertIn('href="/login"', html)
+        self.assertIn('aria-label="Entrar no espaço privado da Pechoty"', html)
+        redirects = (ROOT / "_redirects").read_text(encoding="utf-8")
+        self.assertIn('/login /admin 302', redirects)
 
     def test_private_office_returns_to_public_site_without_losing_logout(self):
         html = (ROOT / "admin.html").read_text(encoding="utf-8")
