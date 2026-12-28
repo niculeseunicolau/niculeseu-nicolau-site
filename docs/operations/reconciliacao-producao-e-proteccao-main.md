@@ -124,6 +124,7 @@ Ordem obrigatória (após autorização explícita do Fundador):
 
 ### Worker e D1 de produção
 - O Worker `niculeseu-company-api` está na versão **342**, ID `3a05330a-4955-4db2-a9f3-3e7033d6e62a`, deployment `696e1072-4009-4a77-aec7-c21c9aa9c218`, 100% do tráfego. O deployment foi criado por Wrangler às 19:03:21 UTC. A versão não contém anotação `workers/commit_sha`; por isso, não se pode provar apenas pelo metadata que o bundle corresponde exactamente ao SHA `c5fc9f2...`.
+- A versão 342 contém 65 bindings no total: 52 `plain_text` + 11 `secret_text` = 63 variáveis de ambiente, mais 1 binding D1 e 1 binding AI. O limite Workers Free é 64 variáveis (secrets + text), portanto está dentro do limite, mas com apenas uma posição livre. Novas variáveis devem ser consolidadas antes de adicionar bindings.
 - O endpoint público `/health` continua em HTTP 503 com `{"status":"degraded"}`.
 - A D1 tem 68 tabelas. A ledger confirma `0043`–`0046` aplicadas e `0047_reconcile_disabled_tool_grants` / `0048_enterprise_crm` ausentes. As oito tabelas CRM não existem.
 - O catálogo já mantém desactivadas as cinco ferramentas de efeito externo/geração visadas por 0047; contudo, existem três concessões antigas `image.generate` com `permission='allow'` e `enabled=1`. A 0047 preserva as linhas e converte essas três concessões para `deny`/disabled.
