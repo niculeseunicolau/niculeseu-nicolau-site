@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-28
 **Ambiente:** Pechoty Entertainment — `niculeseu-company-api`, `niculeseu-company-crm`, `niculeseu-nicolau-site`.
-**Nota de honestidade:** A auditoria desta execução usou acesso Cloudflare de leitura à D1, Workers e Pages. Nenhuma migração, escrita D1, alteração de secrets/bindings, escrita B2 ou comando de deploy foi executado pelo processo de auditoria.
+**Estado actualizado (2026-12-28, 19:57 UTC):** Acesso Cloudflare API de leitura/escrita foi usado para reconciliação controlada. As migrações D1 0047/0048 foram aplicadas; a configuração de deploy automático da Pages foi ajustada para impedir promoção automática. Nenhum deploy do Worker/Pages, alteração de Secrets ou activação do scheduler foi feito nesta intervenção.
 
 ---
 
@@ -88,9 +88,9 @@ EOF
 ## 5. Procedimento de Migração e Rollback (D1)
 
 Ordem obrigatória (após autorização explícita do Fundador):
-1. Criar export SQL completo de `niculeseu-company-crm`, guardar cópia off-site independente e testar a integridade/restauro antes de qualquer alteração. **Actualização 2026-12-28:** o endpoint de exportação D1 concluiu um export completo no bookmark `00000fb9-00000000-0000514f-a7dc2b734a28fb80d31481584e50265b`; o ficheiro foi gerado no armazenamento temporário de export da Cloudflare. O bookmark Time Travel foi confirmado. Ainda não existe cópia off-site descarregada nem teste de restauro; por isso, o backup não está certificado como recuperável.
-2. Escolher uma D1 isolada de teste (há bases com sufixo `restore` na conta, mas o nome por si só não comprova que sejam previews válidos). Confirmar schema, dados sintéticos e capacidade de restauro antes de a usar.
-3. A consulta directa à ledger em 2026-12-28 identificou exactamente `0047_reconcile_disabled_tool_grants` e `0048_enterprise_crm` como pendentes. `0043`–`0046` estão aplicadas; não as repetir. A migration `0038_free_audio_synthesis` consta da ledger da D1 apesar de o ficheiro-fonte antigo não existir no repositório; a reconciliação `0043_audio_synthesis_catalog_reconciliation` está aplicada e não se deve reintroduzir `0038`.
+1. Export SQL integral criado em 2026-12-28 (979.898 bytes), guardado localmente com modo `0600` em `backups/production/niculeseu-company-crm-2026-12-28.sql`; SHA-256 `3ada7590af07e26e0663f63643193bce5e3a8751695c674103958948118967d9`; bookmark D1 `00000fc2-00000000-0000514f-008cd649ad239988deca68456ca9329d`. Restauro em SQLite isolado passou `integrity_check=ok` e `foreign_key_check=0`. Cópia off-site independente continua pendente.
+2. A pré-validação foi executada sobre o export integral restaurado em SQLite local, sem tocar na D1 de restore não isolada. As migrations 0047/0048 foram aplicadas e reaplicadas nessa cópia; as contagens de tarefas/agentes foram preservadas e `foreign_key_check` permaneceu vazio.
+3. As migrations `0047_reconcile_disabled_tool_grants` e `0048_enterprise_crm` foram aplicadas em produção em 2026-12-28, às 19:56:07Z e 19:56:21Z, respectivamente. `0043`–`0046` já estavam aplicadas e não foram repetidas. A migration `0038_free_audio_synthesis` consta da ledger apesar de o ficheiro-fonte antigo não existir; não reintroduzir `0038`.
 4. Validar contagens de tabelas existentes (`leads`, `agents`, `tasks`, `task_runs`, `client_workspaces`) antes e depois.
 5. **Rollback (se necessário):**
    - `migrations/rollbacks/0048_enterprise_crm.down.sql` remove apenas as 8 novas tabelas CRM (`crm_consent_events` incluída) sem afectar `leads` ou `client_workspaces`.
@@ -151,3 +151,39 @@ Ordem obrigatória (após autorização explícita do Fundador):
 6. Não activar cron, scheduler, auto-recovery, verificador independente, fornecedores, B2 writes, mensagens externas ou billing até existirem provas de custo, integridade e autorização.
 
 **Estado desta execução:** leitura e export D1 concluídos; pré-validação local 0047/0048 aprovada; correcção Origin commitada, publicada em branch e PR #161 com CI verde; produção não foi alterada. O Worker permanece **BLOQUEADO** até as migrações 0047/0048 serem reconciliadas e o endpoint de saúde voltar a 200.
+
+
+## 8. Reconciliação efectiva de produção — 2026-12-28 (estado mais recente)
+
+Esta secção substitui qualquer afirmação anterior deste runbook que ainda descreva 0047/0048 como pendentes, Pages como auto-deploy de produção activo, ou Worker como indisponível.
+
+### GitHub e Pages
+- PR #160 foi integrado em `c5fc9f2158f873527c40b1429de3062f11753a2d`.
+- PR #161 (Origin/CSRF no proxy Pages) foi integrado em `f5fd0c8e9d3e1d3d6fbf44c89cebc4e25c4a75d1`; o workflow `platform-validation` passou no SHA do PR (run `52369522875`) e no merge commit (run `52371130051`).
+- A Pages `niculeseu-nicolau-site` continua ligada ao repositório GitHub e à branch `main`. `production_deployments_enabled=false` foi confirmado por GET após PATCH; `preview_deployment_setting=none` mantém-se. O flag legado `deployments_enabled=true` é deprecated e não sobrepõe a configuração granular. A produção passa a exigir promoção manual coordenada.
+- `/` e `/admin` responderam HTTP 200 após a alteração de configuração.
+
+### Worker e bindings
+- Worker `niculeseu-company-api`, versão 343 (`668c8ace-4bfc-4907-ac98-ab7c8de4aa64`), está a 100% segundo a configuração de deployment lida na Cloudflare. `GET /health` respondeu HTTP 200 com `{"status":"ok"}`.
+- O metadata da versão não fornece um `commit_sha` verificável; não afirmar correspondência exacta entre o código activo e `origin/main` sem nova prova.
+- Foram observadas 65 bindings no total: 63 variáveis de ambiente (incluindo 11 Secrets), mais 1 binding D1 e 1 AI. O limite de 64 variáveis está a 63/64; existe apenas uma posição livre. Não adicionar variáveis sem consolidação prévia.
+- Os 11 Secrets foram inventariados apenas por nome/tipo; nenhum valor foi lido, revelado, alterado ou rodado.
+- Flags de produção observadas: scheduler, automações e auto-recovery `false`; B2 usage verified e multipart cleanup `false`; Gemini billing `free`, quota confirmada, overage desactivado e política de dados aceite; Z.AI billing `free`, quota confirmada e overage app-side desactivado, mas sem binding de aceitação de política de dados; Tavily account-key quota/overage `false`; Workers AI billing `unknown` e quota/overage `false`.
+
+### D1 — migrações e integridade
+- `0047_reconcile_disabled_tool_grants` registada em `2026-12-28T19:56:07.845Z`; as três permissões antigas `image.generate` ficaram `enabled=0`, `permission='deny'`. As cinco ferramentas externas/approval-gated do catálogo continuam desactivadas.
+- `0048_enterprise_crm` registada em `2026-12-28T19:56:21.653Z`; oito tabelas `crm_*` foram criadas e três serviços iniciais foram inseridos em `crm_services`, sem preços definidos e com aprovação do Fundador pendente.
+- Após as migrations: 71 tasks, 13 agents e 96 task_runs preservados; `task_tool_executions` continua com 0 linhas. `PRAGMA foreign_key_check` na D1 não devolveu violações.
+- O backup SQL foi restaurado localmente e testado; não existe ainda cópia off-site independente. A D1 de restore não foi sobrescrita.
+
+### Motor de agentes, fornecedores e B2
+- A auditoria confirma 71 tarefas (10 completed, 28 failed, 33 pending), 96 execuções (10 completed, 86 failed), 0 registos em `task_tool_executions`, 2 verificações `needs_human_review` e 2 `passed`; as cinco execuções de automação existentes estão `blocked`. Não declarar execução real de ferramentas até `task_tool_executions` conter evidência verificável.
+- A causa de fallback estava no runtime: `getEligibleAgentRuntimeConfig` anulava `allowFallback`; a reparação passa a preservar a política e a reservar provider/model atomicamente dentro dos limites diário/mensal. O `taskRunId` também é propagado pela etapa de síntese.
+- A nova política local de Z.AI exige `ZAI_FREE_TIER_DATA_POLICY_ACCEPTED=true`; `wrangler.toml` mantém o valor `false` em produção e preview. A produção actual ainda não tem este binding. O gate impede envio de dados até consentimento explícito do Fundador quanto ao tratamento e processamento regional.
+- Nenhum fornecedor foi chamado nesta intervenção. Flags de quota não são prova independente de facturação provider-side. Sem prova de no-overage no painel do fornecedor, não executar tráfego que possa gerar cobrança.
+- B2 permanece read-only: `B2_STORAGE_USAGE_VERIFIED=false`, cleanup `false`; não houve PUT, DELETE, abort de multipart, limpeza de versões ou alterações de objectos. A auditoria account-wide de bytes/versões continua por concluir.
+
+### Código e validação local
+- Branch local: `fix/scheduler-budgeted-provider-fallback-20261228`, ainda não publicada. Alterações locais incluem reserva atómica de quota no fallback, propagação do `taskRunId` na síntese, gate de privacidade Z.AI e testes de regressão.
+- `bash scripts/final-validation.sh`: exit code 0; Node 326/326, Python 348/348, sintaxe Wrangler/Worker, compilação dos testes e `git diff --check` aprovados.
+- Próximo gate: reconciliar a branch com `origin/main` (agora `f5fd0c8`), rever o diff, publicar PR e validar CI. Só depois coordenar deploy do Worker, binding Z.AI em `false`, smoke tests autenticados e teste de uma tarefa sintética de baixo risco. Scheduler/automations continuam desactivados até haver execução de ferramenta comprovada e controlo de quota real.

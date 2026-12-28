@@ -5,6 +5,7 @@ import {
   wouldCreateDependencyCycle,
   classifyTaskFailure,
   checkExecutionBudget,
+  reserveTaskRunProvider,
   classifyTaskExecutionResponse,
   buildExecutionDiagnostics
 } from "../worker/execution-guard.js";
@@ -67,6 +68,41 @@ test("checkExecutionBudget enforces concurrency, daily agent, daily provider, an
   assert.equal((await checkExecutionBudget({ DB: makeDb({}) }, { agentId: "sales", provider: "gemini" })).allowed, true);
 });
 
+test("reserveTaskRunProvider atomically switches a running task within daily and monthly caps", async () => {
+  let capturedSql = "";
+  let capturedParams = [];
+  const db = {
+    prepare(sql) {
+      capturedSql = sql;
+      return {
+        bind(...params) { capturedParams = params; return this; },
+        async run() { return { meta: { changes: 1 } }; }
+      };
+    }
+  };
+  const result = await reserveTaskRunProvider({ DB: db }, { runId: "run-1", provider: "zai", model: "glm-4.7-flash" });
+  assert.equal(result.allowed, true);
+  assert.equal(result.provider, "zai");
+  assert.equal(result.model, "glm-4.7-flash");
+  assert.match(capturedSql, /UPDATE task_runs SET provider=\?,model_id=\? WHERE id=\? AND status='running'/);
+  assert.match(capturedSql, /provider_usage_daily/);
+  assert.match(capturedSql, /id<>\?/);
+  assert.deepEqual(capturedParams.slice(0, 3), ["zai", "glm-4.7-flash", "run-1"]);
+  assert.equal(capturedParams[6], 40);
+  assert.equal(capturedParams[10], 600);
+});
+
+test("reserveTaskRunProvider fails closed when the provider cap is reached or D1 is unavailable", async () => {
+  const blocked = await reserveTaskRunProvider({ DB: { prepare() { return { bind() { return this; }, async run() { return { meta: { changes: 0 } }; } }; } } }, { runId: "run-1", provider: "zai" });
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.reason, "PROVIDER_BUDGET_RESERVATION_BLOCKED");
+  const unavailable = await reserveTaskRunProvider({ DB: { prepare() { throw new Error("D1 unavailable"); } } }, { runId: "run-1", provider: "zai" });
+  assert.equal(unavailable.allowed, false);
+  assert.equal(unavailable.reason, "PROVIDER_BUDGET_RESERVATION_UNAVAILABLE");
+  const invalid = await reserveTaskRunProvider({ DB: {} }, { provider: "zai" });
+  assert.equal(invalid.reason, "PROVIDER_BUDGET_RESERVATION_INPUT_INVALID");
+});
+
 test("checkExecutionBudget fails closed when DB check throws", async () => {
   const res = await checkExecutionBudget({ DB: { prepare() { throw new Error("D1 down"); } } });
   assert.equal(res.allowed, false);
@@ -108,6 +144,12 @@ test("worker scheduler passes the selected provider and inspects executeTask res
   assert.ok(src.includes("const executionResults=[]"));
   assert.ok(src.includes("DEFAULT_EXECUTION_LIMITS.max_concurrent_tasks"));
   assert.ok(src.includes("env.DB.batch(["));
+  assert.ok(src.includes("return {...preferred,provider,model,allowFallback:preferred.allowFallback};"));
+  assert.ok(src.includes("reserveTaskRunProvider(env,{runId:options.taskRunId,provider:candidate,model:candidateModel})"));
+  assert.ok(src.includes("taskRunId:runId"));
+  assert.ok(src.includes("fallback_from:result.fallback_from||null"));
+  assert.ok(src.includes("allowFallback:true,jsonMode:true,jsonSchema:AGENT_ACTION_PLAN_SCHEMA"));
+  assert.ok(src.includes('attemptedProviders=new Set([String(result.provider||""),String(result.fallback_from||""),String(repairedResult.provider||""),String(repairedResult.fallback_from||"")].filter(Boolean))'));
 });
 
 test("buildExecutionDiagnostics surfaces audited 71/96/0 pattern and catalog/permission mismatches non-destructively", async () => {
