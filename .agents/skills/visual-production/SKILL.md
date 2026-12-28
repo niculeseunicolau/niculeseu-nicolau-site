@@ -5,7 +5,7 @@ Turn a verified brief into original, channel-ready visual direction and prompts.
 
 ## Production protocol
 1. Confirm channel, aspect ratio, duration, audience, message, CTA, and delivery format.
-2. Read brand and campaign guidance before proposing visual treatment.
+2. Use approved brand and campaign guidance supplied with the task. If it is missing, use knowledge.search when authorized; do not assume access to arbitrary repository paths.
 3. Define concept, composition, focal subject, environment, palette, lighting, typography, camera movement, pacing, and sound direction.
 4. Write distinct image and video prompts. For video, specify scenes in order, movement, transitions, and a consistent visual identity.
 5. Include safe negative constraints: no fabricated logos, watermarks, unreadable text, unlicensed music, or copied creator assets.

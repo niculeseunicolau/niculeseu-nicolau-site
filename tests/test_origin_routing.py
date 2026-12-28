@@ -14,13 +14,15 @@ class OriginRoutingTests(unittest.TestCase):
         self.assertIn('const API_ENDPOINT = "/api/contact";', source)
         self.assertNotIn("niculeseu-company-api.niculeseunicolau.workers.dev/api/contact", source)
 
-    def test_pages_proxy_rejects_untrusted_origins_and_preserves_the_real_origin(self):
+    def test_pages_proxy_validates_the_live_pages_origin_and_forwards_worker_canonical_origin(self):
         source = PAGES_PROXY.read_text(encoding="utf-8")
         self.assertIn('const origin = request.headers.get("Origin");', source)
-        self.assertIn('origin && origin !== SITE_ORIGIN && !isWhatsAppWebhook', source)
+        self.assertIn('const pageOrigin = target.origin;', source)
+        self.assertIn('origin && origin !== pageOrigin && !isWhatsAppWebhook', source)
         self.assertIn('fetchSite && !["same-origin", "none"].includes(fetchSite) && !isWhatsAppWebhook', source)
         self.assertIn('!origin && !isSafeRead && !isWhatsAppWebhook', source)
-        self.assertNotIn('headers.set("Origin"', source)
+        self.assertIn('headers.set("Origin", CANONICAL_WORKER_ORIGIN)', source)
+        self.assertIn('env.PECHOTY_COMPANY_API', source)
 
     def test_worker_allows_originless_reads_but_requires_origin_for_mutations(self):
         source = WORKER.read_text(encoding="utf-8")
