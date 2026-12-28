@@ -114,7 +114,7 @@ Ordem obrigatória (após autorização explícita do Fundador):
 - A sessão administrativa interna não é uma identidade de cliente; `workspace_id` enviado em query não autentica um cliente externo. O acesso externo ao CRM permanece negado até existir identidade de workspace validada independentemente.
 
 
-## 7. Reconciliação executiva e correcção de segurança (2026-12-28, 19:25 UTC)
+## 7. Reconciliação executiva e correcção de segurança (2026-12-28, 19:30 UTC)
 
 ### GitHub e Pages
 - PR **#160** (`fix: validação final de consentimento e serviços do CRM`) foi encontrado integrado em `main` pelo merge commit `c5fc9f2158f873527c40b1429de3062f11753a2d`. O commit de origem `86aa79110c20e72466e019581d1473611d9057d2` permanece na branch remota `fix/final-consent-services-validation-20261228`.
@@ -135,17 +135,18 @@ Ordem obrigatória (após autorização explícita do Fundador):
 - A versão 342 tem handler `scheduled` e trigger cron `*/5 * * * *` configurado. Os flags efectivos `AGENT_AUTOMATIONS_ENABLED`, `AGENT_AUTO_RECOVERY_ENABLED` e `AGENT_SCHEDULER_EXECUTION_ENABLED` estão `false`; `INDEPENDENT_VERIFIER_ENABLED=false` e limite diário `0`. O cron existe, mas os gates de automação permanecem fechados.
 - `FOUNDER_LEGACY_LOGIN_ENABLED=false`. Gemini e Z.AI têm billing mode `free` e paid overage disabled `true`; OpenRouter, Workers AI e Tavily permanecem bloqueados por quota/overage não confirmados. B2 está configurado, mas `B2_STORAGE_USAGE_VERIFIED=false` e limpeza multipart desactivada.
 
-### Correcção local de Origin/CSRF — ainda não publicada
+### Correcção Origin/CSRF — PR aberto, sem deploy
 - Foi identificado que `functions/api/[[path]].js` substituía incondicionalmente o cabeçalho `Origin` recebido pelo Origin oficial, impedindo o Worker de distinguir pedidos encaminhados por um site externo.
 - A correcção local na branch `fix/secure-pages-origin-proxy-20261228` rejeita origens externas e `Sec-Fetch-Site` diferente de `same-origin` (incluindo `same-site` e `cross-site`), exige Origin nas mutações e preserva o cabeçalho original. O webhook WhatsApp mantém uma excepção limitada porque valida verify token/HMAC no Worker. O Worker só aceita Origin ausente em `GET`/`HEAD`.
-- Validação integral após a alteração: Node **328/328**, Python **349/349**, sintaxe, compilação Python e `git diff --check` aprovados. Nenhum deploy ou alteração de produção foi feito. A branch ainda precisa de commit, push SSH, PR e CI.
+- A correcção foi commitada em `35c93d83041479c9d8392972924b119cd6aedbdf`, publicada por push SSH normal e submetida no PR **#161** (`fix: preservar e validar o Origin no proxy Pages`), aberto e sem merge. O PR está `mergeable=true`. O run `52368696167` (`push`, head SHA exacto) e o job `platform-validation` `161978974859` terminaram com `success`. - Validação integral: Node **328/328**, Python **349/349**, sintaxe, compilação Python e `git diff --check` aprovados. Nenhum deploy ou alteração de produção foi feito.
 
 ### Estado de segurança e acções pendentes
-1. Completar cópia off-site do export D1 e testar restauro isolado; depois submeter 0047/0048 a revisão final de SQL e contagens.
+- A leitura da protecção da branch `main` foi recusada pela API GitHub com HTTP 403 (`Resource not accessible by integration`); as regras de protecção não podem ser certificadas por esta ligação.
+1. Completar cópia off-site do export D1 e testar restauro isolado. Pré-validação adicional concluída localmente com DDL exacto das seis tabelas-base lido de produção: 0047/0048 aplicadas duas vezes, `foreign_key_check` limpo, lead/workspace legados preservados, 3 grants antigos reconciliados, 8 tabelas CRM criadas e 3 serviços sem preços/custos/SLA inventados. Isto não substitui restauro integral nem autoriza escrita de produção.
 2. Aplicar 0047 e 0048 em produção apenas após autorização específica; validar contagens, ledger, oito tabelas e `/health`.
-3. Publicar a correcção Origin por PR e CI; só depois preparar deploy coordenado e aguardar aprovação de produção.
+3. Aguardar revisão/decisão sobre PR #161; o CI no SHA exacto está verde. Só depois de merge aprovado preparar deploy coordenado e aguardar aprovação de produção.
 4. Desactivar deploy automático Pages e estabelecer promoção manual, após aprovação específica e plano de reversão.
 5. Associar `workers/commit_sha` às futuras versões Worker para provar correspondência código/deploy.
 6. Não activar cron, scheduler, auto-recovery, verificador independente, fornecedores, B2 writes, mensagens externas ou billing até existirem provas de custo, integridade e autorização.
 
-**Estado desta execução:** leitura e export D1 concluídos; correcção Origin implementada e testada localmente; produção não foi alterada. O Worker permanece **BLOQUEADO** até as migrações 0047/0048 serem reconciliadas e o endpoint de saúde voltar a 200.
+**Estado desta execução:** leitura e export D1 concluídos; pré-validação local 0047/0048 aprovada; correcção Origin commitada, publicada em branch e PR #161 com CI verde; produção não foi alterada. O Worker permanece **BLOQUEADO** até as migrações 0047/0048 serem reconciliadas e o endpoint de saúde voltar a 200.
