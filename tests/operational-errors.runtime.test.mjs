@@ -42,3 +42,8 @@ test("does not trust malformed provider identifiers", () => {
  const value = summarizeOperationalError(Object.assign(new Error("private"), { status: 502, provider: "zai\nsecret" }));
  assert.equal(value, "UPSTREAM_HTTP_502");
 });
+
+
+test("preserves the safe document.create argument validation code", () => {
+ assert.equal(summarizeOperationalError(new Error("DOCUMENT_CREATE_ARGUMENTS_INVALID: missing required content")), "DOCUMENT_CREATE_ARGUMENTS_INVALID");
+});

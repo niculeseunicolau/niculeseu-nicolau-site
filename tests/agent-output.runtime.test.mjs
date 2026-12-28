@@ -203,3 +203,71 @@ test("normalizes whitespace and hyphens without deleting ordinary letters", () =
     assert.match(plan.deliverable, /apresenta/);
   }
 });
+
+
+const DOCUMENT_CREATE_TOOL = {
+  tool_key: "document.create",
+  input_schema_json: JSON.stringify({
+    type: "object",
+    properties: {
+      title: { type: "string", minLength: 3, maxLength: 180 },
+      format: { type: "string", enum: ["markdown"] },
+      content: { type: "string", minLength: 80, maxLength: 50000 }
+    },
+    required: ["title", "format", "content"],
+    additionalProperties: false
+  })
+};
+
+test("validates document.create arguments against the live tool input schema", () => {
+  const plan = parseAgentActionPlan({
+    deliverable_type: "document",
+    deliverable: DELIVERABLE,
+    tool_calls: [{
+      tool: "document.create",
+      arguments: {
+        title: "Operational brief",
+        format: "markdown",
+        content: DELIVERABLE
+      }
+    }],
+    notes: []
+  }, [DOCUMENT_CREATE_TOOL]);
+  assert.equal(plan.tool_calls.length, 1);
+  assert.equal(plan.tool_calls[0].arguments.title, "Operational brief");
+});
+
+test("rejects empty document.create arguments before tool execution", () => {
+  assert.throws(() => parseAgentActionPlan({
+    deliverable_type: "document",
+    deliverable: DELIVERABLE,
+    tool_calls: [{ tool: "document.create", arguments: {} }],
+    notes: []
+  }, [DOCUMENT_CREATE_TOOL]), /AGENT_TOOL_ARGUMENTS_INVALID: document\.create:\$\.title:required/);
+});
+
+test("rejects document.create argument type, enum, length and additional-property violations", () => {
+  const invalidCalls = [
+    { title: "AB", format: "markdown", content: DELIVERABLE },
+    { title: "Operational brief", format: "html", content: DELIVERABLE },
+    { title: "Operational brief", format: "markdown", content: "short" },
+    { title: "Operational brief", format: "markdown", content: DELIVERABLE, public: true }
+  ];
+  for (const args of invalidCalls) {
+    assert.throws(() => parseAgentActionPlan({
+      deliverable_type: "document",
+      deliverable: DELIVERABLE,
+      tool_calls: [{ tool: "document.create", arguments: args }],
+      notes: []
+    }, [DOCUMENT_CREATE_TOOL]), /AGENT_TOOL_ARGUMENTS_INVALID/);
+  }
+});
+
+test("fails closed when an authorized tool has malformed input schema", () => {
+  assert.throws(() => parseAgentActionPlan({
+    deliverable_type: "document",
+    deliverable: DELIVERABLE,
+    tool_calls: [{ tool: "document.create", arguments: { title: "Valid", format: "markdown", content: DELIVERABLE } }],
+    notes: []
+  }, [{ tool_key: "document.create", input_schema_json: "{" }]), /AGENT_TOOL_SCHEMA_INVALID/);
+});
