@@ -17,6 +17,8 @@ done
 printf 'PASS: worker JavaScript syntax\n'
 node --check app.js
 printf 'PASS: public application JavaScript syntax\n'
+printf '\n== GENERATED AGENT SKILLS ==\n'
+node scripts/generate-agent-skills.mjs --check
 
 printf '\n== INLINE HTML JAVASCRIPT SYNTAX ==\n'
 python3 - "$TMP_DIR" <<'PY'
