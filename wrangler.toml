@@ -1,4 +1,5 @@
 name = "niculeseu-company-api"
+account_id = "65673203aea8b6c604a57f1bc64fe974"
 main = "worker/index.js"
 compatibility_date = "2026-12-08"
 workers_dev = true
