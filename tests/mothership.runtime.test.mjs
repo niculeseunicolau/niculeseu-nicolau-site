@@ -117,6 +117,24 @@ test("negotiation and community agents may read consented customer conversations
  assert.deepEqual(filterChannelTools(tools,"COMMUNITY","advanced",{}),tools);
 });
 
+test("private media inspection is not exposed until Z.AI data-processing policy is accepted",()=>{
+ const tool=[{tool_key:"media.inspect"}];
+ const base={
+  ZAI_API_KEY:"configured",ZAI_FREE_QUOTA_CONFIRMED:"true",ZAI_BILLING_MODE:"free",
+  ZAI_PAID_OVERAGE_DISABLED:"true",ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED:"true",
+  B2_S3_ENDPOINT:"https://s3.eu-central-003.backblazeb2.com",B2_REGION:"eu-central-003",
+  B2_BUCKET_NAME:"pechoty2",B2_KEY_ID:"test-id",B2_APPLICATION_KEY:"test-secret"
+ };
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",base),[]);
+ assert.deepEqual(filterChannelTools(tool,"FOUNDER_ADVISOR","advanced",base),[]);
+ const accepted={...base,ZAI_FREE_TIER_DATA_POLICY_ACCEPTED:"true"};
+ assert.deepEqual(filterChannelTools(tool,"PRODUCER","advanced",accepted),tool);
+ assert.deepEqual(filterChannelTools(tool,"FOUNDER_ADVISOR","advanced",accepted),tool);
+ const status=describeMothershipStatus(base,{},()=>null);
+ assert.equal(status.media_capabilities.vision_analysis.enabled,false);
+ assert.equal(status.media_capabilities.vision_analysis.state,"blocked_data_policy");
+});
+
 test("Gemini TTS is exposed only to PRODUCER with Standard Free Tier and private B2 storage",()=>{
  const tool=[{tool_key:"audio.synthesize"}];
  const env={

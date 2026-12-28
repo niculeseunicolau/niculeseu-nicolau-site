@@ -2,7 +2,7 @@ import { fetchWithRetry } from "./provider-http.js";
 import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.js";
 import { r2ReadUrl } from "./r2-presign.js";
 import { resolveMediaBucket } from "./media-storage.js";
-import { MEDIA_LIMITS, mediaCapabilityStatus, validateMediaAsset } from "./media.js";
+import { MEDIA_LIMITS, assertMediaCapabilityReady, mediaCapabilityStatus, validateMediaAsset } from "./media.js";
 const on=value=>String(value??"").trim().toLowerCase()==="true";
 const FILE_URL_TYPES=new Set(["application/pdf","application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","application/vnd.openxmlformats-officedocument.presentationml.presentation","application/jsonl","application/x-ndjson"]);
 async function mediaReadUrl(env, objectKey, expires = 600) {
@@ -52,17 +52,16 @@ function readActualImageDimensions(bytes,contentType){
  return null;
 }
 async function callZai(env,content){
- if(!env.ZAI_API_KEY||!on(env.ZAI_FREE_QUOTA_CONFIRMED)||env.ZAI_BILLING_MODE!=="free"||!on(env.ZAI_PAID_OVERAGE_DISABLED)||!on(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED))
-  throw new Error("MEDIA_VISION_MODEL_FREE_QUOTA_NOT_CONFIRMED");
+ const capability=assertMediaCapabilityReady(env,"vision");
  if(await providerCircuitIsOpen(env,"zai","vision"))throw new Error("AI_PROVIDER_CIRCUIT_OPEN: zai:vision");
  const startedAt=Date.now();
  try{
-  const response=await fetchWithRetry("https://api.z.ai/api/paas/v4/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.ZAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:"glm-4.6v-flash",messages:[{role:"user",content}],temperature:0.2,max_tokens:4096})},{provider:"Z.AI Vision",timeoutMs:120000,maxAttempts:1});
+  const response=await fetchWithRetry("https://api.z.ai/api/paas/v4/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+env.ZAI_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({model:capability.model,messages:[{role:"user",content}],temperature:0.2,max_tokens:4096})},{provider:"Z.AI Vision",timeoutMs:120000,maxAttempts:1});
   const data=await response.json().catch(()=>({}));
   const raw=data.choices?.[0]?.message?.content,analysis=typeof raw==="string"?raw.trim():Array.isArray(raw)?raw.map(x=>x?.text||"").join("\n").trim():"";
   if(!analysis)throw new Error("ZAI_VISION_EMPTY_RESPONSE");
   await recordProviderHealth(env,"zai","vision",true,Date.now()-startedAt);
-  return {analysis,provider:"zai",model:"glm-4.6v-flash",usage:data.usage||null};
+  return {analysis,provider:"zai",model:capability.model,usage:data.usage||null};
  }catch(error){
   await recordProviderHealth(env,"zai","vision",false,Date.now()-startedAt,error);
   throw error;

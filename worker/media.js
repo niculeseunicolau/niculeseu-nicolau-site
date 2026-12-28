@@ -9,6 +9,7 @@ const on=value=>String(value??"").trim().toLowerCase()==="true";
  */
 export const MEDIA_MODELS = Object.freeze({
   image: null,
+  vision: "glm-4.6v-flash",
   transcription: "gemini-3.5-flash-lite",
   synthesis: "gemini-3.8-flash-lite-tts"
 });
@@ -28,6 +29,26 @@ const AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp
 export function mediaCapabilityStatus(env = {}, kind) {
   if (!Object.prototype.hasOwnProperty.call(MEDIA_MODELS, kind)) {
     return { enabled: false, state: "unsupported_media_kind", model: null };
+  }
+  if (kind === "vision") {
+    const checks = {
+      provider_credential_configured: Boolean(env.ZAI_API_KEY),
+      free_quota_confirmed: on(env.ZAI_FREE_QUOTA_CONFIRMED),
+      billing_mode_free: env.ZAI_BILLING_MODE === "free",
+      paid_overage_disabled: on(env.ZAI_PAID_OVERAGE_DISABLED),
+      model_free_quota_confirmed: on(env.ZAI_MODEL_GLM_46V_FLASH_FREE_CONFIRMED),
+      data_policy_accepted: on(env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED)
+    };
+    const enabled = Object.values(checks).every(Boolean);
+    return {
+      enabled,
+      state: enabled ? "ready" : !checks.data_policy_accepted ? "blocked_data_policy" : "blocked_free_tier_policy",
+      provider: "zai",
+      model: MEDIA_MODELS.vision,
+      checks,
+      provider_calls_enabled: enabled,
+      tool_exposed: enabled
+    };
   }
   if (kind === "synthesis") {
     const checks = {
