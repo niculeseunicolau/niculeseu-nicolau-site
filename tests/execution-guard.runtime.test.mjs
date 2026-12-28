@@ -44,6 +44,8 @@ test("classifyTaskFailure distinguishes blocked, format, quota, policy, timeout 
   assert.equal(classifyTaskFailure("TOOL_IDEMPOTENCY_ARGUMENT_MISMATCH: web.search", 1, 3).retryable, false);
   assert.equal(classifyTaskFailure("AGENT_TOOL_IMPLEMENTATION_MISSING: image.generate", 1, 3).category, "tool_unimplemented");
   assert.equal(classifyTaskFailure("DOCUMENT_CREATE_ARGUMENTS_INVALID", 1, 3).category, "invalid_tool_arguments");
+  assert.equal(classifyTaskFailure("AGENT_TOOL_SCHEMA_INVALID: document.create", 1, 3).category, "invalid_tool_schema");
+  assert.equal(classifyTaskFailure("AGENT_TOOL_SCHEMA_INVALID: document.create", 1, 3).retryable, false);
   assert.equal(classifyTaskFailure("AGENT_TOOL_ARGUMENTS_INVALID: document.create", 1, 3).retryable, true);
 });
 

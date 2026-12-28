@@ -105,6 +105,18 @@ function toolArgumentError(tool, path, reason) {
   throw new Error("AGENT_TOOL_ARGUMENTS_INVALID: " + tool + ":" + path + ":" + reason);
 }
 
+const SUPPORTED_SCHEMA_TYPES = new Set(["object", "array", "integer", "number", "string", "boolean", "null"]);
+const SUPPORTED_SCHEMA_FORMATS = new Set(["uuid", "uri"]);
+const SUPPORTED_SCHEMA_KEYS = new Set([
+  "type", "enum", "properties", "required", "additionalProperties", "items",
+  "minLength", "maxLength", "pattern", "minimum", "maximum", "minItems",
+  "maxItems", "format", "title", "description"
+]);
+
+function toolSchemaError(tool, path, reason) {
+  throw new Error("AGENT_TOOL_SCHEMA_INVALID: " + tool + ":" + path + ":" + reason);
+}
+
 function schemaTypeMatches(value, type) {
   if (Array.isArray(type)) return type.some(item => schemaTypeMatches(value, item));
   if (type === "object") return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -114,27 +126,114 @@ function schemaTypeMatches(value, type) {
   if (type === "string") return typeof value === "string";
   if (type === "boolean") return typeof value === "boolean";
   if (type === "null") return value === null;
-  return true;
+  return false;
+}
+
+function validateToolSchemaDefinition(schema, tool, path = "$") {
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+    toolSchemaError(tool, path, "schema_not_object");
+  }
+  for (const key of Object.keys(schema)) {
+    if (!SUPPORTED_SCHEMA_KEYS.has(key)) toolSchemaError(tool, path + "." + key, "unsupported_keyword");
+  }
+
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!types.length || !types.every(type => typeof type === "string" && SUPPORTED_SCHEMA_TYPES.has(type)) ||
+        new Set(types).size !== types.length) {
+      toolSchemaError(tool, path + ".type", "unsupported_or_invalid_type");
+    }
+  }
+  if (schema.enum !== undefined && (!Array.isArray(schema.enum) || schema.enum.length === 0)) {
+    toolSchemaError(tool, path + ".enum", "enum_invalid");
+  }
+  for (const key of ["title", "description"]) {
+    if (schema[key] !== undefined && typeof schema[key] !== "string") {
+      toolSchemaError(tool, path + "." + key, "metadata_must_be_string");
+    }
+  }
+  for (const key of ["minLength", "maxLength", "minItems", "maxItems"]) {
+    if (schema[key] !== undefined && (!Number.isSafeInteger(schema[key]) || schema[key] < 0)) {
+      toolSchemaError(tool, path + "." + key, "non_negative_integer_required");
+    }
+  }
+  for (const key of ["minimum", "maximum"]) {
+    if (schema[key] !== undefined && (typeof schema[key] !== "number" || !Number.isFinite(schema[key]))) {
+      toolSchemaError(tool, path + "." + key, "finite_number_required");
+    }
+  }
+  if (schema.minLength !== undefined && schema.maxLength !== undefined && schema.minLength > schema.maxLength) {
+    toolSchemaError(tool, path, "length_bounds_invalid");
+  }
+  if (schema.minItems !== undefined && schema.maxItems !== undefined && schema.minItems > schema.maxItems) {
+    toolSchemaError(tool, path, "item_bounds_invalid");
+  }
+  if (schema.minimum !== undefined && schema.maximum !== undefined && schema.minimum > schema.maximum) {
+    toolSchemaError(tool, path, "numeric_bounds_invalid");
+  }
+  if (schema.pattern !== undefined) {
+    if (typeof schema.pattern !== "string") toolSchemaError(tool, path + ".pattern", "pattern_must_be_string");
+    try { new RegExp(schema.pattern); } catch { toolSchemaError(tool, path + ".pattern", "pattern_invalid"); }
+  }
+  if (schema.format !== undefined) {
+    if (typeof schema.format !== "string" || !SUPPORTED_SCHEMA_FORMATS.has(schema.format)) {
+      toolSchemaError(tool, path + ".format", "unsupported_format");
+    }
+    const types = schema.type === undefined ? [] : (Array.isArray(schema.type) ? schema.type : [schema.type]);
+    if (schema.type !== undefined && !types.includes("string")) {
+      toolSchemaError(tool, path + ".format", "format_requires_string_type");
+    }
+  }
+  if (schema.properties !== undefined) {
+    if (!schema.properties || typeof schema.properties !== "object" || Array.isArray(schema.properties)) {
+      toolSchemaError(tool, path + ".properties", "properties_must_be_object");
+    }
+    for (const [key, child] of Object.entries(schema.properties)) {
+      validateToolSchemaDefinition(child, tool, path + ".properties." + key);
+    }
+  }
+  if (schema.required !== undefined) {
+    if (!Array.isArray(schema.required) || !schema.required.every(key => typeof key === "string") ||
+        new Set(schema.required).size !== schema.required.length) {
+      toolSchemaError(tool, path + ".required", "required_must_be_unique_string_array");
+    }
+  }
+  if (schema.additionalProperties !== undefined && typeof schema.additionalProperties !== "boolean") {
+    validateToolSchemaDefinition(schema.additionalProperties, tool, path + ".additionalProperties");
+  }
+  if (schema.items !== undefined) {
+    validateToolSchemaDefinition(schema.items, tool, path + ".items");
+  }
+}
+
+function schemaFormatMatches(value, format) {
+  if (typeof value !== "string") return false;
+  if (format === "uuid") return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+  if (format === "uri") {
+    try {
+      const parsed = new URL(value);
+      return (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.hostname);
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 function validateToolArgumentValue(value, schema, tool, path = "$") {
-  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
-    toolArgumentError(tool, path, "schema_invalid");
-  }
   if (schema.type && !schemaTypeMatches(value, schema.type)) {
     toolArgumentError(tool, path, "type_invalid");
   }
   if (Array.isArray(schema.enum) && !schema.enum.some(candidate => JSON.stringify(candidate) === JSON.stringify(value))) {
     toolArgumentError(tool, path, "enum_invalid");
   }
+  if (schema.format && !schemaFormatMatches(value, schema.format)) {
+    toolArgumentError(tool, path, "format_invalid");
+  }
   if (typeof value === "string") {
     if (Number.isInteger(schema.minLength) && value.length < schema.minLength) toolArgumentError(tool, path, "min_length");
     if (Number.isInteger(schema.maxLength) && value.length > schema.maxLength) toolArgumentError(tool, path, "max_length");
-    if (typeof schema.pattern === "string") {
-      let matches = false;
-      try { matches = new RegExp(schema.pattern).test(value); } catch { toolArgumentError(tool, path, "schema_pattern_invalid"); }
-      if (!matches) toolArgumentError(tool, path, "pattern");
-    }
+    if (typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value)) toolArgumentError(tool, path, "pattern");
   }
   if (typeof value === "number") {
     if (Number.isFinite(schema.minimum) && value < schema.minimum) toolArgumentError(tool, path, "minimum");
@@ -143,44 +242,37 @@ function validateToolArgumentValue(value, schema, tool, path = "$") {
   if (Array.isArray(value)) {
     if (Number.isInteger(schema.minItems) && value.length < schema.minItems) toolArgumentError(tool, path, "min_items");
     if (Number.isInteger(schema.maxItems) && value.length > schema.maxItems) toolArgumentError(tool, path, "max_items");
-    if (schema.items && typeof schema.items === "object") {
-      value.forEach((item, index) => validateToolArgumentValue(item, schema.items, tool, path + "[" + index + "]"));
-    }
+    if (schema.items) value.forEach((item, index) => validateToolArgumentValue(item, schema.items, tool, path + "[" + index + "]"));
   }
   if (value && typeof value === "object" && !Array.isArray(value)) {
-    const properties = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
-    const required = Array.isArray(schema.required) ? schema.required : [];
+    const properties = schema.properties || {};
+    const required = schema.required || [];
     for (const key of required) {
-      if (typeof key !== "string" || !Object.prototype.hasOwnProperty.call(value, key)) {
-        toolArgumentError(tool, path + "." + String(key), "required");
-      }
+      if (!Object.prototype.hasOwnProperty.call(value, key)) toolArgumentError(tool, path + "." + key, "required");
     }
-    if (schema.additionalProperties === false) {
-      for (const key of Object.keys(value)) {
-        if (!Object.prototype.hasOwnProperty.call(properties, key)) toolArgumentError(tool, path + "." + key, "additional_property");
-      }
-    }
-    for (const [key, child] of Object.entries(value)) {
+    for (const [key, childValue] of Object.entries(value)) {
       if (Object.prototype.hasOwnProperty.call(properties, key)) {
-        validateToolArgumentValue(child, properties[key], tool, path + "." + key);
+        validateToolArgumentValue(childValue, properties[key], tool, path + "." + key);
+      } else if (schema.additionalProperties === false) {
+        toolArgumentError(tool, path + "." + key, "additional_property");
       } else if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-        validateToolArgumentValue(child, schema.additionalProperties, tool, path + "." + key);
+        validateToolArgumentValue(childValue, schema.additionalProperties, tool, path + "." + key);
       }
     }
   }
 }
-
 function parseToolInputSchema(toolRecord, tool) {
   if (!toolRecord || typeof toolRecord !== "object" || !toolRecord.input_schema_json) return null;
+  let schema;
   try {
-    const schema = typeof toolRecord.input_schema_json === "string"
+    schema = typeof toolRecord.input_schema_json === "string"
       ? JSON.parse(toolRecord.input_schema_json)
       : toolRecord.input_schema_json;
-    if (!schema || typeof schema !== "object" || Array.isArray(schema)) throw new Error("schema_not_object");
-    return schema;
   } catch {
-    throw new Error("AGENT_TOOL_SCHEMA_INVALID: " + tool);
+    toolSchemaError(tool, "$", "json_parse_failed");
   }
+  validateToolSchemaDefinition(schema, tool);
+  return schema;
 }
 
 export function parseAgentActionPlan(value, allowedTools = []) {
