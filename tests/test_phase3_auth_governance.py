@@ -71,9 +71,14 @@ class Phase3AuthGovernanceTests(unittest.TestCase):
         self.assertIn("if(status===\"approved\"&&", review)
         self.assertIn('if(item.status==="archived")return json({error:"Archived knowledge cannot be reviewed again"},409);', review)
 
-    def test_login_ui_requires_an_account_email(self):
-        self.assertIn('id="loginEmail" class="field" type="email" autocomplete="username" placeholder="nome@empresa.com" required', self.admin)
+    def test_login_ui_requires_an_account_email_and_mfa(self):
+        self.assertIn('id="loginEmail" name="username" class="field" type="email" autocomplete="username"', self.admin)
+        self.assertIn('id="loginCode" name="one-time-code" class="field" type="text"', self.admin)
+        self.assertRegex(self.admin, r'<input id="loginCode"[^>]*\\brequired(?:\\s|>)')
+        login_form = self.admin.split('<form id="loginForm"', 1)[1].split('>', 1)[0]
+        self.assertNotIn('novalidate', login_form)
         self.assertNotIn('deixe vazio para o fundador', self.admin.lower())
+        self.assertIn('showPage("command")', self.admin)
 
 
 if __name__ == "__main__":
