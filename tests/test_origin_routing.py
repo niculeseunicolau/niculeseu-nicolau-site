@@ -14,13 +14,21 @@ class OriginRoutingTests(unittest.TestCase):
         self.assertIn('const API_ENDPOINT = "/api/contact";', source)
         self.assertNotIn("niculeseu-company-api.niculeseunicolau.workers.dev/api/contact", source)
 
-    def test_pages_proxy_always_sends_the_canonical_site_origin(self):
+    def test_pages_proxy_rejects_untrusted_origins_and_preserves_the_real_origin(self):
         source = PAGES_PROXY.read_text(encoding="utf-8")
+        self.assertIn('const origin = request.headers.get("Origin");', source)
+        self.assertIn('origin && origin !== SITE_ORIGIN && !isWhatsAppWebhook', source)
+        self.assertIn('fetchSite && !["same-origin", "none"].includes(fetchSite) && !isWhatsAppWebhook', source)
+        self.assertIn('!origin && !isSafeRead && !isWhatsAppWebhook', source)
+        self.assertNotIn('headers.set("Origin"', source)
+
+    def test_worker_allows_originless_reads_but_requires_origin_for_mutations(self):
+        source = WORKER.read_text(encoding="utf-8")
         self.assertIn(
-            'headers.set("Origin", "https://niculeseu-nicolau-site.pages.dev");',
+            'request.headers.get("Origin")??(["GET","HEAD"].includes(request.method)?SITE_ORIGIN:null)',
             source,
         )
-        self.assertNotIn('if (!headers.has("Origin"))', source)
+        self.assertIn('if(origin!==SITE_ORIGIN)return json({error:"Origin not allowed."},403)', source)
 
     def test_worker_origin_gate_remains_restricted_to_the_official_site(self):
         source = WORKER.read_text(encoding="utf-8")

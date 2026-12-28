@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-28
 **Ambiente:** Pechoty Entertainment — `niculeseu-company-api`, `niculeseu-company-crm`, `niculeseu-nicolau-site`.
-**Nota de honestidade:** Este ambiente de engenharia não dispõe de `CLOUDFLARE_API_TOKEN` nem acesso à D1/Workers de produção. Nenhuma migração, alteração de segredos ou deploy foi executada aqui.
+**Nota de honestidade:** A auditoria desta execução usou acesso Cloudflare de leitura à D1, Workers e Pages. Nenhuma migração, escrita D1, alteração de secrets/bindings, escrita B2 ou comando de deploy foi executado pelo processo de auditoria.
 
 ---
 
@@ -88,7 +88,7 @@ EOF
 ## 5. Procedimento de Migração e Rollback (D1)
 
 Ordem obrigatória (após autorização explícita do Fundador):
-1. Criar export SQL completo de `niculeseu-company-crm`, guardar cópia off-site independente e testar a integridade/restauro antes de qualquer alteração. Nenhum backup foi criado ou verificado nesta execução.
+1. Criar export SQL completo de `niculeseu-company-crm`, guardar cópia off-site independente e testar a integridade/restauro antes de qualquer alteração. **Actualização 2026-12-28:** o endpoint de exportação D1 concluiu um export completo no bookmark `00000fb9-00000000-0000514f-a7dc2b734a28fb80d31481584e50265b`; o ficheiro foi gerado no armazenamento temporário de export da Cloudflare. O bookmark Time Travel foi confirmado. Ainda não existe cópia off-site descarregada nem teste de restauro; por isso, o backup não está certificado como recuperável.
 2. Escolher uma D1 isolada de teste (há bases com sufixo `restore` na conta, mas o nome por si só não comprova que sejam previews válidos). Confirmar schema, dados sintéticos e capacidade de restauro antes de a usar.
 3. A consulta directa à ledger em 2026-12-28 identificou exactamente `0047_reconcile_disabled_tool_grants` e `0048_enterprise_crm` como pendentes. `0043`–`0046` estão aplicadas; não as repetir. A migration `0038_free_audio_synthesis` consta da ledger da D1 apesar de o ficheiro-fonte antigo não existir no repositório; a reconciliação `0043_audio_synthesis_catalog_reconciliation` está aplicada e não se deve reintroduzir `0038`.
 4. Validar contagens de tabelas existentes (`leads`, `agents`, `tasks`, `task_runs`, `client_workspaces`) antes e depois.
@@ -112,3 +112,40 @@ Ordem obrigatória (após autorização explícita do Fundador):
 - As alterações jurídicas locais permanecem intactas em `stash@{0}`: `privacidade.html`, `termos.html` e `docs/compliance/legal-fiscal-readiness-20261227.md`. Não foram aplicadas nem eliminadas nesta intervenção.
 - As migrations `0047` e `0048` continuam pendentes de backup integral, cópia off-site, preview isolado, validação de restauro e aprovação do Fundador. Nenhuma migration foi executada em produção; nenhum Worker/Pages foi publicado; nenhum Secret, B2 ou billing foi alterado.
 - A sessão administrativa interna não é uma identidade de cliente; `workspace_id` enviado em query não autentica um cliente externo. O acesso externo ao CRM permanece negado até existir identidade de workspace validada independentemente.
+
+
+## 7. Reconciliação executiva e correcção de segurança (2026-12-28, 19:25 UTC)
+
+### GitHub e Pages
+- PR **#160** (`fix: validação final de consentimento e serviços do CRM`) foi encontrado integrado em `main` pelo merge commit `c5fc9f2158f873527c40b1429de3062f11753a2d`. O commit de origem `86aa79110c20e72466e019581d1473611d9057d2` permanece na branch remota `fix/final-consent-services-validation-20261228`.
+- O workflow `Pechoty platform validation`, run `52363999702`, e o job `platform-validation` `161962890561` terminaram com `success` no SHA de origem do PR.
+- O projecto Pages `niculeseu-nicolau-site` publicou produção com sucesso no commit `c5fc9f2...`, deployment `9a89db63-c91f-40ea-a56f-7812c474c31d`, em 19:02:54 UTC. A configuração de source control mantém `production_deployments_enabled=true`, branch `main`, e `preview_deployment_setting=none`; logo, merges em `main` desencadeiam publicação automática. Isto deve ser alterado para promoção manual após decisão específica do Fundador.
+- A URL pública Pages devolveu HTTP 200. Isto confirma a entrega HTML, não o funcionamento integral da aplicação.
+
+### Worker e D1 de produção
+- O Worker `niculeseu-company-api` está na versão **342**, ID `3a05330a-4955-4db2-a9f3-3e7033d6e62a`, deployment `696e1072-4009-4a77-aec7-c21c9aa9c218`, 100% do tráfego. O deployment foi criado por Wrangler às 19:03:21 UTC. A versão não contém anotação `workers/commit_sha`; por isso, não se pode provar apenas pelo metadata que o bundle corresponde exactamente ao SHA `c5fc9f2...`.
+- O endpoint público `/health` continua em HTTP 503 com `{"status":"degraded"}`.
+- A D1 tem 68 tabelas. A ledger confirma `0043`–`0046` aplicadas e `0047_reconcile_disabled_tool_grants` / `0048_enterprise_crm` ausentes. As oito tabelas CRM não existem.
+- O catálogo já mantém desactivadas as cinco ferramentas de efeito externo/geração visadas por 0047; contudo, existem três concessões antigas `image.generate` com `permission='allow'` e `enabled=1`. A 0047 preserva as linhas e converte essas três concessões para `deny`/disabled.
+- Os restantes gates de prontidão consultados passaram: 12 agentes empresariais + 1 assistente pessoal; 10 pipelines activos; 4 templates especializados; 6 mapeamentos especializados; ferramentas de leitura/pesquisa e áudio presentes; 4 grants de transcrição, 1 grant de síntese e coluna de retenção `media_jobs_redacted`. Assim, os bloqueios de readiness observados concentram-se nas fases 0047 e 0048 e nos respectivos grants/tabelas em falta.
+- A migração 0048 cria as oito tabelas CRM e três serviços iniciais sem preço, custo, margem ou SLA, todos pendentes de aprovação do Fundador. O rollback 0048 elimina essas tabelas; se forem introduzidos dados reais após a migração, o rollback destrói esses novos registos. Preferir correcção forward; nunca executar o rollback sem export completo e decisão explícita.
+- Foi concluído um export SQL integral D1 no bookmark acima. O export ainda não foi copiado off-site nem restaurado em ambiente isolado; não é suficiente para autorizar uma migração de produção.
+
+### Trigger e política de execução
+- A versão 342 tem handler `scheduled` e trigger cron `*/5 * * * *` configurado. Os flags efectivos `AGENT_AUTOMATIONS_ENABLED`, `AGENT_AUTO_RECOVERY_ENABLED` e `AGENT_SCHEDULER_EXECUTION_ENABLED` estão `false`; `INDEPENDENT_VERIFIER_ENABLED=false` e limite diário `0`. O cron existe, mas os gates de automação permanecem fechados.
+- `FOUNDER_LEGACY_LOGIN_ENABLED=false`. Gemini e Z.AI têm billing mode `free` e paid overage disabled `true`; OpenRouter, Workers AI e Tavily permanecem bloqueados por quota/overage não confirmados. B2 está configurado, mas `B2_STORAGE_USAGE_VERIFIED=false` e limpeza multipart desactivada.
+
+### Correcção local de Origin/CSRF — ainda não publicada
+- Foi identificado que `functions/api/[[path]].js` substituía incondicionalmente o cabeçalho `Origin` recebido pelo Origin oficial, impedindo o Worker de distinguir pedidos encaminhados por um site externo.
+- A correcção local na branch `fix/secure-pages-origin-proxy-20261228` rejeita origens externas e `Sec-Fetch-Site` diferente de `same-origin` (incluindo `same-site` e `cross-site`), exige Origin nas mutações e preserva o cabeçalho original. O webhook WhatsApp mantém uma excepção limitada porque valida verify token/HMAC no Worker. O Worker só aceita Origin ausente em `GET`/`HEAD`.
+- Validação integral após a alteração: Node **328/328**, Python **349/349**, sintaxe, compilação Python e `git diff --check` aprovados. Nenhum deploy ou alteração de produção foi feito. A branch ainda precisa de commit, push SSH, PR e CI.
+
+### Estado de segurança e acções pendentes
+1. Completar cópia off-site do export D1 e testar restauro isolado; depois submeter 0047/0048 a revisão final de SQL e contagens.
+2. Aplicar 0047 e 0048 em produção apenas após autorização específica; validar contagens, ledger, oito tabelas e `/health`.
+3. Publicar a correcção Origin por PR e CI; só depois preparar deploy coordenado e aguardar aprovação de produção.
+4. Desactivar deploy automático Pages e estabelecer promoção manual, após aprovação específica e plano de reversão.
+5. Associar `workers/commit_sha` às futuras versões Worker para provar correspondência código/deploy.
+6. Não activar cron, scheduler, auto-recovery, verificador independente, fornecedores, B2 writes, mensagens externas ou billing até existirem provas de custo, integridade e autorização.
+
+**Estado desta execução:** leitura e export D1 concluídos; correcção Origin implementada e testada localmente; produção não foi alterada. O Worker permanece **BLOQUEADO** até as migrações 0047/0048 serem reconciliadas e o endpoint de saúde voltar a 200.
