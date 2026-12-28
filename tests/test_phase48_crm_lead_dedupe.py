@@ -26,10 +26,14 @@ class CrmLeadDedupeIntegrationTests(unittest.TestCase):
     def test_website_consent_and_agent_unknown_consent_are_not_conflated(self):
         route = self.worker.split('if(url.pathname==="/api/contact"&&request.method==="POST")', 1)[1].split('const publicChatMatch', 1)[0]
         agent = self.worker.split('if(toolKey==="crm.lead.create")', 1)[1].split('if(toolKey==="crm.lead.read")', 1)[0]
-        self.assertIn('consent_status:"granted"', route)
+        self.assertIn('consent_status:"unknown"', route)
         self.assertIn('privacy_notice_version:"2026-12-18-v2"', route)
+        self.assertIn('privacy_notice_accepted:body.privacy_notice_accepted===true', route)
         self.assertIn('source:"agent"', agent)
-        self.assertIn('const consent = lead.consent_status === "granted" ? "granted" : "unknown";', self.adapter)
+        self.assertIn('if (lead.consent_status === "granted") throw new Error("CRM_LEAD_CONSENT_EVENT_REQUIRED")', self.adapter)
+        self.assertIn('const consent = lead.consent_status === "withdrawn" ? "withdrawn" : "unknown";', self.adapter)
+        self.assertIn('RECORD_LEAD_PRIVACY_NOTICE_SQL', self.adapter)
+        self.assertNotIn("GRANT_LEAD_CONSENT_SQL", self.adapter)
 
     def test_crm_ui_displays_source_and_campaign_attribution(self):
         self.assertIn("x.utm_source,x.utm_medium,x.utm_campaign", self.admin)

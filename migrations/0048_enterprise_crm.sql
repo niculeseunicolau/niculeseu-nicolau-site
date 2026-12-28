@@ -57,6 +57,39 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_crm_contacts_account_email_unique
   ON crm_contacts(account_id, normalized_email)
   WHERE normalized_email IS NOT NULL AND normalized_email <> '';
 
+-- Append-only consent evidence. Current consent state is a projection of these events;
+-- no caller may manufacture consent by setting a CRM contact/lead form field.
+CREATE TABLE IF NOT EXISTS crm_consent_events (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT REFERENCES client_workspaces(id) ON DELETE SET NULL,
+  subject_type TEXT NOT NULL CHECK(subject_type IN ('contact','lead')),
+  subject_id TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK(length(trim(purpose)) BETWEEN 3 AND 160),
+  channel TEXT NOT NULL CHECK(channel IN ('email','whatsapp','phone','webchat','linkedin','other')),
+  status TEXT NOT NULL CHECK(status IN ('granted','withdrawn')),
+  notice_version TEXT NOT NULL CHECK(length(trim(notice_version)) BETWEEN 1 AND 80),
+  occurred_at TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(length(trim(source)) BETWEEN 2 AND 120),
+  evidence TEXT NOT NULL CHECK(length(trim(evidence)) BETWEEN 5 AND 2000),
+  recorded_by TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_crm_consent_subject ON crm_consent_events(subject_type, subject_id, occurred_at DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_crm_consent_workspace ON crm_consent_events(workspace_id, occurred_at DESC);
+
+CREATE TRIGGER IF NOT EXISTS trg_crm_consent_events_no_update
+BEFORE UPDATE ON crm_consent_events
+BEGIN
+  SELECT RAISE(ABORT, 'CRM_CONSENT_EVENTS_APPEND_ONLY');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_crm_consent_events_no_delete
+BEFORE DELETE ON crm_consent_events
+BEGIN
+  SELECT RAISE(ABORT, 'CRM_CONSENT_EVENTS_APPEND_ONLY');
+END;
+
 CREATE TABLE IF NOT EXISTS crm_services (
   id TEXT PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,

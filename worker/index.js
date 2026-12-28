@@ -25,7 +25,7 @@ import { listPlatformServiceCatalog } from "./platform-service-catalog.js";
 import { buildCommercialExecutionContract, getCommercialGrowthCurriculum, getCommercialGrowthPracticeCase } from "./commercial-training.js";
 import { createOrReuseLead } from "./crm-leads.js";
 import { handleEnterpriseCrmRequest, readCrmSummarySnapshot } from "./crm-enterprise.js";
-import { buildExecutionDiagnostics, checkExecutionBudget, wouldCreateDependencyCycle } from "./execution-guard.js";
+import { DEFAULT_EXECUTION_LIMITS, buildExecutionDiagnostics, checkExecutionBudget, classifyTaskExecutionResponse, wouldCreateDependencyCycle } from "./execution-guard.js";
 import { persistSocialDispatch } from "./social-dispatch.js";
 import { readOpenRouterFreeQuota, reserveOpenRouterRequest, finishOpenRouterRequest } from "./openrouter-quota.js";
 import { enqueueDueAgentAutomationSchedules, syncAgentAutomationRuns, handleAgentAutomationRequest, agentExecutionPolicy } from "./automation.js";
@@ -453,6 +453,15 @@ function getAgentRuntimeConfig(env,agent){
  if(!modelAllowedForChannel(channel,provider,model))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+provider+":"+channel+":"+String(model));
  if(profile.web_research)return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false,researchAccessMode:"tavily_keyless"};
  return {provider,model,taskClass,channel,allowFallback:true,researchBlocked:false};
+}
+function getEligibleAgentRuntimeConfig(env,agent){
+ const preferred=getAgentRuntimeConfig(env,agent);
+ const eligible=eligibleProviders(env,preferred.channel,MODEL_REGISTRY,(provider,lane)=>getProviderModel(env,provider,lane==="advanced"?"complex":"fast",lane));
+ const provider=eligible.includes(preferred.provider)?preferred.provider:providerFallbackOrder(preferred.provider).find(candidate=>eligible.includes(candidate));
+ if(!provider)throw new Error("NO_ELIGIBLE_FREE_PROVIDER: nenhum fornecedor com quota gratuita, política e credencial confirmadas para este canal.");
+ const model=getProviderModel(env,provider,preferred.taskClass,preferred.channel);
+ if(!model||!modelAllowedForChannel(preferred.channel,provider,model))throw new Error("MODEL_NOT_ALLOWED_FOR_CHANNEL: "+provider+":"+preferred.channel+":"+String(model));
+ return {...preferred,provider,model,allowFallback:false};
 }
 function getTrainingScenario(code,task){
  const normalized=String(code||"").toUpperCase();
@@ -1046,13 +1055,22 @@ async function executeTask(env,taskId,triggerType="manual",actorRole=null){
   if(Number(deps?.pending||0)>0)return json({error:Number(deps.failed||0)>0?"TASK_DEPENDENCY_FAILED":"TASK_DEPENDENCIES_PENDING"},409);
   const predecessors=await env.DB.prepare("SELECT p.id,p.title,p.result,p.verification_status FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=? AND "+dependencyReady+" ORDER BY p.created_at LIMIT 5").bind(taskId).all();
   const dependencyContext=formatDependencyContext(predecessors.results||[]);
-  const agent={...task},runtime=getAgentRuntimeConfig(env,agent);
-  const claim=await env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND archived_at IS NULL AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(triggerType,taskId).run();
-  if(Number(claim.meta.changes)!==1)return json({error:"Task already claimed, delayed or retry limit reached"},409);
-  claimed=true;
+  const agent={...task},runtime=getEligibleAgentRuntimeConfig(env,agent);
+  const budget=await checkExecutionBudget(env,{agentId:task.agent_id,provider:runtime.provider});
+  if(!budget.allowed)return json({error:budget.reason||"EXECUTION_BUDGET_BLOCKED",budget},409);
   const attempt=Number(task.attempt_count||0)+1;
   runId=uuid();
-  await env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,execution_channel,status,input_text,attempt_number,correlation_id,trigger_type) VALUES(?,?,?,?,?,?,'running',?,?,?,?)").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",runtime.channel,task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType).run();
+  const claimResults=await env.DB.batch([
+   env.DB.prepare("UPDATE tasks SET status='in_progress',attempt_count=attempt_count+1,claimed_by=?,claimed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),lease_expires_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','+10 minutes'),last_error=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status IN ('pending','failed') AND archived_at IS NULL AND attempt_count<max_attempts AND (available_at IS NULL OR available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND (SELECT COUNT(*) FROM tasks WHERE status='in_progress') < ? AND (SELECT COUNT(*) FROM task_runs WHERE agent_id=? AND started_at>=strftime('%Y-%m-%dT00:00:00.000Z','now')) < ? AND (COALESCE((SELECT SUM(requests_total) FROM provider_usage_daily WHERE provider=? AND usage_date=date('now')),0) + (SELECT COUNT(*) FROM task_runs WHERE provider=? AND status='running' AND started_at>=strftime('%Y-%m-%dT00:00:00.000Z','now'))) < ? AND (COALESCE((SELECT SUM(requests_total) FROM provider_usage_daily WHERE provider=? AND substr(usage_date,1,7)=strftime('%Y-%m','now')),0) + (SELECT COUNT(*) FROM task_runs WHERE provider=? AND status='running' AND started_at>=strftime('%Y-%m-01T00:00:00.000Z','now'))) < ?").bind(triggerType,taskId,DEFAULT_EXECUTION_LIMITS.max_concurrent_tasks,task.agent_id,DEFAULT_EXECUTION_LIMITS.max_runs_per_agent_daily,runtime.provider,runtime.provider,DEFAULT_EXECUTION_LIMITS.max_runs_per_provider_daily,runtime.provider,runtime.provider,DEFAULT_EXECUTION_LIMITS.max_runs_per_provider_monthly),
+   env.DB.prepare("INSERT INTO task_runs(id,task_id,agent_id,provider,model_id,execution_channel,status,input_text,attempt_number,correlation_id,trigger_type) SELECT ?,?,?,?,?,?,'running',?,?,?,? WHERE changes()=1").bind(runId,taskId,agent.agent_id,runtime.provider,runtime.model||"provider-default",runtime.channel,task.title+"\n"+task.description+dependencyContext,attempt,task.correlation_id||null,triggerType)
+  ]);
+  const claim=claimResults?.[0],runReservation=claimResults?.[1];
+  if(Number(claim?.meta?.changes||0)!==1){
+   const latestBudget=await checkExecutionBudget(env,{agentId:task.agent_id,provider:runtime.provider}).catch(()=>({allowed:false,reason:"BUDGET_CHECK_UNAVAILABLE"}));
+   return json({error:latestBudget.reason||"TASK_CLAIM_OR_BUDGET_CONFLICT",budget:latestBudget},409);
+  }
+  claimed=true;
+  if(Number(runReservation?.meta?.changes||0)!==1)throw new Error("TASK_RUN_RESERVATION_FAILED");
   await logEvent(env,{department:agent.department,type:"task.execution_started",actor_type:"agent",actor_id:agent.agent_id,entity_type:"task",entity_id:taskId,message:agent.name+" iniciou: "+task.title,payload:{channel:runtime.channel,provider:runtime.provider,model:runtime.model,attempt,trigger:triggerType,correlation_id:task.correlation_id||null}});
   if(runtime.researchBlocked)throw new Error("RESEARCH_PROVIDER_NOT_CONFIGURED: a pesquisa web não está disponível. Nenhuma pesquisa foi simulada.");
   const context=await loadApprovedContext(env,agent.department,task.title+" "+task.description,agent.code);
@@ -1193,18 +1211,42 @@ async function processScheduledTasks(env,cron){
   ? await enqueueDueAgentAutomationSchedules(env,{now:new Date(),enqueueTask:enqueueEventTask,logEvent})
   : {status:"paused",queued:0,reused:0,skipped:0,reason:"AGENT_AUTOMATIONS_ENABLED is not true"};
  const processed=[];
+ const executionResults=[];
  let budgetBlocked=null;
  if(schedulerExecutionEnabled) for(let slot=0;slot<2;slot++){
-  const candidates=await env.DB.prepare("SELECT t.id,t.agent_id,a.code FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' AND a.code<>'FOUNDER_ADVISOR' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND t.created_by<>'ia_mother' AND (t.created_by<>'founder_approved_plan' OR EXISTS (SELECT 1 FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=t.correlation_id AND h.action_type='sensitive' AND json_extract(h.payload_json,'$.kind')='task_plan' AND h.status='approved' AND i.consumed_at IS NOT NULL)) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
+  const candidates=await env.DB.prepare("SELECT t.id,t.agent_id,t.title,t.description,t.execution_channel,a.code,a.model_provider FROM tasks t JOIN agents a ON a.id=t.agent_id AND a.status='active' AND a.code<>'FOUNDER_ADVISOR' WHERE t.status IN ('pending','failed') AND t.archived_at IS NULL AND t.attempt_count<t.max_attempts AND (t.last_error IS NULL OR t.last_error NOT LIKE 'PERMANENT:%') AND (t.available_at IS NULL OR t.available_at<=strftime('%Y-%m-%dT%H:%M:%fZ','now')) AND t.created_by<>'ia_mother' AND (t.created_by<>'founder_approved_plan' OR EXISTS (SELECT 1 FROM human_approvals h JOIN approval_integrity i ON i.approval_id=h.id WHERE h.id=t.correlation_id AND h.action_type='sensitive' AND json_extract(h.payload_json,'$.kind')='task_plan' AND h.status='approved' AND i.consumed_at IS NOT NULL)) AND NOT EXISTS (SELECT 1 FROM task_dependencies d JOIN tasks p ON p.id=d.depends_on_task_id WHERE d.task_id=t.id AND NOT "+dependencyReadySql("p")+") ORDER BY CASE t.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,COALESCE(t.available_at,t.created_at),t.created_at LIMIT 50").all();
   const candidate=(candidates.results||[]).find(task=>isAgentScheduled(task.code,minute));
   if(!candidate)break;
-  const budget=await checkExecutionBudget(env,{agentId:candidate.agent_id});
-  if(!budget.allowed){budgetBlocked=budget;break;}
-  await executeTask(env,candidate.id,"scheduler");
-  processed.push({task_id:candidate.id,agent_code:candidate.code});
+  let runtime;
+  try{
+   runtime=getEligibleAgentRuntimeConfig(env,candidate);
+  }catch(error){
+   const reason=summarizeOperationalError(error);
+   budgetBlocked={allowed:false,reason:"PROVIDER_NOT_ELIGIBLE",detail:reason};
+   executionResults.push({task_id:candidate.id,agent_code:candidate.code,status:"blocked",reason});
+   break;
+  }
+  const budget=await checkExecutionBudget(env,{agentId:candidate.agent_id,provider:runtime.provider});
+  if(!budget.allowed){
+   budgetBlocked=budget;
+   executionResults.push({task_id:candidate.id,agent_code:candidate.code,status:"blocked",reason:budget.reason});
+   break;
+  }
+  let response,payload=null;
+  try{
+   response=await executeTask(env,candidate.id,"scheduler");
+   try{payload=await response.json()}catch{payload=null}
+  }catch(error){
+   payload={error:"SCHEDULER_EXECUTION_THROWN",detail:summarizeOperationalError(error)};
+  }
+  const outcome=classifyTaskExecutionResponse(response?.status||502,payload);
+  const result={task_id:candidate.id,agent_code:candidate.code,status:outcome.status,reason:outcome.reason,http_status:response?.status||502,run_id:payload?.run_id||null,verification_status:payload?.verification?.status||null,provider:payload?.provider||runtime.provider};
+  executionResults.push(result);
+  if(outcome.status==="completed")processed.push(result);
+  if(outcome.status==="failed"||outcome.status==="blocked")break;
  }
  await syncAgentAutomationRuns(env).catch(()=>false);
- return {processed:processed.length,tasks:processed,automation,media_cleanup:mediaCleanup,retention,budget_blocked:budgetBlocked,reason:budgetBlocked?budgetBlocked.reason:processed.length?"scheduled_work_executed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
+ return {processed:processed.length,tasks:executionResults,verified_completed:processed.length,pending_review:executionResults.filter(item=>item.status==="pending_review").length,failed:executionResults.filter(item=>item.status==="failed").length,blocked:executionResults.filter(item=>item.status==="blocked").length,automation,media_cleanup:mediaCleanup,retention,budget_blocked:budgetBlocked,reason:budgetBlocked?budgetBlocked.reason:processed.length?"scheduled_work_verified":executionResults.some(item=>item.status==="pending_review")?"scheduled_work_pending_human_review":executionResults.some(item=>item.status==="failed")?"scheduled_work_failed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:summarizeOperationalError(error)}}).catch(()=>{})));},async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin");
@@ -1615,7 +1657,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const landingPath=rawLanding.startsWith("/")&&!rawLanding.startsWith("//")&&!rawLanding.includes("?")&&!rawLanding.includes("#")?rawLanding:null;
    const hasAttribution=Boolean(utmSource&&utmMedium&&utmCampaign);
    const id=uuid();
-   const saved=await createOrReuseLead(env,{id,name,email,company:null,service,message,locale,source:"website",utm_source:hasAttribution?utmSource:null,utm_medium:hasAttribution?utmMedium:null,utm_campaign:hasAttribution?utmCampaign:null,utm_content:hasAttribution?utmContent:null,utm_term:hasAttribution?utmTerm:null,landing_path:hasAttribution?landingPath:null,consent_status:"granted",privacy_notice_version:"2026-12-18-v2"});
+   const saved=await createOrReuseLead(env,{id,name,email,company:null,service,message,locale,source:"website",utm_source:hasAttribution?utmSource:null,utm_medium:hasAttribution?utmMedium:null,utm_campaign:hasAttribution?utmCampaign:null,utm_content:hasAttribution?utmContent:null,utm_term:hasAttribution?utmTerm:null,landing_path:hasAttribution?landingPath:null,consent_status:"unknown",privacy_notice_version:"2026-12-18-v2",privacy_notice_accepted:body.privacy_notice_accepted===true});
    if(saved.created){
     await enqueueEventTask(env,"SALES",{eventKey:"lead:"+saved.id,title:"Qualificar novo lead do website",description:"Foi registado um novo lead no CRM. Use crm.lead.read com lead_id "+saved.id+" para consultar serviço, mensagem e estado. Prepare uma qualificação interna e uma próxima acção sugerida. Não contacte o cliente, não envie mensagens e não assuma compromissos externos."}).catch(error=>logEvent(env,{type:"event.lead_dispatch_failed",message:"Falha ao encaminhar novo lead para SALES",payload:{lead_id:saved.id,error:summarizeOperationalError(error)}}).catch(()=>{}));
     return json({ok:true,reference:saved.id,duplicate:false},201);

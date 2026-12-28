@@ -5,6 +5,7 @@ import {
   wouldCreateDependencyCycle,
   classifyTaskFailure,
   checkExecutionBudget,
+  classifyTaskExecutionResponse,
   buildExecutionDiagnostics
 } from "../worker/execution-guard.js";
 import { buildToolResultSynthesisPrompt } from "../worker/agent-output.js";
@@ -50,9 +51,9 @@ test("checkExecutionBudget enforces concurrency, daily agent, daily provider, an
         bind() { return this; },
         async first() {
           if (sql.includes("status='in_progress'")) return { total: inProgress };
-          if (sql.includes("FROM task_runs")) return { total: agentDaily };
           if (sql.includes("usage_date=date('now')")) return { total: provDaily };
           if (sql.includes("substr(usage_date,1,7)")) return { total: provMonthly };
+          if (sql.includes("FROM task_runs")) return { total: agentDaily };
           return { total: 0 };
         }
       };
@@ -70,6 +71,43 @@ test("checkExecutionBudget fails closed when DB check throws", async () => {
   const res = await checkExecutionBudget({ DB: { prepare() { throw new Error("D1 down"); } } });
   assert.equal(res.allowed, false);
   assert.equal(res.reason, "BUDGET_CHECK_UNAVAILABLE");
+});
+
+
+test("checkExecutionBudget fails closed when provider telemetry is unavailable", async () => {
+  const db = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes("status='in_progress'")) return { total: 0 };
+          if (sql.includes("provider_usage_daily")) throw new Error("telemetry unavailable");
+          return { total: 0 };
+        }
+      };
+    }
+  };
+  const result = await checkExecutionBudget({ DB: db }, { provider: "gemini" });
+  assert.equal(result.allowed, false);
+  assert.equal(result.reason, "BUDGET_CHECK_UNAVAILABLE");
+});
+
+test("scheduler outcome classifier never counts initiation or an unverified result as success", () => {
+  assert.deepEqual(classifyTaskExecutionResponse(200, { ok: true, verification: { status: "passed" } }), { status: "completed", reason: null });
+  assert.equal(classifyTaskExecutionResponse(200, { ok: true, verification: { status: "needs_human_review" } }).status, "pending_review");
+  assert.equal(classifyTaskExecutionResponse(200, { ok: true }).status, "failed");
+  assert.equal(classifyTaskExecutionResponse(200, { ok: true, verification: { status: "failed" } }).status, "failed");
+  assert.equal(classifyTaskExecutionResponse(409, { error: "CONCURRENCY_LIMIT_REACHED" }).status, "blocked");
+  assert.equal(classifyTaskExecutionResponse(502, { error: "Task execution failed" }).status, "failed");
+});
+
+test("worker scheduler passes the selected provider and inspects executeTask response", () => {
+  const src = fs.readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
+  assert.ok(src.includes("checkExecutionBudget(env,{agentId:candidate.agent_id,provider:runtime.provider})"));
+  assert.ok(src.includes("const outcome=classifyTaskExecutionResponse(response?.status||502,payload)"));
+  assert.ok(src.includes("const executionResults=[]"));
+  assert.ok(src.includes("DEFAULT_EXECUTION_LIMITS.max_concurrent_tasks"));
+  assert.ok(src.includes("env.DB.batch(["));
 });
 
 test("buildExecutionDiagnostics surfaces audited 71/96/0 pattern and catalog/permission mismatches non-destructively", async () => {
