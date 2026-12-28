@@ -156,6 +156,12 @@ class HealthReadinessTests(unittest.TestCase):
         self.assertIn('storage_provider:env.MEDIA_BUCKET?"r2":mediaStorageConfigured(env)?"backblaze_b2":"not_configured"', SOURCE)
         self.assertNotIn("r2_media_storage_not_configured", SOURCE)
         self.assertIn("configured_ai_providers:providerCount", SOURCE)
+        self.assertIn("summarizeProviderReadiness", SOURCE)
+        self.assertIn('SELECT provider,channel,last_success_at,circuit_open_until FROM provider_health', SOURCE)
+        self.assertIn('ai_provider:providerReadiness.status', SOURCE)
+        self.assertNotIn('ai_provider:providerCount?"ready":"blocked"', SOURCE)
+        self.assertIn('INDEPENDENT_VERIFIER_ENABLED', SOURCE)
+        self.assertIn('independent_training_evaluator:!evaluatorEnabled?"disabled_by_policy":evaluatorReady?"verified_recently":"configured_unverified"', SOURCE)
 
 
 if __name__ == "__main__":

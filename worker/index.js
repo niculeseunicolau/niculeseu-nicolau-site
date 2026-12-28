@@ -1,5 +1,5 @@
 import { verifyTaskResult } from "./verification.js";
-import { buildHealthReport } from "./health.mjs";
+import { buildHealthReport, summarizeProviderReadiness } from "./health.mjs";
 import { hasVerifiedAdminSessionIdentity } from "./admin-session.js";
 import { dependencyReadySql, dependencyBlockedSql, formatDependencyContext } from "./dependency-gates.js";
 import { cleanupOperationalRetention } from "./retention.js";
@@ -1353,7 +1353,14 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    const automationSchedules=await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_automation_schedules WHERE enabled=1").first().catch(()=>({total:0}));
    const automationEnabled=String(env.AGENT_AUTOMATIONS_ENABLED||"").toLowerCase()==="true"&&String(env.AGENT_SCHEDULER_EXECUTION_ENABLED||"").toLowerCase()==="true";
    const providerCount=configuredModelProviders(env).length;
-   const evaluatorReady=providerCount>=2;
+   const eligibleProviderRoutes=[
+    ...configuredModelProviders(env,"standard").map(provider=>({provider,channel:"standard"})),
+    ...configuredModelProviders(env,"advanced").map(provider=>({provider,channel:"advanced"}))
+   ];
+   const providerHealthResult=await env.DB.prepare("SELECT provider,channel,last_success_at,circuit_open_until FROM provider_health").all().catch(()=>({results:[]}));
+   const providerReadiness=summarizeProviderReadiness({eligibleRoutes:eligibleProviderRoutes,healthRows:providerHealthResult.results||[]});
+   const evaluatorEnabled=String(env.INDEPENDENT_VERIFIER_ENABLED||"").toLowerCase()==="true";
+   const evaluatorReady=evaluatorEnabled&&providerReadiness.verified_provider_count>=2;
    const checks={
     database:"ok",
     phase5_migrations:phase5Missing.length?"pending":"ready",
@@ -1390,7 +1397,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     phase48_enterprise_crm:phase48Missing.length||missingTablesFor("phase48").length?"pending":"ready",
     phase30_automation:!automationEnabled?"disabled_by_policy":Number(automationSchedules?.total||0)>0?"ready":"pending",
     media_storage:!mediaStorageConfigured(env)?"not_configured":isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?"configured_usage_unverified":"configured",
-    independent_training_evaluator:evaluatorReady?"ready":"not_configured",
+    independent_training_evaluator:!evaluatorEnabled?"disabled_by_policy":evaluatorReady?"verified_recently":"configured_unverified",
     configured_ai_providers:providerCount
    };
    const blockers=[
@@ -1428,12 +1435,22 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     ...(phase48Missing.length||checks.phase48_enterprise_crm!=="ready"?["phase48_enterprise_crm"]:[]),
     ...(checks.phase30_automation==="pending"?["phase30_automation"]:[])
    ];
-   const featureBlockers=[...(providerCount?[]:["ai_provider_free_quota_policy"]),...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"]),...(isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?["b2_versioned_storage_usage_unverified"]:[])];
+   const featureBlockers=[
+    ...(providerReadiness.eligible_route_count===0?["ai_provider_free_quota_policy"]:providerReadiness.verified_recent_route_count===0?["ai_provider_inference_unverified"]:providerReadiness.unverified_route_count>0?["ai_provider_routes_not_recently_verified"]:[]),
+    ...(mediaStorageConfigured(env)?[]:["media_storage_not_configured"]),
+    ...(isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?["b2_versioned_storage_usage_unverified"]:[])
+   ];
    const health=buildHealthReport({
     coreBlockers:blockers,
     featureBlockers,
     capabilities:{
-     ai_provider:providerCount?"ready":"blocked",
+     ai_provider:providerReadiness.status,
+     ai_provider_eligible_route_count:providerReadiness.eligible_route_count,
+     ai_provider_recently_verified_route_count:providerReadiness.verified_recent_route_count,
+     ai_provider_unverified_route_count:providerReadiness.unverified_route_count,
+     ai_provider_recently_verified_provider_count:providerReadiness.verified_provider_count,
+     ai_provider_last_success_at:providerReadiness.latest_success_at,
+     ai_provider_verification_window_hours:providerReadiness.verification_window_hours,
      media_storage:!mediaStorageConfigured(env)?"not_configured":isBackblazeB2Active(env)&&!b2StorageUsageVerified(env)?"configured_read_only":"configured",
      b2_writes:isBackblazeB2Active(env)?b2StorageUsageVerified(env)?"ready":"blocked_usage_unverified":"not_applicable"
     }

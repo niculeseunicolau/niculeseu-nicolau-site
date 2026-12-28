@@ -52,3 +52,68 @@ test("health blocker codes are bounded, unique and do not echo arbitrary detail"
   assert.deepEqual(report.feature_blockers, ["b2_versioned_storage_usage_unverified"]);
   assert.deepEqual(report.core_blocker_count, 1);
 });
+
+test("provider readiness does not equate an eligible model route with a successful inference", async () => {
+  const { summarizeProviderReadiness } = await import("../worker/health.mjs");
+  const report = summarizeProviderReadiness({
+    eligibleRoutes: [{ provider: "gemini", channel: "standard" }],
+    healthRows: [],
+    now: Date.parse("2026-12-28T22:00:00.000Z")
+  });
+  assert.equal(report.status, "eligible_unverified");
+  assert.equal(report.eligible_route_count, 1);
+  assert.equal(report.verified_recent_route_count, 0);
+  assert.equal(report.unverified_route_count, 1);
+});
+
+test("provider readiness reports partial verification when only one eligible lane has recent success", async () => {
+  const { summarizeProviderReadiness } = await import("../worker/health.mjs");
+  const report = summarizeProviderReadiness({
+    eligibleRoutes: [
+      { provider: "gemini", channel: "standard" },
+      { provider: "gemini", channel: "advanced" },
+      { provider: "zai", channel: "advanced" }
+    ],
+    healthRows: [
+      { provider: "gemini", channel: "advanced", last_success_at: "2026-12-28T21:50:00.000Z", circuit_open_until: null },
+      { provider: "gemini", channel: "standard", last_success_at: "2026-12-19T08:06:51.759Z", circuit_open_until: null },
+      { provider: "zai", channel: "advanced", last_success_at: null, circuit_open_until: null }
+    ],
+    now: Date.parse("2026-12-28T22:00:00.000Z")
+  });
+  assert.equal(report.status, "partially_verified");
+  assert.equal(report.eligible_route_count, 3);
+  assert.equal(report.verified_recent_route_count, 1);
+  assert.equal(report.unverified_route_count, 2);
+  assert.equal(report.verified_provider_count, 1);
+});
+
+test("provider readiness requires every eligible lane to have a recent success and closed circuit", async () => {
+  const { summarizeProviderReadiness } = await import("../worker/health.mjs");
+  const report = summarizeProviderReadiness({
+    eligibleRoutes: [
+      { provider: "gemini", channel: "standard" },
+      { provider: "zai", channel: "advanced" }
+    ],
+    healthRows: [
+      { provider: "gemini", channel: "standard", last_success_at: "2026-12-28T21:55:00.000Z", circuit_open_until: null },
+      { provider: "zai", channel: "advanced", last_success_at: "2026-12-28T21:56:00.000Z", circuit_open_until: "2026-12-28 22:10:00" }
+    ],
+    now: Date.parse("2026-12-28T22:00:00.000Z")
+  });
+  assert.equal(report.status, "partially_verified");
+  assert.equal(report.verified_recent_route_count, 1);
+  assert.equal(report.unverified_route_count, 1);
+});
+
+test("provider readiness fails closed for malformed timestamps and has no eligible-route state", async () => {
+  const { summarizeProviderReadiness } = await import("../worker/health.mjs");
+  const empty = summarizeProviderReadiness({ eligibleRoutes: [], healthRows: [] });
+  assert.equal(empty.status, "no_eligible_route");
+  const malformed = summarizeProviderReadiness({
+    eligibleRoutes: [{ provider: "zai", channel: "standard" }],
+    healthRows: [{ provider: "zai", channel: "standard", last_success_at: "not-a-date", circuit_open_until: "unknown" }]
+  });
+  assert.equal(malformed.status, "eligible_unverified");
+  assert.equal(malformed.verified_recent_route_count, 0);
+});
