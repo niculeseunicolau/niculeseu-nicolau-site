@@ -1,3 +1,4 @@
+import { summarizeOperationalError } from "./operational-errors.js";
 import { nanoBananaReadiness } from "./nano-banana.js";
 import { handleNanoBananaJobRequest } from "./nano-banana-jobs.js";
 
@@ -188,8 +189,9 @@ export async function handleMediaJobsRequest({ env, request, url, session, json,
       await logSecurity(env, { type: "media.job_created", actor_type: "founder", actor_id: session.actor_id, role: session.role, outcome: "success", resource_type: "media_generation_job", resource_id: result.id, metadata: { operation: body.operation, provider: body.provider, model: body.model_id, status: result.status, reused: result.reused } });
       return response(json, result, result.reused ? 200 : 201);
     } catch (error) {
-      const message = String(error?.message || error);
-      const status = message === "MEDIA_JOB_AGENT_NOT_ACTIVE" ? 422 : message === "MEDIA_JOB_IDEMPOTENCY_CONFLICT" ? 409 : 422;
+      const rawMessage = String(error?.message || error);
+      const message = summarizeOperationalError(error);
+      const status = rawMessage === "MEDIA_JOB_AGENT_NOT_ACTIVE" ? 422 : rawMessage === "MEDIA_JOB_IDEMPOTENCY_CONFLICT" ? 409 : 422;
       return response(json, { error: message }, status);
     }
   }

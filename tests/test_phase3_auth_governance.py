@@ -42,6 +42,35 @@ class Phase3AuthGovernanceTests(unittest.TestCase):
         self.assertIn('reason:requiredPermission||"route_not_registered"', self.worker)
         self.assertIn('return json({error:"Forbidden",detail:"A sessão não possui permissão para esta operação."},403);', self.worker)
 
+    def test_logout_audit_uses_verified_session_identity_not_hardcoded_founder(self):
+        route = self.worker.split('if(url.pathname==="/api/auth/logout"', 1)[1].split('if(url.pathname==="/api/contact"', 1)[0]
+        self.assertIn('const session=await getSession(request,env).catch(()=>null);', route)
+        self.assertIn('actor_type:session?.role||"unknown"', route)
+        self.assertIn('actor_id:session?.actor_id||null,role:session?.role||null', route)
+        self.assertIn('reason:session?null:"invalid_or_expired_session"', route)
+        self.assertNotIn('actor_id:"founder",role:"founder"', route)
+
+    def test_task_creation_records_authenticated_actor_role(self):
+        route = self.worker.split('if(url.pathname==="/api/admin/tasks"&&request.method==="POST")', 1)[1].split('const taskMatch=', 1)[0]
+        self.assertIn("VALUES(?,?,?,?,?,'pending',?,?)", route)
+        self.assertIn('priority,session.role,requestedChannel', route)
+        self.assertNotIn("'pending','founder'", route)
+
+    def test_manual_task_status_updates_cannot_bypass_founder_review(self):
+        route = self.worker.split('if(taskMatch&&request.method==="PATCH")', 1)[1].split('if(url.pathname==="/api/admin/ai/chat"', 1)[0]
+        self.assertIn('if(session.role!=="founder")return json({error:"Only the Founder may make a manual task status correction."},403);', route)
+        self.assertIn('if(status==="completed")return json({error:"TASK_COMPLETION_REQUIRES_VERIFICATION"', route)
+        self.assertIn('WHERE id=? AND status=? AND archived_at IS NULL', route)
+        self.assertIn('Task changed before update; reload and retry.', route)
+
+    def test_archived_knowledge_can_only_return_as_a_new_draft_version(self):
+        update = self.worker.split('if(knowledgeMatch&&request.method==="PATCH")', 1)[1].split('const knowledgeReview=', 1)[0]
+        review = self.worker.split('if(knowledgeReview&&request.method==="POST")', 1)[1].split('if(url.pathname==="/api/admin/memory"', 1)[0]
+        self.assertIn("status='draft'", update)
+        self.assertIn('const next=expected+1', update)
+        self.assertIn("if(status===\"approved\"&&", review)
+        self.assertIn('if(item.status==="archived")return json({error:"Archived knowledge cannot be reviewed again"},409);', review)
+
     def test_login_ui_requires_an_account_email(self):
         self.assertIn('id="loginEmail" class="field" type="email" autocomplete="username" placeholder="nome@empresa.com" required', self.admin)
         self.assertNotIn('deixe vazio para o fundador', self.admin.lower())

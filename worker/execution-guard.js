@@ -1,3 +1,4 @@
+import { summarizeOperationalError } from "./operational-errors.js";
 /**
  * Pechoty Entertainment — Execution Guard & Operational Diagnostics
  * Pure + D1-read helpers for:
@@ -119,9 +120,12 @@ export async function checkExecutionBudget(env, { agentId = null, provider = nul
 
     if (provider) {
       const [dailyProv, monthlyProv] = await Promise.all([
-        env.DB.prepare("SELECT COALESCE(SUM(requests_total),0) AS total FROM provider_usage_daily WHERE provider=? AND usage_date=date('now')").bind(provider).first().catch(() => ({ total: 0 })),
-        env.DB.prepare("SELECT COALESCE(SUM(requests_total),0) AS total FROM provider_usage_daily WHERE provider=? AND substr(usage_date,1,7)=strftime('%Y-%m','now')").bind(provider).first().catch(() => ({ total: 0 }))
+        env.DB.prepare("SELECT COALESCE(SUM(requests_total),0) + (SELECT COUNT(*) FROM task_runs WHERE provider=? AND status='running' AND started_at>=strftime('%Y-%m-%dT00:00:00.000Z','now')) AS total FROM provider_usage_daily WHERE provider=? AND usage_date=date('now')").bind(provider, provider).first(),
+        env.DB.prepare("SELECT COALESCE(SUM(requests_total),0) + (SELECT COUNT(*) FROM task_runs WHERE provider=? AND status='running' AND started_at>=strftime('%Y-%m-01T00:00:00.000Z','now')) AS total FROM provider_usage_daily WHERE provider=? AND substr(usage_date,1,7)=strftime('%Y-%m','now')").bind(provider, provider).first()
       ]);
+      if (!dailyProv || !monthlyProv || !Number.isFinite(Number(dailyProv.total)) || !Number.isFinite(Number(monthlyProv.total))) {
+        throw new Error("PROVIDER_USAGE_TELEMETRY_INVALID");
+      }
       if (Number(dailyProv?.total || 0) >= effective.max_runs_per_provider_daily) {
         return { allowed: false, reason: "PROVIDER_DAILY_LIMIT_REACHED", current: Number(dailyProv?.total || 0), limit: effective.max_runs_per_provider_daily };
       }
@@ -132,8 +136,27 @@ export async function checkExecutionBudget(env, { agentId = null, provider = nul
 
     return { allowed: true, reason: null, limits: effective };
   } catch (error) {
-    return { allowed: false, reason: "BUDGET_CHECK_UNAVAILABLE", detail: String(error?.message || error).slice(0, 120) };
+    return { allowed: false, reason: "BUDGET_CHECK_UNAVAILABLE", detail: summarizeOperationalError(error) };
   }
+}
+
+/**
+ * Classify the HTTP/JSON result returned by executeTask; task starts are not successes.
+ */
+export function classifyTaskExecutionResponse(httpStatus, payload) {
+  const status = Number(httpStatus || 0);
+  const body = payload && typeof payload === "object" ? payload : {};
+  const verification = String(body?.verification?.status || "");
+  if (status >= 200 && status < 300 && body.ok === true) {
+    if (verification === "passed") return { status: "completed", reason: null };
+    if (verification === "needs_human_review") return { status: "pending_review", reason: body?.verification?.reason || "HUMAN_REVIEW_REQUIRED" };
+    if (verification === "failed") return { status: "failed", reason: body?.verification?.reason || "DETERMINISTIC_VERIFICATION_FAILED" };
+    return { status: "failed", reason: "VERIFICATION_RESULT_MISSING_OR_UNKNOWN" };
+  }
+  if ([401, 403, 409, 422, 429].includes(status)) {
+    return { status: "blocked", reason: String(body.error || "EXECUTION_BLOCKED").slice(0, 160) };
+  }
+  return { status: "failed", reason: String(body.error || body.detail || `EXECUTION_HTTP_${status || "UNKNOWN"}`).slice(0, 160) };
 }
 
 /**

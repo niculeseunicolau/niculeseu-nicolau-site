@@ -141,3 +141,115 @@ A chave e o identificador da integração estão presentes. O teste de identidad
 ## 12. Pontos pendentes de activação
 
 A Fase 4B de segurança foi publicada, mas a activação comercial das integrações não é declarada concluída: WhatsApp aguarda `WHATSAPP_WEBHOOK_SECRETS_JSON`, workspace real e Phone Number ID; B2 aguarda `B2_ACCOUNT_AUDIT_CREDENTIALS_JSON` read-only e inventário global de versões; Notion aguarda pesquisa/leitura real de página partilhada; Tavily keyless está disponível, mas a chave da conta permanece bloqueada; Workers AI, OpenRouter e Nano Banana permanecem bloqueados até confirmação de custo/overage. Gemini e Z.AI mantêm as atestações configuradas pelo Fundador.
+
+## 13. Reconciliação operacional posterior — 22-12-2026
+
+Esta secção complementa o snapshot de publicação da secção 11. Não substitui os testes históricos nem transforma integrações condicionadas em integrações activas.
+
+### Produção e repositório
+
+- GitHub `main`: commit `0b670281c91e6c8fb942cceaf9c05c835ce4cf75` (`Registar evidência de produção da Fase 4B`). A branch `main` local foi sincronizada por fast-forward e ficou igual a `origin/main`; a branch local histórica `phase-4b-session-integration-hardening` foi preservada.
+- GitHub Actions: workflow `Pechoty platform validation`, run `51042735023`, evento `push`, estado `completed`, conclusão `success` para o commit `0b670281c91e6c8fb942cceaf9c05c835ce4cf75`.
+- Cloudflare Pages: deployment `be8249b0-611f-44b4-bc0f-fcc22288add2`, URL `https://be8249b0.niculeseu-nicolau-site.pages.dev`, ambiente `production`, commit `0b670281c91e6c8fb942cceaf9c05c835ce4cf75`, estado `success`.
+- Cloudflare Worker: deployment `d051e101-8d0c-4134-be88-af05a45a6be1`; versão `330`, ID `fc8948f0-5593-40bd-8391-29a160d335cb`, `100%` do tráfego. A API da Cloudflare devolveu 51 bindings `plain_text`, 11 `secret_text`, um binding D1 e um binding AI. Foram consultados apenas nomes/tipos de Secrets; nenhum valor foi lido.
+- A diferença entre o snapshot da secção 11 (Worker 329 / Pages `05ac50c6…`) e esta secção é temporal: a secção 11 regista a primeira publicação da Fase 4B; esta secção regista a publicação posterior do commit de reconciliação documental na `main`.
+- Smoke test público da versão 330: `GET https://niculeseu-company-api.niculeseunicolau.workers.dev/health` devolveu HTTP `200`, `Content-Length: 15` e corpo exacto `{"status":"ok"}`. Não foram expostos detalhes internos, modelos, fornecedores, bindings ou diagnósticos.
+- Flags de execução confirmadas na versão 330: Gemini `GEMINI_BILLING_MODE=free`, `GEMINI_FREE_QUOTA_CONFIRMED=true`, `GEMINI_PAID_OVERAGE_DISABLED=true`; Z.AI `ZAI_BILLING_MODE=free`, `ZAI_FREE_QUOTA_CONFIRMED=true`, `ZAI_PAID_OVERAGE_DISABLED=true`. OpenRouter permanece com `billing_mode=unknown`, `free_quota_confirmed=false` e `paid_overage_disabled=false`; Workers AI permanece com billing `unknown`, quota Free `false` e overage desactivado `false`; Tavily API key fallback permanece com quota Free `false` e overage desactivado `false`.
+
+### Política de execução e custos observada
+
+- `FOUNDER_LEGACY_LOGIN_ENABLED=false`.
+- `AGENT_AUTOMATIONS_ENABLED=false`, `AGENT_SCHEDULER_EXECUTION_ENABLED=false` e `AGENT_AUTO_RECOVERY_ENABLED=false`.
+- `INDEPENDENT_VERIFIER_ENABLED=false` e `INDEPENDENT_VERIFIER_DAILY_LIMIT=0`; por isso, não existe aprovação automática independente nesta configuração. As dez tarefas concluídas observadas permanecem em `needs_human_review`.
+- Gemini e Z.AI continuam com as atestações configuradas `billing_mode=free`, quota gratuita confirmada e overage pago desactivado. Estas flags representam atestações de configuração do Fundador; não são uma leitura independente dos painéis de facturação dos fornecedores.
+- OpenRouter continua bloqueado: billing, quota Free e overage não estão confirmados.
+- Workers AI continua bloqueado: billing desconhecido, quota Free não confirmada e overage não desactivado.
+- Tavily mantém a distinção entre acesso keyless e utilização da chave de conta. A quota gratuita e a protecção contra overage da chave de conta não estão confirmadas.
+- Backblaze B2 continua com `B2_STORAGE_USAGE_VERIFIED=false`; escrita e limpeza multipart permanecem bloqueadas. A presença de `B2_OTHER_BUCKETS_BYTES=0` não prova que os outros buckets estejam vazios.
+- Nano Banana permanece desactivado. Não houve activação de fornecedores, teste que consuma quota, alteração de Secret ou operação paga nesta reconciliação.
+
+### Estado operacional da D1 — consultas somente de leitura
+
+As consultas efectuadas após a publicação não alteraram registos (`SELECT` apenas):
+
+| Indicador | Valor observado |
+|---|---:|
+| Agentes empresariais activos | 12 |
+| `FOUNDER_ADVISOR` activo e separado | 1 |
+| Tarefas pendentes | 29 |
+| Tarefas falhadas | 28 |
+| Tarefas marcadas concluídas | 10 |
+| Tarefas concluídas com `needs_human_review` | 10 |
+| Tarefas concluídas com verificação `passed` | 0 |
+| Tarefas falhadas com tentativas esgotadas | 27 |
+| Tarefas pendentes sem agente atribuído | 1 |
+| `task_runs` históricos | 96 |
+| `task_tool_executions` registadas | 0 |
+| Conhecimento empresarial aprovado | 0 |
+| Memórias operacionais | 0 |
+| Leads | 0 |
+| Workspaces de cliente activos | 0 |
+| Canais WhatsApp registados | 0 |
+
+O último `task_run` observado começou em `2026-12-19T08:05:24.565Z`. Não foi encontrado trabalho em execução na consulta. Estes números não autorizam a reexecução em massa, a limpeza de filas ou a activação do scheduler. As tarefas históricas devem ser triadas individualmente, com preservação de evidência e sem duplicar contactos, publicações ou custos.
+
+### Falhas históricas e limites de diagnóstico
+
+- Dois registos de tarefas datados de 18-12-2026 terminaram com `body is not defined`: uma tarefa de diagnóstico atribuída a MOTHER e a tarefa diária de ideação atribuída a RESEARCH. Os registos associam-se a modelos Gemini que estavam configurados nos canais daquela data (`gemini-3.8-flash` e `gemini-4-hydrogen`).
+- O Worker actual foi revisto estaticamente nas funções de execução, routing, verificação e ferramentas. Não foi localizada uma referência `body` não declarada nesses caminhos actuais. A D1 conserva a mensagem de erro, mas não contém stack trace que identifique a linha causadora. Por isso, a origem histórica exacta não está provada e a falha não deve ser declarada corrigida apenas por ausência de reprodução estática.
+- A versão actual do routing e as flags de execução diferem das utilizadas nas execuções históricas. Não foram repetidas tarefas nem feitas chamadas aos modelos para tentar reproduzir a falha.
+
+### Distribuição das execuções históricas e correcções já presentes no código
+
+A consulta agregada a `task_runs` devolveu 96 execuções: 86 `failed` e 10 `completed`, distribuídas por 38 tarefas distintas. Os erros são tentativas/run records, não 86 tarefas independentes. Os principais grupos registados foram:
+
+- `AGENT_DELIVERABLE_TYPE_INVALID` sem detalhe do tipo: 31 execuções. O campo com o tipo exacto não foi preservado nesses registos; não é seguro adivinhar qual alias falta nem tornar o parser permissivo.
+- Gemini HTTP `429` (limite/quota do fornecedor): 13 execuções.
+- Gemini HTTP `503` (saturação temporária): 11 execuções.
+- Gemini timeout combinado com Z.AI HTTP `429`: 10 execuções.
+- `body is not defined`: 4 execuções, correspondentes a 2 tarefas históricas.
+- Gemini HTTP `503` em resposta curta: 3 execuções adicionais; `AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER`: outras 3.
+- Foram ainda registados erros isolados de Z.AI `429`/timeout e de JSON de avaliação de formação incompleto/inválido.
+
+O código actual já normaliza `research_ideation` e `briefing_diario` para `analysis`. O `git blame` situa esses aliases no commit `be9da4a`, de 21-12-2026; as falhas correspondentes ocorreram em 19-12-2026. Os testes actuais incluem ambos os tipos e passaram. Isto demonstra uma correcção posterior para esses aliases concretos, mas não prova que as tarefas antigas tenham sido recuperadas nem explica os 31 erros sem tipo detalhado.
+
+**Conclusão técnica do motor:** o problema histórico combina incompatibilidades do contrato JSON de entrega, limites de quota/capacidade dos fornecedores e erros de execução sem stack trace suficiente. O parser actual continua intencionalmente fechado para tipos desconhecidos. A próxima correcção deve reforçar o contrato/schema enviado ao modelo e guardar, de forma sanitizada, a categoria do tipo recebido, sem persistir conteúdo pessoal do prompt nem aceitar categorias arbitrárias. As falhas de provider devem continuar a respeitar backoff/circuit breaker e não podem gerar reexecuções em massa.
+
+### Telemetria histórica dos fornecedores
+
+A tabela `provider_health` mantém apenas registos históricos; o último `last_attempt_at` observado é de 21-12-2026. Valores acumulados consultados, não testes de disponibilidade em tempo real:
+
+| Fornecedor / canal | Sucessos | Falhas | Última tentativa registada |
+|---|---:|---:|---|
+| Gemini Standard | 24 | 51 | 19-12-2026 |
+| Gemini Advanced | 3 | 14 | 19-12-2026 |
+| Z.AI Standard | 12 | 37 | 19-12-2026 |
+| Z.AI Advanced | 7 | 10 | 21-12-2026 |
+| OpenRouter Standard | 0 | 3 | 21-12-2026 (HTTP 429) |
+| OpenRouter Advanced | 4 | 0 | 19-12-2026 |
+| Tavily Standard | 3 | 2 | 21-12-2026 |
+
+A telemetria de `provider_usage_daily` regista pedidos e, quando o fornecedor devolve, tokens; não contém custo monetário facturado nem prova de que uma chamada futura continuará dentro da quota. Os sucessos antigos do OpenRouter Advanced não anulam a política actual de bloqueio por billing, quota e tratamento de dados.
+
+### Plano P0 de correcção — proposto, ainda não executado
+
+1. **Preservar antes de tocar na fila.** Produzir uma exportação D1 actual, descarregar e restaurar numa base isolada, validar integridade e contagens; conservar o export e os hashes. Não apagar, reatribuir, reiniciar ou reabrir as 28 tarefas falhadas/29 pendentes em massa.
+2. **Fechar o contrato de entrega.** Rever os prompts e o `AGENT_ACTION_PLAN_SCHEMA` para que os três fornecedores elegíveis recebam o mesmo contrato JSON explícito. Manter a lista de tipos/aliases fechada. Guardar apenas o tipo recebido sanitizado e a categoria do erro; nunca o prompt integral, dados de cliente ou segredos. Testar campos em falta, JSON malformado, tipo conhecido, alias histórico e tipo desconhecido.
+3. **Manter a recuperação limitada.** O código já tem uma tentativa de reparação controlada do plano. Não acrescentar ciclos indefinidos: se a reparação falhar, a tarefa deve terminar em erro legível, conservar a causa e não executar ferramentas.
+4. **Pilotar manualmente, uma tarefa de cada vez.** Após autorização específica do Fundador para chamadas de modelo, executar primeiro uma tarefa interna sem acção externa e com limite de tokens baixo, usando apenas Gemini ou Z.AI sob as atestações Free-only existentes. Confirmar o provider/model realmente seleccionados e guardar o uso devolvido. Não usar OpenRouter, Workers AI, Tavily com chave de conta, B2 write ou qualquer fallback pago.
+5. **Provar uma ferramenta sem efeitos externos.** Num piloto separado, usar apenas uma ferramenta read-only autorizada, como `knowledge.search`; confirmar exactamente um registo `task_tool_executions` concluído, hash/idempotency key consistente e nenhum envio/publicação/contacto. Repetir a mesma operação só em ambiente de teste para provar que o resultado é reutilizado e não duplica a acção.
+6. **Verificar a entrega.** Com o verificador independente ainda desligado, manter `needs_human_review` e exigir revisão explícita do Fundador. Não promover tarefas antigas a `passed` por inferência, não usar o executor como seu próprio avaliador e não ligar o scheduler.
+7. **Só depois considerar activação gradual.** Exigir pilotos manuais aprovados nos canais Standard e Advanced, ausência de erros de contrato, um registo por ferramenta efectivamente chamada, telemetria de provider, limites de quota confirmados e rollback testado. A activação de scheduler/auto-recovery requer autorização separada do Fundador.
+
+**Critérios de aceitação do P0:** backup D1 restaurável; zero tarefas alteradas durante a triagem; tipos conhecidos normalizados e desconhecidos bloqueados com diagnóstico sanitizado; um piloto manual de texto e um piloto read-only com evidência D1; nenhuma operação externa; revisão humana preservada; quotas/overage sem custo pago; scheduler e auto-recovery continuam `false`.
+
+### Validação local desta reconciliação
+
+- `scripts/final-validation.sh`: resultado `FINAL VALIDATION PASSED` no código local equivalente à `main` remota.
+- Node.js: 282 testes aprovados.
+- Python: 329 testes aprovados.
+- Sintaxe JavaScript/Worker, scripts inline do painel, TOML e verificações de diff passaram.
+- O backup Git de segurança da branch anterior foi verificado com `git bundle verify`; SHA-256: `c5553233dcbded9c27de517e8d1decff4e2e1489ab1f02d3e957614c2feb4972`.
+- Não foi feito deploy, push, alteração D1, migração, mudança de Secret, alteração de bindings, chamada de fornecedor, envio WhatsApp, publicação social ou escrita no B2/Notion.
+
+**Decisão operacional:** a Fase 4B de sessão e controlo de acesso permanece publicada. A operação multiagente e a execução comercial não podem ser certificadas como prontas enquanto não existirem execuções reais de ferramentas, tarefas verificadas, conhecimento empresarial aprovado e percursos comerciais demonstrados. A automação continua desligada por segurança.

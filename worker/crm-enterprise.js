@@ -1,3 +1,4 @@
+import { summarizeOperationalError } from "./operational-errors.js";
 /**
  * Pechoty Entertainment — Enterprise CRM Domain Module
  * Additive extension over leads, client_workspaces, customer_* and marketing_campaigns.
@@ -32,6 +33,7 @@ export const CRM_POST_SALE_STATUSES = ["open", "in_progress", "resolved", "close
 export const CRM_REQUIRED_TABLES = [
   "crm_accounts",
   "crm_contacts",
+  "crm_consent_events",
   "crm_services",
   "crm_opportunities",
   "crm_activities",
@@ -41,6 +43,30 @@ export const CRM_REQUIRED_TABLES = [
 
 function nowIso() {
   return new Date().toISOString();
+}
+
+function isIso8601WithTimezone(value) {
+  const text = String(value || "").trim();
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-](?:0\d|1\d|2[0-3]):[0-5]\d)$/i.exec(text);
+  if (!match || !Number.isFinite(Date.parse(text))) return false;
+  const [hour, minute, second] = match.slice(2, 5).map(Number);
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  const calendarDate = new Date(`${match[1]}T00:00:00.000Z`);
+  return Number.isFinite(calendarDate.getTime()) && calendarDate.toISOString().slice(0, 10) === match[1];
+}
+
+function isCompleteConsentEvent(event, subjectType, subjectId) {
+  return Boolean(event)
+    && event.subject_type === subjectType
+    && event.subject_id === subjectId
+    && ["granted", "withdrawn"].includes(String(event.status || ""))
+    && CRM_CHANNELS.includes(String(event.channel || ""))
+    && String(event.purpose || "").trim().length >= 3
+    && String(event.notice_version || "").trim().length >= 1
+    && isIso8601WithTimezone(event.occurred_at)
+    && String(event.source || "").trim().length >= 2
+    && String(event.evidence || "").trim().length >= 5
+    && String(event.recorded_by || "").trim().length >= 1;
 }
 
 function normalizeText(value) {
@@ -69,15 +95,21 @@ function parseJsonArray(raw) {
   }
 }
 
-function parseWorkspaceScope(url, session) {
+export function parseWorkspaceScope(url, session) {
+  const role = String(session?.role || "").toLowerCase();
+  // This CRM endpoint is an internal-staff surface. There is no client identity
+  // provider/tenant claim in the current admin session model, so external users
+  // are denied rather than treated as tenant-scoped by a query-string filter.
+  if (!["founder", "operator", "auditor"].includes(role)) return { error: "CRM_INTERNAL_STAFF_ONLY" };
   const requested = String(url.searchParams.get("workspace_id") || "").trim();
   if (requested && !UUID_RE.test(requested)) return { error: "WORKSPACE_ID_INVALID" };
-  // If a session is ever scoped to a specific workspace, enforce it server-side.
   if (session?.workspace_id) {
     if (requested && requested !== session.workspace_id) return { error: "WORKSPACE_ACCESS_DENIED" };
-    return { workspaceId: session.workspace_id };
+    return { workspaceId: session.workspace_id, scopeKind: "session_claim", internalStaffFilterOnly: false };
   }
-  return { workspaceId: requested || null };
+  // For internal Pechoty staff this is an operational filter, never an
+  // authentication or multi-tenant security boundary.
+  return { workspaceId: requested || null, scopeKind: "internal_staff_filter", internalStaffFilterOnly: true };
 }
 
 function retention30DaysIso() {
@@ -100,12 +132,17 @@ export function computeLeadScore(lead = {}, context = {}) {
     score += 15;
     evidence.push({ criterion: "service_specified", points: 15, detail: "Serviço pretendido especificado." });
   }
-  if (lead.consent_status === "granted") {
-    score += 20;
-    evidence.push({ criterion: "explicit_consent", points: 20, detail: "Consentimento explícito registado." });
-  } else if (lead.consent_status === "withdrawn") {
+  const latestConsentEvent = context.latest_consent_event || null;
+  const consentEventComplete = isCompleteConsentEvent(latestConsentEvent, "lead", String(lead.id || ""));
+  if (lead.consent_status === "withdrawn" || (consentEventComplete && latestConsentEvent.status === "withdrawn")) {
     evidence.push({ criterion: "consent_withdrawn", points: 0, detail: "Consentimento retirado — contacto bloqueado." });
     return { score: 0, tier: "blocked", evidence };
+  }
+  if (lead.consent_status === "granted" && consentEventComplete && latestConsentEvent.status === "granted") {
+    score += 20;
+    evidence.push({ criterion: "explicit_consent_event_verified", points: 20, detail: "Existe evento de consentimento explícito completo, associado ao lead e com finalidade, canal, versão, timestamp, origem e evidência." });
+  } else if (lead.consent_status === "granted" || (consentEventComplete && latestConsentEvent.status === "granted")) {
+    evidence.push({ criterion: "consent_evidence_missing", points: 0, detail: "O estado do registo não tem um evento de consentimento completo e actual associado ao titular; a aceitação do aviso de privacidade não é prova de consentimento comercial." });
   }
   const msgLen = String(lead.message || "").trim().length;
   if (msgLen >= 80) {
@@ -119,9 +156,8 @@ export function computeLeadScore(lead = {}, context = {}) {
     score += 10;
     evidence.push({ criterion: "attribution_verified", points: 10, detail: "Origem/campanha UTM registada." });
   }
-  if (String(lead.email || "").includes("@") && !/@(gmail|yahoo|hotmail|outlook)\./i.test(String(lead.email || ""))) {
-    score += 10;
-    evidence.push({ criterion: "business_email_domain", points: 10, detail: "Domínio de email corporativo aparente." });
+  if (String(lead.email || "").includes("@")) {
+    evidence.push({ criterion: "email_domain_provided", points: 0, detail: "Foi fornecido um endereço de email. O domínio, por si só, não comprova a existência de uma empresa nem a ligação do contacto a ela." });
   }
   if (Number(context.activity_count || 0) > 0) {
     score += 5;
@@ -205,7 +241,7 @@ export async function readCrmSummarySnapshot(env, workspaceId = null) {
   ] = await Promise.all([
     env.DB.prepare(`SELECT status, COUNT(*) AS total FROM crm_accounts${wsClause} GROUP BY status`).bind(...wsBind).all(),
     env.DB.prepare(`SELECT consent_status, COUNT(*) AS total FROM crm_contacts${wsClause} GROUP BY consent_status`).bind(...wsBind).all(),
-    env.DB.prepare("SELECT price_status, COUNT(*) AS total FROM crm_services WHERE active=1 GROUP BY price_status").all(),
+    env.DB.prepare(`SELECT price_status, COUNT(*) AS total FROM crm_services WHERE active=1${workspaceId ? " AND EXISTS (SELECT 1 FROM crm_opportunities so WHERE so.service_id=crm_services.id AND so.workspace_id=?)" : ""} GROUP BY price_status`).bind(...wsBind).all(),
     env.DB.prepare(`SELECT stage, COUNT(*) AS total FROM crm_opportunities${wsClause} GROUP BY stage`).bind(...wsBind).all(),
     env.DB.prepare(
       `SELECT currency,
@@ -220,8 +256,8 @@ export async function readCrmSummarySnapshot(env, workspaceId = null) {
     env.DB.prepare(`SELECT COUNT(*) AS total FROM crm_proposals WHERE status='pending_founder_approval'${workspaceId ? " AND account_id IN (SELECT id FROM crm_accounts WHERE workspace_id=?)" : ""}`).bind(...wsBind).first(),
     env.DB.prepare(`SELECT COUNT(*) AS total FROM crm_activities WHERE status='open' AND due_at IS NOT NULL AND due_at < strftime('%Y-%m-%dT%H:%M:%fZ','now')${workspaceId ? " AND workspace_id=?" : ""}`).bind(...wsBind).first(),
     env.DB.prepare(`SELECT record_type, COUNT(*) AS total FROM crm_post_sale_records WHERE status IN ('open','in_progress')${workspaceId ? " AND workspace_id=?" : ""} GROUP BY record_type`).bind(...wsBind).all(),
-    env.DB.prepare("SELECT status, COUNT(*) AS total FROM leads GROUP BY status").all(),
-    env.DB.prepare("SELECT COUNT(*) AS total FROM client_workspaces WHERE status='active'").first().catch(() => ({ total: 0 }))
+    env.DB.prepare(`SELECT l.status, COUNT(*) AS total FROM leads l${workspaceId ? " WHERE EXISTS (SELECT 1 FROM crm_opportunities lo WHERE lo.lead_id=l.id AND lo.workspace_id=?)" : ""} GROUP BY l.status`).bind(...wsBind).all(),
+    env.DB.prepare(`SELECT COUNT(*) AS total FROM client_workspaces WHERE status='active'${workspaceId ? " AND id=?" : ""}`).bind(...wsBind).first()
   ]);
 
   const cycleRow = await env.DB.prepare(
@@ -246,7 +282,7 @@ export async function readCrmSummarySnapshot(env, workspaceId = null) {
 
   return {
     schema_ready: true,
-    scope: workspaceId ? { workspace_id: workspaceId } : { workspace_id: null, scope: "all_authorized" },
+    scope: workspaceId ? { workspace_id: workspaceId, scope_kind: "internal_staff_filter_only" } : { workspace_id: null, scope: "all_authorized_internal_staff" },
     accounts_by_status: Object.fromEntries((accounts?.results || []).map(r => [r.status, Number(r.total || 0)])),
     contacts_by_consent: Object.fromEntries((contacts?.results || []).map(r => [r.consent_status, Number(r.total || 0)])),
     services_by_price_status: Object.fromEntries((services?.results || []).map(r => [r.price_status, Number(r.total || 0)])),
@@ -270,13 +306,13 @@ async function detectDuplicates(env, workspaceId = null) {
   const wsBind = workspaceId ? [workspaceId] : [];
   const [dupLeads, dupAccounts, dupContacts] = await Promise.all([
     env.DB.prepare(
-      `SELECT lower(trim(email)) AS key_value, COUNT(*) AS total, GROUP_CONCAT(id, ',') AS ids
-       FROM leads
-       WHERE email IS NOT NULL AND trim(email) <> ''
-       GROUP BY lower(trim(email))
+      `SELECT lower(trim(l.email)) AS key_value, COUNT(*) AS total, GROUP_CONCAT(l.id, ',') AS ids
+       FROM leads l
+       WHERE l.email IS NOT NULL AND trim(l.email) <> ''${workspaceId ? " AND EXISTS (SELECT 1 FROM crm_opportunities lo WHERE lo.lead_id=l.id AND lo.workspace_id=?)" : ""}
+       GROUP BY lower(trim(l.email))
        HAVING COUNT(*) > 1
        LIMIT 50`
-    ).all(),
+    ).bind(...wsBind).all(),
     env.DB.prepare(
       `SELECT normalized_name AS key_value, COUNT(*) AS total, GROUP_CONCAT(id, ',') AS ids
        FROM crm_accounts
@@ -323,7 +359,7 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
   }
 
   const wsScope = parseWorkspaceScope(url, session);
-  if (wsScope.error) return json({ error: wsScope.error }, wsScope.error === "WORKSPACE_ACCESS_DENIED" ? 403 : 422);
+  if (wsScope.error) return json({ error: wsScope.error }, ["WORKSPACE_ACCESS_DENIED", "CRM_INTERNAL_STAFF_ONLY"].includes(wsScope.error) ? 403 : 422);
   const scopedWorkspaceId = wsScope.workspaceId;
 
   const method = request.method.toUpperCase();
@@ -342,14 +378,16 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     const pattern = "%" + q.toLowerCase() + "%";
     const wsFilter = scopedWorkspaceId ? " AND workspace_id=?" : "";
     const wsExtra = scopedWorkspaceId ? [scopedWorkspaceId] : [];
+    const leadWorkspaceFilter = scopedWorkspaceId ? " AND EXISTS (SELECT 1 FROM crm_opportunities lws WHERE lws.lead_id=leads.id AND lws.workspace_id=?)" : "";
+    const serviceWorkspaceFilter = scopedWorkspaceId ? " AND EXISTS (SELECT 1 FROM crm_opportunities sws WHERE sws.service_id=crm_services.id AND sws.workspace_id=?)" : "";
     const [accounts, contacts, leads, opportunities, proposals, activities, services] = await Promise.all([
       env.DB.prepare(`SELECT id, name, sector, location, status, owner_agent_code FROM crm_accounts WHERE (lower(name) LIKE ? OR lower(COALESCE(sector,'')) LIKE ? OR lower(COALESCE(location,'')) LIKE ?)${wsFilter} ORDER BY updated_at DESC LIMIT 15`).bind(pattern, pattern, pattern, ...wsExtra).all(),
       env.DB.prepare(`SELECT id, account_id, full_name, job_title, email, consent_status FROM crm_contacts WHERE (lower(full_name) LIKE ? OR lower(COALESCE(email,'')) LIKE ? OR lower(COALESCE(job_title,'')) LIKE ?)${wsFilter} ORDER BY updated_at DESC LIMIT 15`).bind(pattern, pattern, pattern, ...wsExtra).all(),
-      env.DB.prepare(`SELECT id, name, email, company, service, status, source, consent_status FROM leads WHERE (lower(name) LIKE ? OR lower(email) LIKE ? OR lower(COALESCE(company,'')) LIKE ? OR lower(service) LIKE ?) ORDER BY created_at DESC LIMIT 15`).bind(pattern, pattern, pattern, pattern).all(),
+      env.DB.prepare(`SELECT id, name, email, company, service, status, source, consent_status FROM leads WHERE (lower(name) LIKE ? OR lower(email) LIKE ? OR lower(COALESCE(company,'')) LIKE ? OR lower(service) LIKE ?)${leadWorkspaceFilter} ORDER BY created_at DESC LIMIT 15`).bind(pattern, pattern, pattern, pattern, ...wsExtra).all(),
       env.DB.prepare(`SELECT id, account_id, title, stage, estimated_value_minor, currency, value_status, owner_agent_code FROM crm_opportunities WHERE lower(title) LIKE ?${wsFilter} ORDER BY updated_at DESC LIMIT 15`).bind(pattern, ...wsExtra).all(),
       env.DB.prepare(`SELECT id, opportunity_id, account_id, version, title, status, total_value_minor, currency FROM crm_proposals WHERE lower(title) LIKE ?${scopedWorkspaceId ? " AND account_id IN (SELECT id FROM crm_accounts WHERE workspace_id=?)" : ""} ORDER BY updated_at DESC LIMIT 15`).bind(pattern, ...wsExtra).all(),
       env.DB.prepare(`SELECT id, activity_type, subject, status, due_at, account_id, opportunity_id FROM crm_activities WHERE (lower(subject) LIKE ? OR lower(summary) LIKE ?)${wsFilter} ORDER BY created_at DESC LIMIT 15`).bind(pattern, pattern, ...wsExtra).all(),
-      env.DB.prepare(`SELECT id, code, name, category, price_status, approved_price_minor, currency FROM crm_services WHERE (lower(name) LIKE ? OR lower(description) LIKE ?) ORDER BY name LIMIT 15`).bind(pattern, pattern).all()
+      env.DB.prepare(`SELECT id, code, name, category, price_status, approved_price_minor, currency FROM crm_services WHERE (lower(name) LIKE ? OR lower(description) LIKE ?)${serviceWorkspaceFilter} ORDER BY name LIMIT 15`).bind(pattern, pattern, ...wsExtra).all()
     ]);
     return json({
       query: q,
@@ -388,22 +426,50 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
       const p = "%" + q.toLowerCase() + "%";
       params.push(p, p, p, p);
     }
+    if (scopedWorkspaceId) {
+      clauses.push("EXISTS (SELECT 1 FROM crm_opportunities wlo WHERE wlo.lead_id=l.id AND wlo.workspace_id=?)");
+      params.push(scopedWorkspaceId);
+    }
     const where = clauses.length ? " WHERE " + clauses.join(" AND ") : "";
     const rows = await env.DB.prepare(
       `SELECT l.id, l.name, l.email, l.company, l.service, l.message, l.locale, l.status, l.source,
               l.utm_source, l.utm_medium, l.utm_campaign, l.utm_content, l.utm_term, l.landing_path,
-              l.consent_status, l.retention_until, l.created_at, l.updated_at,
-              (SELECT COUNT(*) FROM leads l2 WHERE lower(trim(l2.email))=lower(trim(l.email))) AS email_match_count,
-              (SELECT o.id FROM crm_opportunities o WHERE o.lead_id=l.id LIMIT 1) AS opportunity_id,
-              (SELECT COUNT(*) FROM crm_activities a WHERE a.lead_id=l.id) AS activity_count
-       FROM leads l${where}
+              l.consent_status, l.privacy_notice_version, l.privacy_notice_accepted_at, l.retention_until, l.created_at, l.updated_at,
+              ce.subject_type AS consent_event_subject_type, ce.subject_id AS consent_event_subject_id,
+              ce.purpose AS consent_event_purpose, ce.channel AS consent_event_channel, ce.status AS consent_event_status,
+              ce.notice_version AS consent_event_notice_version, ce.occurred_at AS consent_event_occurred_at,
+              ce.source AS consent_event_source, ce.evidence AS consent_event_evidence, ce.recorded_by AS consent_event_recorded_by,
+              (SELECT COUNT(*) FROM leads l2 WHERE lower(trim(l2.email))=lower(trim(l.email))${scopedWorkspaceId ? " AND EXISTS (SELECT 1 FROM crm_opportunities l2o WHERE l2o.lead_id=l2.id AND l2o.workspace_id=?)" : ""}) AS email_match_count,
+              (SELECT o.id FROM crm_opportunities o WHERE o.lead_id=l.id${scopedWorkspaceId ? " AND o.workspace_id=?" : ""} LIMIT 1) AS opportunity_id,
+              (SELECT COUNT(*) FROM crm_activities a WHERE a.lead_id=l.id${scopedWorkspaceId ? " AND a.workspace_id=?" : ""}) AS activity_count
+       FROM leads l
+       LEFT JOIN crm_consent_events ce ON ce.id=(SELECT ce2.id FROM crm_consent_events ce2 WHERE ce2.subject_type='lead' AND ce2.subject_id=l.id ORDER BY ce2.occurred_at DESC,ce2.created_at DESC LIMIT 1)
+       ${where}
        ORDER BY l.created_at DESC LIMIT ?`
-    ).bind(...params, limit).all();
+    ).bind(...(scopedWorkspaceId ? [scopedWorkspaceId, scopedWorkspaceId, scopedWorkspaceId] : []), ...params, limit).all();
 
     const leads = (rows?.results || []).map(row => {
-      const scoring = computeLeadScore(row, { activity_count: row.activity_count });
+      const latestConsentEvent = row.consent_event_subject_id ? {
+        subject_type: row.consent_event_subject_type,
+        subject_id: row.consent_event_subject_id,
+        purpose: row.consent_event_purpose,
+        channel: row.consent_event_channel,
+        status: row.consent_event_status,
+        notice_version: row.consent_event_notice_version,
+        occurred_at: row.consent_event_occurred_at,
+        source: row.consent_event_source,
+        evidence: row.consent_event_evidence,
+        recorded_by: row.consent_event_recorded_by
+      } : null;
+      const scoring = computeLeadScore(row, { activity_count: row.activity_count, latest_consent_event: latestConsentEvent });
+      const {
+        consent_event_subject_type, consent_event_subject_id, consent_event_purpose, consent_event_channel,
+        consent_event_status, consent_event_notice_version, consent_event_occurred_at,
+        consent_event_source, consent_event_evidence, consent_event_recorded_by,
+        ...publicLead
+      } = row;
       return {
-        ...row,
+        ...publicLead,
         score: scoring.score,
         score_tier: scoring.tier,
         score_evidence: scoring.evidence,
@@ -418,6 +484,7 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
   const convertMatch = path.match(/^\/api\/admin\/crm\/leads\/([0-9a-f-]{36})\/convert$/i);
   if (convertMatch && method === "POST") {
     const leadId = convertMatch[1];
+    if (scopedWorkspaceId) return json({ error: "LEGACY_LEAD_WORKSPACE_LINK_REQUIRED", message: "Leads legados não têm workspace próprio. Faça a conversão na área interna geral ou estabeleça primeiro uma associação explícita e validada." }, 409);
     let body = {};
     try { body = await request.json(); } catch {}
     const lead = await env.DB.prepare("SELECT * FROM leads WHERE id=?").bind(leadId).first();
@@ -438,15 +505,25 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     const accountName = String(body.account_name || lead.company || lead.name).trim().slice(0, 180);
     const normalizedName = normalizeText(accountName);
     const normalizedEmail = normalizeEmail(lead.email);
-    const scoring = computeLeadScore(lead);
+    const latestConsentEvent = await env.DB.prepare(
+      "SELECT subject_type,subject_id,purpose,channel,status,notice_version,occurred_at,source,evidence,recorded_by FROM crm_consent_events WHERE subject_type='lead' AND subject_id=? ORDER BY occurred_at DESC,created_at DESC,rowid DESC LIMIT 1"
+    ).bind(leadId).first();
+    const consentEventComplete = isCompleteConsentEvent(latestConsentEvent, "lead", leadId);
+    const scoring = computeLeadScore(lead, { latest_consent_event: latestConsentEvent });
 
     const accountId = uuid();
     const contactId = uuid();
     const opportunityId = uuid();
     const activityId = uuid();
     const retention = lead.retention_until || retention30DaysIso();
-    const consentStatus = CRM_CONSENT_STATUSES.includes(lead.consent_status) ? lead.consent_status : "unknown";
-    const consentBasis = consentStatus === "granted" ? "explicit_consent" : consentStatus === "withdrawn" ? "withdrawn" : "unknown";
+    const leadNoticeVersion = lead.privacy_notice_version && isIso8601WithTimezone(lead.privacy_notice_accepted_at)
+      ? String(lead.privacy_notice_version).slice(0, 80) : null;
+    const consentStatus = lead.consent_status === "withdrawn" || (consentEventComplete && latestConsentEvent.status === "withdrawn")
+      ? "withdrawn"
+      : lead.consent_status === "granted" && consentEventComplete && latestConsentEvent.status === "granted"
+        ? "granted" : "unknown";
+    // Account legal basis is not inferred from a lead-level marketing consent.
+    const consentBasis = "unknown";
     const oppTitle = String(body.opportunity_title || `${lead.service} — ${accountName}`).trim().slice(0, 180);
 
     try {
@@ -458,7 +535,8 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
         env.DB.prepare(
           `INSERT INTO crm_contacts(id,account_id,workspace_id,full_name,email,normalized_email,preferred_channel,consent_status,privacy_notice_version,consent_updated_at,retention_until,created_by)
            VALUES(?,?,?,?,?,?,'email',?,?,?,?,?)`
-        ).bind(contactId, accountId, workspaceId || null, String(lead.name).slice(0, 160), lead.email, normalizedEmail, consentStatus, lead.privacy_notice_version || null, lead.privacy_notice_accepted_at || null, retention, session.actor_id),
+        ).bind(contactId, accountId, workspaceId || null, String(lead.name).slice(0, 160), lead.email, normalizedEmail,
+          consentStatus === "withdrawn" ? "withdrawn" : "unknown", leadNoticeVersion, null, retention, session.actor_id),
         env.DB.prepare(
           `INSERT INTO crm_opportunities(id,account_id,contact_id,lead_id,workspace_id,title,stage,estimated_value_minor,currency,value_status,probability_pct,owner_user_id,owner_agent_code,next_step,source,consent_status,score,score_evidence_json,retention_until,created_by)
            VALUES(?,?,?,?,?,?,'qualification',NULL,'AOA','unpriced',15,?,?,?,?,?,?,?,?,?)`
@@ -477,7 +555,7 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
       if (winner) {
         return json({ ok: true, already_converted: true, lead_id: leadId, account_id: winner.account_id, contact_id: winner.contact_id, opportunity_id: winner.id, stage: winner.stage });
       }
-      return json({ error: "CRM_LEAD_CONVERT_FAILED", detail: String(error?.message || error).slice(0, 180) }, 503);
+      return json({ error: "CRM_LEAD_CONVERT_FAILED", detail: summarizeOperationalError(error) }, 503);
     }
 
     await logEvent?.(env, {
@@ -608,11 +686,13 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     const account = await env.DB.prepare("SELECT id, name, status, workspace_id, consent_basis FROM crm_accounts WHERE id=?").bind(accountId).first();
     if (!account) return json({ error: "ACCOUNT_NOT_FOUND" }, 404);
     if (scopedWorkspaceId && account.workspace_id !== scopedWorkspaceId) return json({ error: "WORKSPACE_ACCESS_DENIED" }, 403);
+    const childWorkspaceFilter = scopedWorkspaceId ? " AND workspace_id=?" : "";
+    const childWorkspaceArgs = scopedWorkspaceId ? [scopedWorkspaceId] : [];
     const [activities, opportunities, proposals, postSale, conversations] = await Promise.all([
-      env.DB.prepare("SELECT id, activity_type, subject, summary, direction, status, due_at, owner_agent_code, created_at FROM crm_activities WHERE account_id=? ORDER BY created_at DESC LIMIT 100").bind(accountId).all(),
-      env.DB.prepare("SELECT id, title, stage, estimated_value_minor, currency, value_status, created_at FROM crm_opportunities WHERE account_id=? ORDER BY created_at DESC LIMIT 50").bind(accountId).all(),
+      env.DB.prepare(`SELECT id, activity_type, subject, summary, direction, status, due_at, owner_agent_code, created_at FROM crm_activities WHERE account_id=?${childWorkspaceFilter} ORDER BY created_at DESC LIMIT 100`).bind(accountId, ...childWorkspaceArgs).all(),
+      env.DB.prepare(`SELECT id, title, stage, estimated_value_minor, currency, value_status, created_at FROM crm_opportunities WHERE account_id=?${childWorkspaceFilter} ORDER BY created_at DESC LIMIT 50`).bind(accountId, ...childWorkspaceArgs).all(),
       env.DB.prepare("SELECT id, version, title, status, total_value_minor, currency, created_at FROM crm_proposals WHERE account_id=? ORDER BY created_at DESC LIMIT 50").bind(accountId).all(),
-      env.DB.prepare("SELECT id, record_type, status, satisfaction_score, summary, created_at FROM crm_post_sale_records WHERE account_id=? ORDER BY created_at DESC LIMIT 50").bind(accountId).all(),
+      env.DB.prepare(`SELECT id, record_type, status, satisfaction_score, summary, created_at FROM crm_post_sale_records WHERE account_id=?${childWorkspaceFilter} ORDER BY created_at DESC LIMIT 50`).bind(accountId, ...childWorkspaceArgs).all(),
       account.workspace_id
         ? env.DB.prepare("SELECT id, channel, status, consent_status, last_message_at, created_at FROM customer_conversations WHERE workspace_id=? ORDER BY COALESCE(last_message_at,created_at) DESC LIMIT 30").bind(account.workspace_id).all()
         : Promise.resolve({ results: [] })
@@ -656,21 +736,21 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     if (channel && !CRM_CHANNELS.includes(channel)) return json({ error: "CONTACT_CHANNEL_INVALID" }, 422);
     const consentStatus = body.consent_status ? String(body.consent_status) : "unknown";
     if (!CRM_CONSENT_STATUSES.includes(consentStatus)) return json({ error: "CONSENT_STATUS_INVALID" }, 422);
+    if (consentStatus !== "unknown") return json({ error: "CONSENT_EVENT_REQUIRED", message: "Registe a evidência através de POST /api/admin/crm/consent; o formulário de contacto não pode atribuir consentimento." }, 409);
 
     const id = uuid();
     try {
       await env.DB.prepare(
         `INSERT INTO crm_contacts(id,account_id,workspace_id,full_name,job_title,email,normalized_email,phone,preferred_channel,consent_status,privacy_notice_version,consent_updated_at,retention_until,notes,created_by)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ? IN ('granted','withdrawn') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,?,?,?)`
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?)`
       ).bind(
         id, accountId, account.workspace_id || null, fullName,
         body.job_title ? String(body.job_title).trim().slice(0, 120) : null,
         email, email,
         body.phone ? String(body.phone).trim().slice(0, 40) : null,
         channel, consentStatus,
-        body.privacy_notice_version ? String(body.privacy_notice_version).trim().slice(0, 60) : null,
-        consentStatus,
-        consentStatus === "granted" ? null : retention30DaysIso(),
+        null,
+        retention30DaysIso(),
         body.notes ? String(body.notes).trim().slice(0, 1500) : null,
         session.actor_id
       ).run();
@@ -688,9 +768,7 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     if (scopedWorkspaceId && existing.workspace_id !== scopedWorkspaceId) return json({ error: "WORKSPACE_ACCESS_DENIED" }, 403);
     const updates = [], values = [];
     if (body.consent_status !== undefined) {
-      if (!CRM_CONSENT_STATUSES.includes(body.consent_status)) return json({ error: "CONSENT_STATUS_INVALID" }, 422);
-      updates.push("consent_status=?", "consent_updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')");
-      values.push(body.consent_status);
+      return json({ error: "CONSENT_EVENT_REQUIRED", message: "O estado de consentimento só pode ser alterado mediante registo de evidência em POST /api/admin/crm/consent." }, 409);
     }
     if (body.job_title !== undefined) { updates.push("job_title=?"); values.push(body.job_title ? String(body.job_title).trim().slice(0, 120) : null); }
     if (body.phone !== undefined) { updates.push("phone=?"); values.push(body.phone ? String(body.phone).trim().slice(0, 40) : null); }
@@ -705,9 +783,83 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     return json({ ok: true, id: contactMatch[1] });
   }
 
+  // Append-only consent evidence and current-state projection.
+  if (path === "/api/admin/crm/consent" && method === "GET") {
+    const subjectType = String(url.searchParams.get("subject_type") || "");
+    const subjectId = String(url.searchParams.get("subject_id") || "");
+    if (!["contact", "lead"].includes(subjectType) || !UUID_RE.test(subjectId)) return json({ error: "CONSENT_SUBJECT_INVALID" }, 422);
+    let workspaceId = null;
+    if (subjectType === "contact") {
+      const subject = await env.DB.prepare("SELECT id,workspace_id FROM crm_contacts WHERE id=?").bind(subjectId).first();
+      if (!subject) return json({ error: "CONTACT_NOT_FOUND" }, 404);
+      workspaceId = subject.workspace_id || null;
+    } else {
+      const subject = await env.DB.prepare("SELECT id FROM leads WHERE id=?").bind(subjectId).first();
+      if (!subject) return json({ error: "LEAD_NOT_FOUND" }, 404);
+      if (scopedWorkspaceId) {
+        const linked = await env.DB.prepare("SELECT workspace_id FROM crm_opportunities WHERE lead_id=? AND workspace_id=? ORDER BY created_at DESC LIMIT 1").bind(subjectId, scopedWorkspaceId).first();
+        if (!linked) return json({ error: "LEGACY_LEAD_WORKSPACE_LINK_REQUIRED" }, 403);
+        workspaceId = linked.workspace_id;
+      }
+    }
+    if (scopedWorkspaceId && workspaceId !== scopedWorkspaceId) return json({ error: "WORKSPACE_ACCESS_DENIED" }, 403);
+    const events = await env.DB.prepare("SELECT id,workspace_id,subject_type,subject_id,purpose,channel,status,notice_version,occurred_at,source,evidence,recorded_by,created_at FROM crm_consent_events WHERE subject_type=? AND subject_id=? ORDER BY occurred_at DESC,created_at DESC,rowid DESC LIMIT 100").bind(subjectType, subjectId).all();
+    return json({ subject_type: subjectType, subject_id: subjectId, events: events?.results || [], append_only: true });
+  }
+  if (path === "/api/admin/crm/consent" && method === "POST") {
+    let body; try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
+    const subjectType = String(body.subject_type || "");
+    const subjectId = String(body.subject_id || "").trim();
+    const purpose = String(body.purpose || "").trim().slice(0, 160);
+    const channel = String(body.channel || "");
+    const status = String(body.status || "");
+    const noticeVersion = String(body.notice_version || "").trim().slice(0, 80);
+    const source = String(body.source || "").trim().slice(0, 120);
+    const evidence = String(body.evidence || "").trim().slice(0, 2000);
+    const occurredAtInput = String(body.occurred_at || "").trim();
+    if (!["contact", "lead"].includes(subjectType) || !UUID_RE.test(subjectId) || purpose.length < 3 || !CRM_CHANNELS.includes(channel) || !["granted", "withdrawn"].includes(status) || !noticeVersion || source.length < 2 || evidence.length < 5 || !isIso8601WithTimezone(occurredAtInput) || Date.parse(occurredAtInput) > Date.now()) {
+      return json({ error: "CONSENT_EVIDENCE_FIELDS_INVALID" }, 422);
+    }
+    const occurredAt = new Date(occurredAtInput).toISOString();
+    let workspaceId = null;
+    let subject;
+    if (subjectType === "contact") {
+      subject = await env.DB.prepare("SELECT id,workspace_id FROM crm_contacts WHERE id=?").bind(subjectId).first();
+      if (!subject) return json({ error: "CONTACT_NOT_FOUND" }, 404);
+      workspaceId = subject.workspace_id || null;
+    } else {
+      subject = await env.DB.prepare("SELECT id FROM leads WHERE id=?").bind(subjectId).first();
+      if (!subject) return json({ error: "LEAD_NOT_FOUND" }, 404);
+      const linked = await env.DB.prepare("SELECT workspace_id FROM crm_opportunities WHERE lead_id=? ORDER BY created_at DESC LIMIT 1").bind(subjectId).first();
+      workspaceId = linked?.workspace_id || null;
+      if (scopedWorkspaceId && workspaceId !== scopedWorkspaceId) return json({ error: "LEGACY_LEAD_WORKSPACE_LINK_REQUIRED" }, 403);
+    }
+    if (scopedWorkspaceId && workspaceId !== scopedWorkspaceId) return json({ error: "WORKSPACE_ACCESS_DENIED" }, 403);
+    const id = uuid();
+    const writes = [env.DB.prepare(
+      `INSERT INTO crm_consent_events(id,workspace_id,subject_type,subject_id,purpose,channel,status,notice_version,occurred_at,source,evidence,recorded_by)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
+    ).bind(id, workspaceId, subjectType, subjectId, purpose, channel, status, noticeVersion, occurredAt, source, evidence, session.actor_id)];
+    if (subjectType === "contact") {
+      writes.push(env.DB.prepare(
+        `UPDATE crm_contacts SET consent_status=?,privacy_notice_version=?,consent_updated_at=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id=? AND (SELECT id FROM crm_consent_events WHERE subject_type='contact' AND subject_id=? ORDER BY occurred_at DESC,created_at DESC,rowid DESC LIMIT 1)=?`
+      ).bind(status, noticeVersion, occurredAt, subjectId, subjectId, id));
+    } else {
+      writes.push(env.DB.prepare(
+        `UPDATE leads SET consent_status=?,privacy_notice_version=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id=? AND (SELECT id FROM crm_consent_events WHERE subject_type='lead' AND subject_id=? ORDER BY occurred_at DESC,created_at DESC,rowid DESC LIMIT 1)=?`
+      ).bind(status, noticeVersion, subjectId, subjectId, id));
+    }
+    const batchResults = await env.DB.batch(writes);
+    const currentStateUpdated = Number(batchResults?.[1]?.meta?.changes || 0) === 1;
+    await logSecurity?.(env, { type: "crm.consent_recorded", actor_type: session.role === "founder" ? "founder" : "user", actor_id: session.actor_id, role: session.role, resource_type: "crm_consent_event", resource_id: id, outcome: status, metadata: { subject_type: subjectType, purpose, channel, notice_version: noticeVersion, source, current_state_updated: currentStateUpdated } }).catch(() => {});
+    return json({ ok: true, id, subject_type: subjectType, subject_id: subjectId, status, occurred_at: occurredAt, current_state_updated: currentStateUpdated, append_only: true }, 201);
+  }
+
   // 8. Services catalog (price approval is strictly Founder-only)
   if (path === "/api/admin/crm/services" && method === "GET") {
-    const rows = await env.DB.prepare("SELECT * FROM crm_services ORDER BY active DESC, name ASC LIMIT 100").all();
+    const rows = await env.DB.prepare(`SELECT * FROM crm_services WHERE 1=1${scopedWorkspaceId ? " AND EXISTS (SELECT 1 FROM crm_opportunities so WHERE so.service_id=crm_services.id AND so.workspace_id=?)" : ""} ORDER BY active DESC, name ASC LIMIT 100`).bind(...(scopedWorkspaceId ? [scopedWorkspaceId] : [])).all();
     return json({ services: (rows?.results || []).map(r => ({ ...r, deliverables: parseJsonArray(r.deliverables_json) })) });
   }
   if (path === "/api/admin/crm/services" && method === "POST") {
@@ -757,9 +909,16 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     let body; try { body = await request.json(); } catch { return json({ error: "Invalid JSON" }, 400); }
     const existing = await env.DB.prepare("SELECT * FROM crm_services WHERE id=?").bind(serviceMatch[1]).first();
     if (!existing) return json({ error: "SERVICE_NOT_FOUND" }, 404);
-    if (body.price_status === "approved" && session.role !== "founder") {
-      return json({ error: "FOUNDER_APPROVAL_REQUIRED", message: "Apenas o Fundador pode aprovar preços e condições comerciais." }, 403);
-    }
+    const name = body.name !== undefined ? String(body.name || "").trim().slice(0, 160) : existing.name;
+    const category = body.category !== undefined ? String(body.category) : existing.category;
+    const description = body.description !== undefined ? String(body.description || "").trim().slice(0, 2000) : existing.description;
+    const scopeText = body.scope_text !== undefined ? String(body.scope_text || "").trim().slice(0, 3000) : existing.scope_text;
+    if (name.length < 3 || !CRM_SERVICE_CATEGORIES.includes(category) || description.length < 10 || scopeText.length < 10) return json({ error: "SERVICE_FIELDS_INVALID" }, 422);
+    const deliverablesJson = body.deliverables !== undefined
+      ? JSON.stringify(Array.isArray(body.deliverables) ? body.deliverables.map(x => String(x || "").trim().slice(0, 240)).filter(Boolean).slice(0, 20) : [])
+      : existing.deliverables_json;
+    const active = body.active === undefined ? Number(existing.active) : (body.active === true || body.active === 1 ? 1 : body.active === false || body.active === 0 ? 0 : -1);
+    if (![0, 1].includes(active)) return json({ error: "SERVICE_ACTIVE_INVALID" }, 422);
     const priceMinor = body.approved_price_minor !== undefined
       ? (body.approved_price_minor === null || body.approved_price_minor === "" ? null : Number(body.approved_price_minor))
       : existing.approved_price_minor;
@@ -768,24 +927,48 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
       ? (body.estimated_cost_minor === null || body.estimated_cost_minor === "" ? null : Number(body.estimated_cost_minor))
       : existing.estimated_cost_minor;
     if (costMinor !== null && (!Number.isSafeInteger(costMinor) || costMinor < 0)) return json({ error: "SERVICE_COST_INVALID" }, 422);
+    const deliveryDays = body.estimated_delivery_days === undefined
+      ? existing.estimated_delivery_days
+      : body.estimated_delivery_days === null || body.estimated_delivery_days === ""
+        ? null : Number(body.estimated_delivery_days);
+    if (deliveryDays !== null && (!Number.isInteger(deliveryDays) || deliveryDays < 1 || deliveryDays > 365)) return json({ error: "SERVICE_DELIVERY_DAYS_INVALID" }, 422);
+    const conditions = body.conditions_text !== undefined ? (body.conditions_text ? String(body.conditions_text).trim().slice(0, 2000) : null) : existing.conditions_text;
     const marginBps = priceMinor !== null && priceMinor > 0 && costMinor !== null
-      ? Math.max(-10000, Math.min(10000, Math.round(((priceMinor - costMinor) / priceMinor) * 10000)))
+      ? Math.round(((priceMinor - costMinor) / priceMinor) * 10000)
       : null;
-    const priceStatus = body.price_status || (body.approved_price_minor !== undefined && session.role !== "founder" ? "pending_founder_approval" : existing.price_status);
+    if (marginBps !== null && (marginBps < -10000 || marginBps > 10000)) return json({ error: "SERVICE_MARGIN_OUT_OF_RANGE", message: "A margem calculada excede o intervalo permitido; reveja os valores explícitos de preço e custo." }, 422);
+    const commercialFieldsChanged = name !== existing.name || category !== existing.category || description !== existing.description
+      || scopeText !== existing.scope_text || deliverablesJson !== existing.deliverables_json
+      || priceMinor !== (existing.approved_price_minor === null ? null : Number(existing.approved_price_minor))
+      || costMinor !== (existing.estimated_cost_minor === null ? null : Number(existing.estimated_cost_minor))
+      || deliveryDays !== (existing.estimated_delivery_days === null ? null : Number(existing.estimated_delivery_days))
+      || conditions !== existing.conditions_text;
+    if (body.price_status && body.price_status !== "pending_founder_approval" && session.role !== "founder") {
+      return json({ error: "FOUNDER_APPROVAL_REQUIRED", message: "Apenas o Fundador pode aprovar ou arquivar condições comerciais." }, 403);
+    }
+    const priceStatus = body.price_status || (commercialFieldsChanged && existing.price_status !== "archived" ? "pending_founder_approval" : existing.price_status);
     if (!["pending_founder_approval", "approved", "archived"].includes(priceStatus)) return json({ error: "SERVICE_PRICE_STATUS_INVALID" }, 422);
+    if (priceStatus === "approved" && (session.role !== "founder" || priceMinor === null)) {
+      return json({ error: "FOUNDER_APPROVAL_REQUIRES_PRICE", message: "A aprovação do Fundador exige um preço explícito e válido." }, 409);
+    }
     await env.DB.prepare(
-      `UPDATE crm_services SET approved_price_minor=?, estimated_cost_minor=?, estimated_margin_bps=?, price_status=?, conditions_text=COALESCE(?,conditions_text), estimated_delivery_days=COALESCE(?,estimated_delivery_days), updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?`
+      `UPDATE crm_services SET name=?,category=?,description=?,scope_text=?,deliverables_json=?,active=?,approved_price_minor=?,estimated_cost_minor=?,estimated_margin_bps=?,price_status=?,conditions_text=?,estimated_delivery_days=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?`
     ).bind(
-      priceMinor, costMinor, marginBps, priceStatus,
-      body.conditions_text !== undefined ? String(body.conditions_text || "").trim().slice(0, 2000) : null,
-      body.estimated_delivery_days ? Math.max(1, Math.min(365, Math.round(Number(body.estimated_delivery_days)))) : null,
-      serviceMatch[1]
+      name, category, description, scopeText, deliverablesJson, active,
+      priceMinor, costMinor, marginBps, priceStatus, conditions, deliveryDays, serviceMatch[1]
     ).run();
     if (priceStatus === "approved") {
       await logSecurity?.(env, {
         type: "crm.service_price_approved", actor_type: "founder", actor_id: session.actor_id, role: session.role,
         resource_type: "crm_service", resource_id: serviceMatch[1], outcome: "approved",
         metadata: { approved_price_minor: priceMinor, currency: existing.currency, estimated_cost_minor: costMinor }
+      }).catch(() => {});
+    }
+    else if (commercialFieldsChanged) {
+      await logSecurity?.(env, {
+        type: "crm.service_commercial_change_pending", actor_type: session.role === "founder" ? "founder" : "user", actor_id: session.actor_id, role: session.role,
+        resource_type: "crm_service", resource_id: serviceMatch[1], outcome: priceStatus,
+        metadata: { price_status: priceStatus, price_changed: priceMinor !== (existing.approved_price_minor === null ? null : Number(existing.approved_price_minor)), cost_changed: costMinor !== (existing.estimated_cost_minor === null ? null : Number(existing.estimated_cost_minor)), delivery_days: deliveryDays }
       }).catch(() => {});
     }
     return json({ ok: true, id: serviceMatch[1], price_status: priceStatus, estimated_margin_bps: marginBps });
@@ -829,9 +1012,22 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
       ? null : Number(body.estimated_value_minor);
     if (valueMinor !== null && (!Number.isSafeInteger(valueMinor) || valueMinor < 0)) return json({ error: "OPPORTUNITY_VALUE_INVALID" }, 422);
     const valueStatus = valueMinor === null ? "unpriced" : (session.role === "founder" && CRM_VALUE_STATUSES.includes(body.value_status) ? body.value_status : "estimated");
-    const probability = body.probability_pct !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.probability_pct)))) : 10;
+    if (valueStatus === "realized" && stage !== "won") return json({ error: "REALIZED_REVENUE_REQUIRES_WON_STAGE" }, 422);
+    if (valueStatus === "approved" && session.role !== "founder") return json({ error: "FOUNDER_APPROVAL_REQUIRED" }, 403);
+    const probability = body.probability_pct !== undefined ? Number(body.probability_pct) : 10;
+    if (!Number.isInteger(probability) || probability < 0 || probability > 100) return json({ error: "OPPORTUNITY_PROBABILITY_INVALID" }, 422);
     const ownerAgent = safeAgentCode(body.owner_agent_code || "SALES");
     if (ownerAgent === undefined) return json({ error: "CRM_OWNER_AGENT_INVALID" }, 422);
+    const contactId = body.contact_id === undefined || body.contact_id === null || String(body.contact_id).trim() === "" ? null : String(body.contact_id).trim();
+    if (contactId && !UUID_RE.test(contactId)) return json({ error: "CONTACT_ID_INVALID" }, 422);
+    const contact = contactId ? await env.DB.prepare("SELECT id,account_id,workspace_id,consent_status FROM crm_contacts WHERE id=?").bind(contactId).first() : null;
+    if (contactId && !contact) return json({ error: "CONTACT_NOT_FOUND" }, 404);
+    if (contact && contact.account_id !== accountId) return json({ error: "CRM_RELATION_ACCOUNT_MISMATCH" }, 409);
+    if (contact && (contact.workspace_id || null) !== (account.workspace_id || null)) return json({ error: "CRM_RELATION_WORKSPACE_MISMATCH" }, 409);
+    const serviceId = body.service_id === undefined || body.service_id === null || String(body.service_id).trim() === "" ? null : String(body.service_id).trim();
+    if (serviceId && serviceId.length > 80) return json({ error: "SERVICE_ID_INVALID" }, 422);
+    const service = serviceId ? await env.DB.prepare("SELECT id FROM crm_services WHERE id=?").bind(serviceId).first() : null;
+    if (serviceId && !service) return json({ error: "SERVICE_NOT_FOUND" }, 404);
 
     const id = uuid();
     await env.DB.prepare(
@@ -839,15 +1035,15 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ? IN ('won','lost') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,?)`
     ).bind(
       id, accountId,
-      body.contact_id && UUID_RE.test(body.contact_id) ? body.contact_id : null,
-      body.service_id ? String(body.service_id).slice(0, 80) : null,
+      contactId,
+      serviceId,
       account.workspace_id || null, title, stage, valueMinor, currency, valueStatus, probability,
       body.expected_close_date ? String(body.expected_close_date).slice(0, 30) : null,
       session.actor_id, ownerAgent,
       body.next_step ? String(body.next_step).trim().slice(0, 400) : null,
       body.next_step_due_at ? String(body.next_step_due_at).slice(0, 30) : null,
       body.source ? String(body.source).trim().slice(0, 60) : "manual",
-      account.consent_basis === "explicit_consent" ? "granted" : account.consent_basis === "withdrawn" ? "withdrawn" : "unknown",
+      contact?.consent_status === "withdrawn" || account.consent_basis === "withdrawn" ? "withdrawn" : contact?.consent_status === "granted" ? "granted" : "unknown",
       stage === "won" ? null : retention30DaysIso(),
       stage, session.actor_id
     ).run();
@@ -924,29 +1120,88 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     const type = String(body.activity_type || "note");
     const subject = String(body.subject || "").trim().slice(0, 180);
     if (!CRM_ACTIVITY_TYPES.includes(type) || subject.length < 2) return json({ error: "ACTIVITY_FIELDS_INVALID" }, 422);
-    const direction = CRM_ACTIVITY_DIRECTIONS.includes(body.direction) ? body.direction : "internal";
-    const status = CRM_ACTIVITY_STATUSES.includes(body.status) ? body.status : "open";
+    const direction = body.direction === undefined ? "internal" : String(body.direction);
+    if (!CRM_ACTIVITY_DIRECTIONS.includes(direction)) return json({ error: "ACTIVITY_DIRECTION_INVALID" }, 422);
+    const status = body.status === undefined ? "open" : String(body.status);
+    if (!CRM_ACTIVITY_STATUSES.includes(status)) return json({ error: "ACTIVITY_STATUS_INVALID" }, 422);
     const ownerAgent = safeAgentCode(body.owner_agent_code || "SALES");
     if (ownerAgent === undefined) return json({ error: "CRM_OWNER_AGENT_INVALID" }, 422);
+    const parseOptionalId = (key) => {
+      if (body[key] === undefined || body[key] === null || String(body[key]).trim() === "") return null;
+      const value = String(body[key]).trim();
+      return UUID_RE.test(value) ? value : undefined;
+    };
+    const accountId = parseOptionalId("account_id");
+    const contactId = parseOptionalId("contact_id");
+    const leadId = parseOptionalId("lead_id");
+    const opportunityId = parseOptionalId("opportunity_id");
+    if ([accountId, contactId, leadId, opportunityId].some(value => value === undefined)) return json({ error: "CRM_RELATION_ID_INVALID" }, 422);
+    const requestedWorkspace = parseOptionalId("workspace_id");
+    if (requestedWorkspace === undefined) return json({ error: "WORKSPACE_ID_INVALID" }, 422);
+
+    const [account, contact, lead, opportunity] = await Promise.all([
+      accountId ? env.DB.prepare("SELECT id,workspace_id FROM crm_accounts WHERE id=?").bind(accountId).first() : null,
+      contactId ? env.DB.prepare("SELECT id,account_id,workspace_id,consent_status FROM crm_contacts WHERE id=?").bind(contactId).first() : null,
+      leadId ? env.DB.prepare("SELECT id,consent_status FROM leads WHERE id=?").bind(leadId).first() : null,
+      opportunityId ? env.DB.prepare("SELECT id,account_id,contact_id,lead_id,workspace_id FROM crm_opportunities WHERE id=?").bind(opportunityId).first() : null
+    ]);
+    if (accountId && !account) return json({ error: "ACCOUNT_NOT_FOUND" }, 404);
+    if (contactId && !contact) return json({ error: "CONTACT_NOT_FOUND" }, 404);
+    if (leadId && !lead) return json({ error: "LEAD_NOT_FOUND" }, 404);
+    if (opportunityId && !opportunity) return json({ error: "OPPORTUNITY_NOT_FOUND" }, 404);
+
+    const relationAccountIds = [account?.id, contact?.account_id, opportunity?.account_id].filter(Boolean);
+    if (new Set(relationAccountIds).size > 1) return json({ error: "CRM_RELATION_ACCOUNT_MISMATCH" }, 409);
+    const resolvedAccountId = accountId || contact?.account_id || opportunity?.account_id || null;
+    if (opportunity?.contact_id && contactId && opportunity.contact_id !== contactId) return json({ error: "CRM_RELATION_CONTACT_MISMATCH" }, 409);
+    if (opportunity?.lead_id && leadId && opportunity.lead_id !== leadId) return json({ error: "CRM_RELATION_LEAD_MISMATCH" }, 409);
+
+    let linkedLeadOpportunity = null;
+    if (leadId && (resolvedAccountId || scopedWorkspaceId)) {
+      linkedLeadOpportunity = await env.DB.prepare(
+        `SELECT id,account_id,workspace_id FROM crm_opportunities WHERE lead_id=?${scopedWorkspaceId ? " AND workspace_id=?" : ""} ORDER BY created_at DESC LIMIT 1`
+      ).bind(leadId, ...(scopedWorkspaceId ? [scopedWorkspaceId] : [])).first();
+      if (!linkedLeadOpportunity && scopedWorkspaceId) return json({ error: "LEGACY_LEAD_WORKSPACE_LINK_REQUIRED" }, 403);
+      if (resolvedAccountId && linkedLeadOpportunity && linkedLeadOpportunity.account_id !== resolvedAccountId) return json({ error: "CRM_RELATION_LEAD_ACCOUNT_MISMATCH" }, 409);
+      if (resolvedAccountId && !linkedLeadOpportunity) return json({ error: "CRM_LEAD_ACCOUNT_LINK_REQUIRED" }, 409);
+    }
+    const relatedWorkspaceIds = [account?.workspace_id, contact?.workspace_id, opportunity?.workspace_id, linkedLeadOpportunity?.workspace_id].filter(Boolean);
+    if (new Set(relatedWorkspaceIds).size > 1) return json({ error: "CRM_RELATION_WORKSPACE_MISMATCH" }, 409);
+    const relatedWorkspace = relatedWorkspaceIds[0] || null;
+    if (requestedWorkspace && relatedWorkspace && requestedWorkspace !== relatedWorkspace) return json({ error: "CRM_RELATION_WORKSPACE_MISMATCH" }, 409);
+    const workspaceId = relatedWorkspace || requestedWorkspace || scopedWorkspaceId || null;
+    if (scopedWorkspaceId && workspaceId !== scopedWorkspaceId) return json({ error: "WORKSPACE_ACCESS_DENIED" }, 403);
+
+    if (direction === "outbound") {
+      if ((!contactId && !leadId) || !body.channel || !CRM_CHANNELS.includes(String(body.channel)) || String(body.purpose || "").trim().length < 3) {
+        return json({ error: "OUTBOUND_ACTIVITY_REQUIRES_SUBJECT_CHANNEL_AND_PURPOSE" }, 422);
+      }
+      const consentState = contact ? contact.consent_status : lead?.consent_status;
+      const latestConsent = await env.DB.prepare(
+        "SELECT status,channel,purpose FROM crm_consent_events WHERE subject_type=? AND subject_id=? ORDER BY occurred_at DESC,created_at DESC,rowid DESC LIMIT 1"
+      ).bind(contactId ? "contact" : "lead", contactId || leadId).first();
+      if (consentState !== "granted" || latestConsent?.status !== "granted" || latestConsent.channel !== String(body.channel) || latestConsent.purpose !== String(body.purpose).trim()) {
+        return json({ error: "CONSENT_REQUIRED_OR_WITHDRAWN", message: "A actividade externa não pode ser registada como autorizada sem consentimento actual, evidência auditável, canal e finalidade correspondentes." }, 409);
+      }
+    }
+
     const id = uuid();
+    const metadata = { ...(body.metadata && typeof body.metadata === "object" && !Array.isArray(body.metadata) ? body.metadata : {}) };
+    if (body.channel) metadata.channel = String(body.channel);
+    if (body.purpose) metadata.purpose = String(body.purpose).trim().slice(0, 160);
     await env.DB.prepare(
-      `INSERT INTO crm_activities(id,account_id,contact_id,lead_id,opportunity_id,workspace_id,activity_type,subject,summary,direction,outcome,due_at,completed_at,status,owner_user_id,owner_agent_code,visibility,created_by)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ?='completed' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,?,?,?,?,?)`
+      `INSERT INTO crm_activities(id,account_id,contact_id,lead_id,opportunity_id,workspace_id,activity_type,subject,summary,direction,outcome,due_at,completed_at,status,owner_user_id,owner_agent_code,visibility,metadata_json,created_by)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ?='completed' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END,?,?,?,?,?,?)`
     ).bind(
-      id,
-      body.account_id && UUID_RE.test(body.account_id) ? body.account_id : null,
-      body.contact_id && UUID_RE.test(body.contact_id) ? body.contact_id : null,
-      body.lead_id && UUID_RE.test(body.lead_id) ? body.lead_id : null,
-      body.opportunity_id && UUID_RE.test(body.opportunity_id) ? body.opportunity_id : null,
-      scopedWorkspaceId || (body.workspace_id && UUID_RE.test(body.workspace_id) ? body.workspace_id : null),
-      type, subject, String(body.summary || "").trim().slice(0, 4000),
-      direction, body.outcome ? String(body.outcome).trim().slice(0, 400) : null,
+      id, resolvedAccountId, contactId, leadId, opportunityId, workspaceId,
+      type, subject, String(body.summary || "").trim().slice(0, 4000), direction,
+      body.outcome ? String(body.outcome).trim().slice(0, 400) : null,
       body.due_at ? String(body.due_at).slice(0, 30) : null,
       status, status, session.actor_id, ownerAgent,
       body.visibility === "workspace" ? "workspace" : "internal",
-      session.actor_id
+      JSON.stringify(metadata), session.actor_id
     ).run();
-    return json({ ok: true, id, status }, 201);
+    return json({ ok: true, id, status, workspace_id: workspaceId, external_message_sent: false }, 201);
   }
   const activityMatch = path.match(/^\/api\/admin\/crm\/activities\/([0-9a-f-]{36})$/i);
   if (activityMatch && method === "PATCH") {
@@ -1049,6 +1304,12 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     if (scopedWorkspaceId && account.workspace_id !== scopedWorkspaceId) return json({ error: "WORKSPACE_ACCESS_DENIED" }, 403);
     const sat = body.satisfaction_score === null || body.satisfaction_score === undefined || body.satisfaction_score === "" ? null : Number(body.satisfaction_score);
     if (sat !== null && (!Number.isInteger(sat) || sat < 1 || sat > 5)) return json({ error: "SATISFACTION_SCORE_INVALID" }, 422);
+    const opportunityId = body.opportunity_id === undefined || body.opportunity_id === null || String(body.opportunity_id).trim() === "" ? null : String(body.opportunity_id).trim();
+    if (opportunityId && !UUID_RE.test(opportunityId)) return json({ error: "OPPORTUNITY_ID_INVALID" }, 422);
+    const linkedOpportunity = opportunityId ? await env.DB.prepare("SELECT id,account_id,workspace_id FROM crm_opportunities WHERE id=?").bind(opportunityId).first() : null;
+    if (opportunityId && !linkedOpportunity) return json({ error: "OPPORTUNITY_NOT_FOUND" }, 404);
+    if (linkedOpportunity && linkedOpportunity.account_id !== accountId) return json({ error: "CRM_RELATION_ACCOUNT_MISMATCH" }, 409);
+    if (linkedOpportunity && (linkedOpportunity.workspace_id || null) !== (account.workspace_id || null)) return json({ error: "CRM_RELATION_WORKSPACE_MISMATCH" }, 409);
     const ownerAgent = safeAgentCode(body.owner_agent_code || "COMMUNITY");
     if (ownerAgent === undefined) return json({ error: "CRM_OWNER_AGENT_INVALID" }, 422);
     const id = uuid();
@@ -1057,7 +1318,7 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
        VALUES(?,?,?,?,?,'open',?,?,?,?,?,?,?)`
     ).bind(
       id, accountId, account.workspace_id || null,
-      body.opportunity_id && UUID_RE.test(body.opportunity_id) ? body.opportunity_id : null,
+      opportunityId,
       recordType, sat, summary,
       body.next_action ? String(body.next_action).trim().slice(0, 400) : null,
       body.next_action_due_at ? String(body.next_action_due_at).slice(0, 30) : null,
@@ -1097,7 +1358,20 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
     };
     const spec = specs[entity];
     if (!spec) return json({ error: "EXPORT_ENTITY_INVALID" }, 422);
-    const res = await env.DB.prepare(spec.sql).all();
+    const workspacePredicates = {
+      accounts: "workspace_id=?",
+      contacts: "workspace_id=?",
+      leads: "EXISTS (SELECT 1 FROM crm_opportunities w WHERE w.lead_id=leads.id AND w.workspace_id=?)",
+      opportunities: "workspace_id=?",
+      proposals: "account_id IN (SELECT id FROM crm_accounts WHERE workspace_id=?)",
+      services: "EXISTS (SELECT 1 FROM crm_opportunities w WHERE w.service_id=crm_services.id AND w.workspace_id=?)",
+      activities: "workspace_id=?",
+      post_sale: "workspace_id=?"
+    };
+    const exportSql = scopedWorkspaceId
+      ? spec.sql.replace(" ORDER BY", ` WHERE ${workspacePredicates[entity]} ORDER BY`)
+      : spec.sql;
+    const res = await env.DB.prepare(exportSql).bind(...(scopedWorkspaceId ? [scopedWorkspaceId] : [])).all();
     const rows = res?.results || [];
 
     await logSecurity?.(env, {

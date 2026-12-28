@@ -1,0 +1,11 @@
+Cloudflare Preview URL closure — 2026-12-27
+Before: both scripts had enabled=true and previews_enabled=true.
+After: Cloudflare workers_diagram readbacks report previews=disabled for:
+- niculeseu-company-api; production version 100%.
+- niculeseu-nicolau-site; production version 100%.
+HTTP probes:
+- https://cd7f38bf-niculeseu-company-api.niculeseunicolau.workers.dev -> HTTP 404, Cloudflare 1042
+- https://106c5edf-niculeseu-nicolau-site.niculeseunicolau.workers.dev -> HTTP 404, Cloudflare 1042
+- https://niculeseu-company-api.niculeseunicolau.workers.dev/health -> HTTP 200, {"status":"ok"}
+- https://niculeseu-nicolau-site.pages.dev/ -> HTTP 200
+No deploy, migration, production DB write, secret, route or domain change.

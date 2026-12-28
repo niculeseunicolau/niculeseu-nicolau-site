@@ -1,4 +1,5 @@
 import { dependencyReadySql } from "./dependency-gates.js";
+import { summarizeOperationalError } from "./operational-errors.js";
 
 export function agentExecutionPolicy(env = {}) {
   const enabled = key => String(env[key] || "").toLowerCase() === "true";
@@ -193,7 +194,7 @@ export async function enqueueDueAgentAutomationSchedules(env, options = {}) {
     } catch (error) {
       errors.push({
         schedule_key: schedule.schedule_key,
-        reason: String(error?.message || error).slice(0, 180)
+        reason: summarizeOperationalError(error)
       });
     }
   }
@@ -266,7 +267,7 @@ export async function handleAgentAutomationRequest({ env, request, url, json, en
       if(typeof logEvent==="function")await logEvent(env,{type:"company.opening_started",actor_type:"founder",actor_id:"founder",entity_type:"agent_automation",entity_id:runDate,message:"O Fundador abriu o escritório; o briefing diário foi iniciado.",payload:{run_date:runDate,founder_task_id:founder.task_id,copy_task_id:copy.task_id,reused:!!(founder.reused&&copy.reused)}}).catch(()=>{});
       return json({ok:true,run_date:runDate,reused:!!(founder.reused&&copy.reused),tasks:{founder_advisor:founder.task_id,creator:copy.task_id},message:founder.reused?"A abertura diária já estava iniciada; as tarefas existentes foram reutilizadas.":"A abertura diária foi iniciada."},202);
     } catch(error) {
-      return json({error:"COMPANY_OPENING_FAILED",detail:String(error?.message||error).slice(0,180)},503);
+      return json({error:"COMPANY_OPENING_FAILED",detail:summarizeOperationalError(error)},503);
     }
   }
   if (request.method !== "GET" || url.pathname !== "/api/admin/automation") return null;
@@ -325,7 +326,7 @@ export async function handleAgentAutomationRequest({ env, request, url, json, en
       configured: false,
       status: "unavailable",
       error: "AUTOMATION_STATUS_UNAVAILABLE",
-      detail: String(error?.message || error).slice(0, 160),
+      detail: summarizeOperationalError(error),
       schedules: [],
       runs: []
     }, 503);

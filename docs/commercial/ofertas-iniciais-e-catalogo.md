@@ -1,16 +1,16 @@
 # Pechoty Entertainment — Ofertas Iniciais e Apresentação Institucional
 
-**Estado:** Rascunho interno — `PENDENTE DO FUNDADOR` (nenhum preço, custo, margem, SLA ou compromisso comercial aprovado).  
-**Fonte oficial:** [.agents/knowledge/pechoty-operational-truth.md](../../.agents/knowledge/pechoty-operational-truth.md).  
-**Mercado-alvo inicial:** Angola e mercados lusófonos (operação digital).  
+**Estado:** Rascunho interno — `PENDENTE DO FUNDADOR` (nenhum preço, custo, margem, SLA ou compromisso comercial aprovado).
+**Fonte oficial:** [.agents/knowledge/pechoty-operational-truth.md](../../.agents/knowledge/pechoty-operational-truth.md).
+**Mercado-alvo inicial:** Angola e mercados lusófonos (operação digital).
 **Regra financeira:** zero invenção de preços, clientes, resultados, depoimentos ou certificações. Onde faltar definição comercial, consta `[Por aprovar pelo Fundador]`.
 
 ---
 
 ## 1. Apresentação Institucional (Modelo Pronto para Revisão)
 
-> **Pechoty Entertainment — AI Office & Soluções Digitais**  
-> Sediada em Luanda, Angola, com actuação digital global.  
+> **Pechoty Entertainment — AI Office & Soluções Digitais**
+> Sediada em Luanda, Angola, com actuação digital global.
 >
 > A Pechoty Entertainment apoia empresas, profissionais independentes e marcas a organizar a sua operação comercial, pesquisa de mercado, produção editorial e atendimento inicial com fluxos estruturados assistidos por Inteligência Artificial — sempre sob supervisão e aprovação humana.
 >

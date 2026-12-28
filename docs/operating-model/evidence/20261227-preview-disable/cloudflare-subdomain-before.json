@@ -1,0 +1,9 @@
+{
+  "captured_at": "2026-12-27T20:39Z",
+  "account_id": "65673203aea8b6c604a57f1bc64fe974",
+  "workers": {
+    "niculeseu-company-api": {"enabled": true, "previews_enabled": true},
+    "niculeseu-nicolau-site": {"enabled": true, "previews_enabled": true}
+  },
+  "scope": "GET /accounts/{account_id}/workers/scripts/{script_name}/subdomain; captured before mutation"
+}

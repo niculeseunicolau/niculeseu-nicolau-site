@@ -99,10 +99,10 @@ class Migrations0047And0048Tests(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM leads").fetchone()[0], 1)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM client_workspaces").fetchone()[0], 1)
 
-        # All 7 CRM tables exist
+        # All 8 CRM tables exist
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         for expected in (
-            "crm_accounts", "crm_contacts", "crm_services",
+            "crm_accounts", "crm_contacts", "crm_consent_events", "crm_services",
             "crm_opportunities", "crm_activities", "crm_proposals",
             "crm_post_sale_records"
         ):
@@ -119,6 +119,18 @@ class Migrations0047And0048Tests(unittest.TestCase):
             self.assertIsNone(margin, f"{code} must not invent margin")
             self.assertIsNone(days, f"{code} must not invent SLA")
             self.assertEqual(status, "pending_founder_approval")
+
+        trigger_names = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+        self.assertIn("trg_crm_consent_events_no_update", trigger_names)
+        self.assertIn("trg_crm_consent_events_no_delete", trigger_names)
+        self.db.execute(
+            """INSERT INTO crm_consent_events(id,subject_type,subject_id,purpose,channel,status,notice_version,occurred_at,source,evidence,recorded_by)
+               VALUES('consent-immutable','contact','synthetic-contact','CRM follow-up','email','granted','v1','2026-12-28T10:00:00Z','test','synthetic evidence','test')"""
+        )
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CRM_CONSENT_EVENTS_APPEND_ONLY"):
+            self.db.execute("UPDATE crm_consent_events SET evidence='tampered' WHERE id='consent-immutable'")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "CRM_CONSENT_EVENTS_APPEND_ONLY"):
+            self.db.execute("DELETE FROM crm_consent_events WHERE id='consent-immutable'")
 
     def test_0048_enforces_unique_lead_opportunity_conversion_and_contact_email_per_account(self):
         self.db.executescript(MIG_0048.read_text(encoding="utf-8"))
@@ -138,6 +150,8 @@ class Migrations0047And0048Tests(unittest.TestCase):
 
         tables = {row[0] for row in self.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         self.assertNotIn("crm_accounts", tables)
+        self.assertNotIn("crm_contacts", tables)
+        self.assertNotIn("crm_consent_events", tables)
         self.assertNotIn("crm_opportunities", tables)
         self.assertIn("leads", tables)
         self.assertIn("client_workspaces", tables)
