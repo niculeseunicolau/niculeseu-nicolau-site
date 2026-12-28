@@ -1,3 +1,4 @@
+import { summarizeOperationalError } from "./operational-errors.js";
 /**
  * Pechoty Entertainment — Enterprise CRM Domain Module
  * Additive extension over leads, client_workspaces, customer_* and marketing_campaigns.
@@ -554,7 +555,7 @@ export async function handleEnterpriseCrmRequest({ env, request, url, session, j
       if (winner) {
         return json({ ok: true, already_converted: true, lead_id: leadId, account_id: winner.account_id, contact_id: winner.contact_id, opportunity_id: winner.id, stage: winner.stage });
       }
-      return json({ error: "CRM_LEAD_CONVERT_FAILED", detail: String(error?.message || error).slice(0, 180) }, 503);
+      return json({ error: "CRM_LEAD_CONVERT_FAILED", detail: summarizeOperationalError(error) }, 503);
     }
 
     await logEvent?.(env, {

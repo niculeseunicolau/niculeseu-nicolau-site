@@ -1,3 +1,4 @@
+import { summarizeOperationalError } from "./operational-errors.js";
 /**
  * Pechoty Entertainment — Execution Guard & Operational Diagnostics
  * Pure + D1-read helpers for:
@@ -135,7 +136,7 @@ export async function checkExecutionBudget(env, { agentId = null, provider = nul
 
     return { allowed: true, reason: null, limits: effective };
   } catch (error) {
-    return { allowed: false, reason: "BUDGET_CHECK_UNAVAILABLE", detail: String(error?.message || error).slice(0, 120) };
+    return { allowed: false, reason: "BUDGET_CHECK_UNAVAILABLE", detail: summarizeOperationalError(error) };
   }
 }
 

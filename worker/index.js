@@ -527,7 +527,7 @@ async function callModelProvider(env,provider,model,prompt,options={}){
    const requestBody={systemInstruction:{parts:[{text:"És um agente especializado da Pechoty Entertainment. Responde em português. Produz trabalho verificável, não inventes dados nem afirmes acções externas."}]},contents:[{role:"user",parts:[{text:prompt}]}],generationConfig:{...(m==="gemini-4-hydrogen"?{thinkingConfig:{thinkingLevel:options.jsonMode?"LOW":"HIGH"}}:{temperature:options.jsonMode?0.1:0.25}),maxOutputTokens:options.maxOutputTokens||(options.jsonMode?5000:6000),...(options.jsonMode?{responseMimeType:"application/json",responseJsonSchema:options.jsonSchema||TRAINING_ASSESSMENT_JSON_SCHEMA}:{})}};
    let r;
    try{r=await fetchWithRetry("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(m)+":generateContent?key="+encodeURIComponent(env.GEMINI_API_KEY),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(requestBody)},{provider:"Gemini",timeoutMs:90000,maxAttempts:1});}
-   catch(error){if(index<modelCandidates.length-1&&[404,429,503].includes(Number(error.status))){modelErrors.push(String(error.message||error));continue;}throw error;}
+   catch(error){if(index<modelCandidates.length-1&&[404,429,503].includes(Number(error.status))){modelErrors.push(summarizeOperationalError(error));continue;}throw error;}
    const d=await r.json().catch(()=>({}));
    const answer=extractGeminiText(d);
    return {provider:"gemini",model:m,answer,usage:normalizeProviderUsage("gemini",d),model_fallback_from:index?requestedModel:null,model_fallback_reason:index?modelErrors.join(" | "):null};
@@ -1518,7 +1518,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    if(Number(updated.meta.changes)!==1)return json({error:"Convite já utilizado ou configuração já iniciada."},409);
    await logSecurity(env,{type:"auth.invitation_password_set",actor_type:"user",actor_id:invite.user_id,outcome:"success",resource_type:"admin_user",resource_id:invite.user_id});
    return json({ok:true,mfa_setup_required:true,secret,otpauth_url:"otpauth://totp/PECHOTY:"+encodeURIComponent(email)+"?secret="+secret+"&issuer=PECHOTY&algorithm=SHA1&digits=6&period=30"},200);
-  }catch(e){return json({error:"Não foi possível preparar a conta.",detail:String(e.message||e).slice(0,180)},503)}
+  }catch(e){return json({error:"Não foi possível preparar a conta.",detail:summarizeOperationalError(e)},503)}
  }
  if(url.pathname==="/api/auth/mfa/activate"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -1534,7 +1534,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
    await env.DB.prepare("UPDATE admin_user_invites SET consumed_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(invite.id).run();
    await logSecurity(env,{type:"auth.mfa_activated",actor_type:"user",actor_id:invite.user_id,outcome:"success",resource_type:"admin_user",resource_id:invite.user_id});
    return json({ok:true,recovery_codes:recovery,notice:"Guarde estes códigos agora. Cada código só pode ser usado uma vez."});
-  }catch(e){return json({error:"Não foi possível activar MFA.",detail:String(e.message||e).slice(0,180)},503)}
+  }catch(e){return json({error:"Não foi possível activar MFA.",detail:summarizeOperationalError(e)},503)}
  }
  if(url.pathname==="/api/auth/password/recover"&&request.method==="POST"){
   let body;try{body=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -1585,7 +1585,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     await env.DB.prepare("UPDATE admin_users SET last_login_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(user.id).run();
     await logSecurity(env,{type:"auth.account_login_succeeded",actor_type:"user",actor_id:user.id,role:user.role,outcome:"success",request_id:requestId});
     return json({ok:true,expires_at:created.expires,role:user.role},200,{"Set-Cookie":"pechoty_session="+created.session+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=1209600"});
-   }catch(e){return json({error:"Não foi possível validar a conta.",detail:String(e.message||e).slice(0,180)},503)}
+   }catch(e){return json({error:"Não foi possível validar a conta.",detail:summarizeOperationalError(e)},503)}
   }
 
   if(String(env.FOUNDER_LEGACY_LOGIN_ENABLED||"").trim().toLowerCase()!=="true")return json({error:"FOUNDER_MFA_LOGIN_REQUIRED",message:"A autenticação do Fundador exige email, palavra-passe e MFA. O acesso legado por token está desactivado."},403);
@@ -1757,7 +1757,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
     return json({ok:true,status:"requested",reference,notice:"Pedido registado. A marcação só fica confirmada depois da validação da equipa."},201);
    }
    return json({error:"Método não permitido."},405);
-  }catch(e){return json({error:"Falha no atendimento.",detail:String(e.message||e).slice(0,180)},503)}
+  }catch(e){return json({error:"Falha no atendimento.",detail:summarizeOperationalError(e)},503)}
  }
  if(!url.pathname.startsWith("/api/admin/"))return json({error:"Not found."},404);
  let session;
@@ -1871,7 +1871,7 @@ export default {async scheduled(controller,env,ctx){ctx.waitUntil(processSchedul
   }catch(e){
    const detail=String(e?.message||e);
    const duplicateEmail=/UNIQUE constraint failed:\s*admin_users\.email/i.test(detail);
-   await logSecurity(env,{type:"auth.user_invitation_failed",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"failure",reason:duplicateEmail?"email_already_exists":"invitation_creation_failed",request_id:requestId,metadata:{error:detail.slice(0,500)}}).catch(()=>{});
+   await logSecurity(env,{type:"auth.user_invitation_failed",actor_type:"founder",actor_id:session.actor_id,role:session.role,outcome:"failure",reason:duplicateEmail?"email_already_exists":"invitation_creation_failed",request_id:requestId,metadata:{error:summarizeOperationalError(e)}}).catch(()=>{});
    if(duplicateEmail)return json({error:"Este email já está associado a uma conta.",code:"EMAIL_ALREADY_EXISTS"},409);
    return json({error:"Não foi possível criar o convite devido a uma falha interna. Consulte a auditoria de segurança.",code:"INVITATION_CREATE_FAILED"},503);
   }
@@ -1970,7 +1970,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
     .bind(id,module.id,module.agent_id,work.provider,work.model,JSON.stringify({...assessment,critical_failure:critical,evaluation_format_repaired:evaluationRepaired,practice_case:trainingTask,deliverable,research_evidence:null,work_model_fallback_from:work.model_fallback_from||null}),score,passed?"passed":"failed","independent_model:"+evaluated.provider+":"+evaluated.model).run();
    await logEvent(env,{department:module.domain,type:"agent.training.assessed",actor_type:"system",actor_id:module.agent_id,entity_type:"training_run",entity_id:id,message:"Simulação de formação avaliada para "+module.code,payload:{score,status:passed?"passed":"failed",critical_failure:critical,evaluation_format_repaired:evaluationRepaired,independent_evaluator:independent,work_provider:work.provider,work_model:work.model,evaluator_provider:evaluated.provider,evaluator_model:evaluated.model}});
    return json({ok:true,run_id:id,agent_code:code,score,status:passed?"passed":"failed",certified:false,independent_evaluator:independent,evaluator_format_repaired:evaluationRepaired,assessment,deliverable,sources:[],provider:work.provider,model:work.model,model_fallback_from:work.model_fallback_from||null,model_fallback_reason:work.model_fallback_reason||null,fallback_from:work.fallback_from||null,fallback_reason:work.fallback_reason||null,evaluator_provider:evaluated.provider,evaluator_model:evaluated.model},201);
-  }catch(e){return json({error:"Training execution failed",detail:String(e.message||e).slice(0,500)},502)}
+  }catch(e){return json({error:"Training execution failed",detail:summarizeOperationalError(e)},502)}
  }
  if(url.pathname==="/api/admin/customer-workspaces"&&request.method==="GET"){
   try{const r=await env.DB.prepare("SELECT w.id,w.name,w.slug,w.business_type,w.timezone,w.status,w.created_at,(SELECT COUNT(*) FROM customer_conversations c WHERE c.workspace_id=w.id) AS conversations,(SELECT COUNT(*) FROM customer_appointments a WHERE a.workspace_id=w.id) AS appointments,(SELECT status FROM workspace_channels c WHERE c.workspace_id=w.id AND c.channel='whatsapp' LIMIT 1) AS whatsapp_status,(SELECT external_account_id FROM workspace_channels c WHERE c.workspace_id=w.id AND c.channel='whatsapp' LIMIT 1) AS whatsapp_phone_number_id FROM client_workspaces w ORDER BY w.created_at DESC").all();return json({workspaces:r.results||[]})}catch{return json({error:"Customer operations migration not applied"},503)}
@@ -2000,7 +2000,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   if(name.length<2||slug.length<2||!type)return json({error:"Name, slug and business type are required"},422);
   const id=uuid();
   try{await env.DB.prepare("INSERT INTO client_workspaces(id,name,slug,business_type,timezone,created_by) VALUES(?,?,?,?,?,?)").bind(id,name,slug,type,String(body.timezone||"Africa/Luanda"),session.actor_id).run();return json({ok:true,id,status:"setup"},201)}
-  catch(e){return json({error:"Unable to create workspace; slug may already exist",detail:String(e.message).slice(0,200)},409)}
+  catch(e){return json({error:"Unable to create workspace; slug may already exist",detail:summarizeOperationalError(e)},409)}
  }
 
  const hoursMatch=url.pathname.match(/^\/api\/admin\/customer-workspaces\/([0-9a-f-]{36})\/hours$/i);
@@ -2218,7 +2218,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
   try{
    const diagnostics=await buildExecutionDiagnostics(env,{includeFounderAdvisor:session.role==="founder"});
    return json(diagnostics);
-  }catch(error){return json({error:"EXECUTION_DIAGNOSTICS_UNAVAILABLE",detail:String(error.message||error).slice(0,180)},503)}
+  }catch(error){return json({error:"EXECUTION_DIAGNOSTICS_UNAVAILABLE",detail:summarizeOperationalError(error)},503)}
  }
  if(url.pathname==="/api/admin/tasks"&&request.method==="GET"){
   try{
@@ -2406,7 +2406,7 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    await logEvent(env,{department:"Direcção",type:"objective.plan_submitted_for_approval",actor_type:"mother",actor_id:"agent-mother",entity_type:"approval",entity_id:approvalId,message:"IA Mãe preparou uma proposta com "+normalizedTasks.length+" tarefas; aguarda revisão do Fundador.",payload:{objective,task_count:normalizedTasks.length,provider:result.provider,model:result.model,expires_at:expires}});
    await logSecurity(env,{type:"objective.plan_submitted_for_approval",actor_type:"user",actor_id:session.actor_id,role:session.role,outcome:"success",resource_type:"approval",resource_id:approvalId,request_id:request.headers.get("CF-Ray")||null,metadata:{action_type:"sensitive",approval_kind:"task_plan",payload_hash:payloadHash,task_count:normalizedTasks.length,expires_at:expires}});
    return json({ok:true,objective,status:"pending_approval",approval_id:approvalId,approval_expires_at:expires,plan:normalizedTasks,provider:result.provider,model:result.model,notice:"Proposta guardada para revisão. Ainda não foram criadas tarefas nem iniciada qualquer execução."},201);
-  }catch(e){await logEvent(env,{type:"objective.orchestration_failed",message:"Falha ao preparar proposta de plano",payload:{error:String(e.message).slice(0,400)}}).catch(()=>{});return json({error:"Não foi possível preparar o plano para aprovação",detail:String(e.message).slice(0,500)},502)}
+  }catch(e){await logEvent(env,{type:"objective.orchestration_failed",message:"Falha ao preparar proposta de plano",payload:{error:summarizeOperationalError(e)}}).catch(()=>{});return json({error:"Não foi possível preparar o plano para aprovação",detail:summarizeOperationalError(e)},502)}
  }
  const agentMatch=url.pathname.match(/^\/api\/admin\/agents\/([0-9a-f-]{36})$/i);
  if(agentMatch&&request.method==="PATCH"){
@@ -2631,8 +2631,8 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    return json({ok:true,provider:result.provider,channel,model:result.model,data_scope:provider==="openrouter"?dataScope:null,usage_telemetry:result.usage_telemetry,response:result.answer});
   }catch(e){
    if(provider==="tavily")await recordProviderHealth(env,"tavily","standard",false,Date.now()-testStartedAt,e);
-   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,channel,access_mode:provider==="tavily"?(e?.access_mode||providerTestAccessMode):null,error:String(e.message).slice(0,300)}}).catch(()=>{});
-   return json({ok:false,error:"Provider test failed",detail:String(e.message).slice(0,400)},502);
+   await logEvent(env,{department:"Direcção",type:"integration.test_failed",message:"Teste falhou: "+provider,payload:{provider,channel,access_mode:provider==="tavily"?(e?.access_mode||providerTestAccessMode):null,error:summarizeOperationalError(e)}}).catch(()=>{});
+   return json({ok:false,error:"Provider test failed",detail:summarizeOperationalError(e)},502);
   }
  }
    const runMatch=url.pathname.match(new RegExp("^/api/admin/tasks/([0-9a-f-]{36})/run$","i"));
@@ -2828,7 +2828,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    if(Number(results[0]?.meta?.changes)!==1||Number(results[1]?.meta?.changes)!==1)throw new Error("Knowledge snapshot was not persisted");
    await logEvent(env,{department,type:"knowledge.created",actor_type:session.role,actor_id:session.actor_id,entity_type:"knowledge",entity_id:id,message:"Conhecimento criado como rascunho: "+title});
    return json({ok:true,id,status:"draft",version:1},201);
-  }catch(e){return json({error:"Unable to save knowledge",detail:String(e.message).slice(0,200)},503)}
+  }catch(e){return json({error:"Unable to save knowledge",detail:summarizeOperationalError(e)},503)}
  }
  const knowledgeMatch=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]{36})$/i);
  if(knowledgeMatch&&request.method==="PATCH"){
@@ -2884,7 +2884,7 @@ const knowledgeVersions=url.pathname.match(/^\/api\/admin\/knowledge\/([0-9a-f-]
    if(Number(results[0]?.meta?.changes)!==1||Number(results[1]?.meta?.changes)!==1)throw new Error("Memory snapshot was not persisted");
    await logEvent(env,{type:"memory.created",actor_type:session.role,actor_id:session.actor_id,entity_type:"memory",entity_id:id,message:"Memória operacional criada como rascunho: "+title});
    return json({ok:true,id,status:"draft",version:1},201);
-  }catch(e){return json({error:"Unable to save operational memory",detail:String(e.message).slice(0,200)},503)}
+  }catch(e){return json({error:"Unable to save operational memory",detail:summarizeOperationalError(e)},503)}
  }
 
  const memoryMatch=url.pathname.match(/^\/api\/admin\/memory\/([0-9a-f-]{36})$/i);
