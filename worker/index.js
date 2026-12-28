@@ -1249,7 +1249,8 @@ async function processScheduledTasks(env,cron){
  return {processed:processed.length,tasks:executionResults,verified_completed:processed.length,pending_review:executionResults.filter(item=>item.status==="pending_review").length,failed:executionResults.filter(item=>item.status==="failed").length,blocked:executionResults.filter(item=>item.status==="blocked").length,automation,media_cleanup:mediaCleanup,retention,budget_blocked:budgetBlocked,reason:budgetBlocked?budgetBlocked.reason:processed.length?"scheduled_work_verified":executionResults.some(item=>item.status==="pending_review")?"scheduled_work_pending_human_review":executionResults.some(item=>item.status==="failed")?"scheduled_work_failed":automation.queued?"automation_tasks_enqueued":"no_ready_task_for_scheduled_agent",minute,cron};
 }
 export default {async scheduled(controller,env,ctx){ctx.waitUntil(processScheduledTasks(env,controller.cron).catch(error=>logEvent(env,{type:"scheduler.failed",message:"Falha no dispatcher de tarefas",payload:{error:summarizeOperationalError(error)}}).catch(()=>{})));},async fetch(request,env){
- const url=new URL(request.url),origin=request.headers.get("Origin");
+ // Same-origin GET/HEAD requests may omit Origin; mutation methods must carry it.
+ const url=new URL(request.url),origin=request.headers.get("Origin")??(["GET","HEAD"].includes(request.method)?SITE_ORIGIN:null);
  if(url.pathname==="/health"&&request.method==="GET"){
   try{
    await env.DB.prepare("SELECT 1 AS ok").first();
