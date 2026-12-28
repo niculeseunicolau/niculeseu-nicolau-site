@@ -105,5 +105,14 @@ class Phase15SocialHubTests(unittest.TestCase):
         self.assertIn("instrução explícita posterior do Fundador", ADMIN)
 
 
+    def test_social_job_and_channel_ledger_are_created_in_one_atomic_d1_batch(self):
+        route = WORKER.split('if(url.pathname==="/api/admin/social-hub/jobs"&&request.method==="POST"){', 1)[1].split("const socialAuthorizeMatch", 1)[0]
+        self.assertIn("await env.DB.batch(statements)", route)
+        self.assertIn("...channels.map(channel=>env.DB.prepare", route)
+        self.assertIn('WHERE idempotency_key=?', route)
+        self.assertIn("idempotent_reuse:true", route)
+        self.assertNotIn("for(const channel of channels)await env.DB.prepare", route)
+
+
 if __name__ == "__main__":
     unittest.main()
