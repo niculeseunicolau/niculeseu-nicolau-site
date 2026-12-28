@@ -77,6 +77,9 @@ export function classifyTaskFailure(lastError = "", attemptCount = 0, maxAttempt
   if (/AGENT_TOOL_ARGUMENTS_INVALID|DOCUMENT_CREATE_ARGUMENTS_INVALID/.test(msg)) {
     return { category: "invalid_tool_arguments", retryable: Number(attemptCount) < Number(maxAttempts), recommended_action: "repair_agent_arguments_before_safe_retry" };
   }
+  if (/MEDIA_CAPABILITY_BLOCKED/.test(msg)) {
+    return { category: "media_policy_blocked", retryable: false, recommended_action: "keep_media_tool_hidden_until_provider_quota_and_data_policy_are_accepted" };
+  }
   if (/AI_NO_FREE_QUOTA_CONFIRMED_PROVIDER|MODEL_FREE_QUOTA_NOT_CONFIRMED|MODEL_NOT_ALLOWED_FOR_CHANNEL|MODEL_DATA_POLICY_NOT_ACCEPTED/.test(msg)) {
     return { category: "provider_policy_blocked", retryable: false, recommended_action: "verify_free_tier_policy_and_keep_blocked_if_unconfirmed" };
   }

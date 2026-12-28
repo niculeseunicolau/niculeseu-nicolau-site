@@ -314,6 +314,7 @@ export function filterChannelTools(tools, agentCode, channel, env) {
     if (!TOOL_AGENT_ALLOWLIST[key]?.includes(code)) return false;
     if (!TOOL_CHANNEL_ALLOWLIST[key]?.includes(normalized)) return false;
     if (["image.generate", "audio.transcribe", "audio.synthesize", "media.inspect"].includes(key) && !isBackblazeB2Active(env)) return false;
+    if (key === "media.inspect" && !mediaCapabilityStatus(env, "vision").enabled) return false;
     if (key === "audio.transcribe" && !mediaCapabilityStatus(env, "transcription").enabled) return false;
     if (key === "audio.synthesize" && !mediaCapabilityStatus(env, "synthesis").enabled) return false;
     return true;
@@ -395,6 +396,7 @@ export function describeMothershipStatus(env, registry, modelResolver, openroute
     media_storage: mediaStorageConfigured(env) ? "configured" : "not_configured",
     media_capabilities: {
       image_generation: mediaCapabilityStatus(env, "image"),
+      vision_analysis: mediaCapabilityStatus(env, "vision"),
       audio_transcription: mediaCapabilityStatus(env, "transcription"),
       audio_synthesis: mediaCapabilityStatus(env, "synthesis")
     },

@@ -47,6 +47,8 @@ test("classifyTaskFailure distinguishes blocked, format, quota, policy, timeout 
   assert.equal(classifyTaskFailure("AGENT_TOOL_SCHEMA_INVALID: document.create", 1, 3).category, "invalid_tool_schema");
   assert.equal(classifyTaskFailure("AGENT_TOOL_SCHEMA_INVALID: document.create", 1, 3).retryable, false);
   assert.equal(classifyTaskFailure("AGENT_TOOL_ARGUMENTS_INVALID: document.create", 1, 3).retryable, true);
+  assert.equal(classifyTaskFailure("MEDIA_CAPABILITY_BLOCKED:vision:data_policy_accepted", 1, 3).category, "media_policy_blocked");
+  assert.equal(classifyTaskFailure("MEDIA_CAPABILITY_BLOCKED:vision:data_policy_accepted", 1, 3).retryable, false);
 });
 
 test("checkExecutionBudget enforces concurrency, daily agent, daily provider, and monthly provider limits", async () => {
