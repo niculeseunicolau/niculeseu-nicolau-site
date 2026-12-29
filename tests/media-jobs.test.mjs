@@ -6,7 +6,10 @@ test("media provider gate remains closed even when credentials and flags exist",
   const env = {
     GEMINI_API_KEY: "configured",
     GEMINI_FREE_QUOTA_CONFIRMED: "true",
+    GEMINI_BILLING_MODE: "free",
     GEMINI_PAID_OVERAGE_DISABLED: "true",
+    GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED: "true",
+    GEMINI_IMAGE_FREE_QUOTA_CONFIRMED: "true",
     MEDIA_IMAGE_ENABLED: "true"
   };
   const gate = mediaProviderGate(env, "image_generation", "gemini", "gemini-image-candidate");
@@ -129,4 +132,55 @@ test("Nano Banana job waits for founder approval while provider gates are config
   assert.equal(result.blocked_reason, null);
   assert.equal(result.approval_required, true);
   assert.equal(result.provider_calls_enabled, false);
+});
+
+test("media provider gate does not reuse Gemini quota attestations for Z.AI", () => {
+  const gate = mediaProviderGate({
+    ZAI_API_KEY: "configured",
+    GEMINI_FREE_QUOTA_CONFIRMED: "true",
+    GEMINI_BILLING_MODE: "free",
+    GEMINI_PAID_OVERAGE_DISABLED: "true",
+    GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED: "true"
+  }, "image_generation", "zai", "glm-image-candidate");
+  assert.equal(gate.free_quota_or_paid_access_confirmed, false);
+  assert.equal(gate.provider_calls_enabled, false);
+  assert.equal(gate.reason, "ZAI_FREE_QUOTA_NOT_CONFIRMED");
+});
+
+test("media provider gate reads OpenRouter's grouped policy and still blocks unapproved media data scope", () => {
+  const gate = mediaProviderGate({
+    OPENROUTER_API_KEY: "configured",
+    OPENROUTER_POLICY_JSON: JSON.stringify({
+      billing_mode: "free",
+      free_quota_confirmed: true,
+      paid_overage_disabled: true
+    })
+  }, "image_generation", "openrouter", "some-image-model");
+  assert.equal(gate.account_key_configured, true);
+  assert.equal(gate.billing_mode_free, true);
+  assert.equal(gate.free_quota_or_paid_access_confirmed, true);
+  assert.equal(gate.paid_overage_disabled, true);
+  assert.equal(gate.data_policy_accepted, false);
+  assert.equal(gate.provider_calls_enabled, false);
+  assert.equal(gate.reason, "OPENROUTER_DATA_POLICY_NOT_ACCEPTED");
+});
+
+test("Gemini media jobs require the operation-specific quota attestation", () => {
+  const base = {
+    GEMINI_API_KEY: "configured",
+    GEMINI_FREE_QUOTA_CONFIRMED: "true",
+    GEMINI_BILLING_MODE: "free",
+    GEMINI_PAID_OVERAGE_DISABLED: "true",
+    GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED: "true"
+  };
+  const blocked = mediaProviderGate(base, "image_generation", "gemini", "image-model");
+  assert.equal(blocked.operation_free_quota_confirmed, false);
+  assert.equal(blocked.reason, "GEMINI_OPERATION_FREE_QUOTA_NOT_CONFIRMED");
+  const eligiblePolicyButMissingAdapter = mediaProviderGate({
+    ...base,
+    GEMINI_TTS_FREE_QUOTA_CONFIRMED: "true"
+  }, "voice_generation", "gemini", "tts-model");
+  assert.equal(eligiblePolicyButMissingAdapter.operation_free_quota_confirmed, true);
+  assert.equal(eligiblePolicyButMissingAdapter.reason, "MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED");
+  assert.equal(eligiblePolicyButMissingAdapter.provider_calls_enabled, false);
 });
