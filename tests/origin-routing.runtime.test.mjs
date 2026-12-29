@@ -5,6 +5,7 @@ import { onRequest } from "../functions/api/[[path]].js";
 
 const SITE_ORIGIN = "https://niculeseu-nicolau-site.pages.dev";
 const WORKER_ORIGIN = "https://niculeseu-company-api.niculeseunicolau.workers.dev";
+const PRODUCTION_ENV = { CF_PAGES_BRANCH: "main" };
 
 function withFetch(t, handler) {
   const original = globalThis.fetch;
@@ -18,18 +19,18 @@ test("Pages proxy rejects a foreign browser Origin before contacting the Worker"
   const response = await onRequest({ request: new Request(`${SITE_ORIGIN}/api/admin/tasks`, {
     method: "POST",
     headers: { Origin: "https://attacker.example", "Sec-Fetch-Site": "cross-site" },
-  }) });
+  }), env: PRODUCTION_ENV });
   assert.equal(response.status, 403);
   assert.equal(calls, 0);
 });
 
-test("Pages proxy forwards the canonical browser Origin without rewriting it", async (t) => {
+test("Pages proxy forwards the canonical browser Origin without changing the canonical value", async (t) => {
   let forwarded;
   withFetch(t, async (request) => { forwarded = request; return new Response("ok"); });
   const response = await onRequest({ request: new Request(`${SITE_ORIGIN}/api/admin/tasks`, {
     method: "POST",
     headers: { Origin: SITE_ORIGIN, "Sec-Fetch-Site": "same-origin" },
-  }) });
+  }), env: PRODUCTION_ENV });
   assert.equal(response.status, 200);
   assert.equal(new URL(forwarded.url).origin, WORKER_ORIGIN);
   assert.equal(forwarded.headers.get("Origin"), SITE_ORIGIN);
@@ -41,7 +42,7 @@ test("Pages proxy does not fabricate Origin for safe same-origin reads", async (
   const response = await onRequest({ request: new Request(`${SITE_ORIGIN}/api/admin/session`, {
     method: "GET",
     headers: { "Sec-Fetch-Site": "same-origin" },
-  }) });
+  }), env: PRODUCTION_ENV });
   assert.equal(response.status, 200);
   assert.equal(forwarded.headers.get("Origin"), null);
 });
@@ -49,13 +50,13 @@ test("Pages proxy does not fabricate Origin for safe same-origin reads", async (
 test("Pages proxy requires Origin for mutations except the signed WhatsApp webhook", async (t) => {
   let calls = 0;
   withFetch(t, async () => { calls += 1; return new Response("ok"); });
-  const denied = await onRequest({ request: new Request(`${SITE_ORIGIN}/api/admin/tasks`, { method: "POST" }) });
+  const denied = await onRequest({ request: new Request(`${SITE_ORIGIN}/api/admin/tasks`, { method: "POST" }), env: PRODUCTION_ENV });
   assert.equal(denied.status, 403);
   assert.equal(calls, 0);
 
   let forwarded;
   globalThis.fetch = async (request) => { forwarded = request; return new Response("ok"); };
-  const webhook = await onRequest({ request: new Request(`${SITE_ORIGIN}/api/webhooks/whatsapp`, { method: "POST" }) });
+  const webhook = await onRequest({ request: new Request(`${SITE_ORIGIN}/api/webhooks/whatsapp`, { method: "POST" }), env: PRODUCTION_ENV });
   assert.equal(webhook.status, 200);
   assert.equal(forwarded.headers.get("Origin"), null);
 });
@@ -68,7 +69,7 @@ test("Pages proxy rejects cross-site and sibling-site reads when Origin is absen
     const response = await onRequest({ request: new Request(`${SITE_ORIGIN}/api/admin/session`, {
       method: "GET",
       headers: { "Sec-Fetch-Site": fetchSite },
-    }) });
+    }), env: PRODUCTION_ENV });
     globalThis.fetch = original;
     assert.equal(response.status, 403, fetchSite);
     assert.equal(calls, 0, fetchSite);
