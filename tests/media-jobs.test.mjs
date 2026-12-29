@@ -184,3 +184,21 @@ test("Gemini media jobs require the operation-specific quota attestation", () =>
   assert.equal(eligiblePolicyButMissingAdapter.reason, "MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED");
   assert.equal(eligiblePolicyButMissingAdapter.provider_calls_enabled, false);
 });
+
+
+test("provider-specific Z.AI policy flags are normalized without enabling an unimplemented adapter", () => {
+  const gate = mediaProviderGate({
+    ZAI_API_KEY: "configured",
+    ZAI_BILLING_MODE: "free",
+    ZAI_FREE_QUOTA_CONFIRMED: " TRUE ",
+    ZAI_PAID_OVERAGE_DISABLED: " true ",
+    ZAI_FREE_TIER_DATA_POLICY_ACCEPTED: "TRUE"
+  }, "image_generation", "zai", "glm-image-candidate");
+  assert.equal(gate.account_key_configured, true);
+  assert.equal(gate.billing_mode_free, true);
+  assert.equal(gate.free_quota_or_paid_access_confirmed, true);
+  assert.equal(gate.paid_overage_disabled, true);
+  assert.equal(gate.data_policy_accepted, true);
+  assert.equal(gate.reason, "MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED");
+  assert.equal(gate.provider_calls_enabled, false);
+});
