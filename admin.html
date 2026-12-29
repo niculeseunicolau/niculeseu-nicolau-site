@@ -396,6 +396,38 @@ td select{background:#0a111b;color:#e2e8f0;border-color:rgba(148,163,184,.2)}
 @media(max-width:520px){.login-wrap{padding:0;}.login-layout{min-height:100vh;border:0;border-radius:0;}.login-story{padding:24px 22px 22px;}.login-brand{font-size:19px;}.login-brand-mark{width:38px;height:38px;}.login-story h1{font-size:32px;letter-spacing:-1.5px;}.login-story-copy>p:last-child{font-size:12px;}.login-assurance{grid-template-columns:1fr;gap:8px;margin-top:17px;}.login-story-foot{font-size:9px;}.login-panel{padding:28px 22px 34px;}.login-panel-top{margin-bottom:26px;}.login-heading h2{font-size:27px;}}
 @media(prefers-reduced-motion:reduce){.login-form .field,.login-subflow .field,.login-form .btn,.login-subflow .btn{transition:none;}}
 
+
+/* Pechoty interface refinement: keep operational information, remove decorative tile treatment. */
+#page-command .command-board{padding:0;border:0;border-radius:0;background:transparent;box-shadow:none}
+#page-command .command-board-head h2{color:#f1f5f9}
+#page-command .command-board-summary{color:#a0aec0}
+#page-command .command-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:0 0 22px;border-top:1px solid rgba(148,163,184,.18);border-bottom:1px solid rgba(148,163,184,.18);background:transparent}
+#page-command .command-fact{min-width:0;padding:16px 14px;border:0;border-right:1px solid rgba(148,163,184,.16);border-radius:0;background:transparent;box-shadow:none}
+#page-command .command-fact:nth-child(4n){border-right:0}
+#page-command .command-fact strong{color:#f8fafc;font-size:22px;font-weight:750}
+#page-command .command-fact span{color:#9aa9bc;font-size:11px;line-height:1.5}
+#page-command .command-actions{display:flex;flex-direction:column;gap:0;border-top:1px solid rgba(148,163,184,.16)}
+#page-command .command-action{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:16px 0;border:0;border-bottom:1px solid rgba(148,163,184,.16);border-radius:0;background:transparent;box-shadow:none}
+#page-command .command-action h3{color:#f1f5f9;font-size:13px}
+#page-command .command-action p{max-width:780px;color:#9aa9bc}
+#page-command .command-action button{flex:0 0 auto}
+#page-overview .stats{display:flex;flex-wrap:wrap;gap:0;margin-bottom:22px;border-top:1px solid rgba(148,163,184,.18);border-bottom:1px solid rgba(148,163,184,.18);background:transparent}
+#page-overview .stats>.card{flex:1 1 150px;min-width:0;padding:16px 14px;border:0;border-right:1px solid rgba(148,163,184,.16);border-radius:0;background:transparent;box-shadow:none}
+#page-overview .stats>.card:last-child{border-right:0}
+#page-overview .stat-label{color:#9aa9bc}
+#page-overview .stat-value{color:#f8fafc}
+#page-overview .stat-foot{color:#8293a9}
+#page-overview .grid.two>.card,#page-overview>.card{border:0;border-bottom:1px solid rgba(148,163,184,.16);border-radius:0;background:transparent;box-shadow:none;padding:17px 0}
+@media(max-width:850px){
+ #page-command .command-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #page-command .command-fact:nth-child(4n){border-right:1px solid rgba(148,163,184,.16)}
+ #page-command .command-fact:nth-child(2n){border-right:0}
+}
+@media(max-width:560px){
+ #page-command .command-action{align-items:flex-start;flex-direction:column}
+ #page-command .command-action button{width:100%}
+ #page-overview .stats>.card{flex:1 1 50%}
+}
 </style></head><body>
 <section id="loginView" class="login-wrap" aria-labelledby="loginHeading">
 <div class="login-layout">
