@@ -27,14 +27,27 @@ async function hashRequest(value) {
  * Nano Banana uses a separate route with per-job founder approval and
  * independent readiness, credit and output-storage checks.
  */
+function flagOn(value) {
+  return String(value || "").trim().toLowerCase() === "true";
+}
+
+function readOpenRouterMediaPolicy(env) {
+  try {
+    const value = JSON.parse(String(env.OPENROUTER_POLICY_JSON || "{}"));
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
 export function mediaProviderGate(env = {}, operation, provider, model) {
   if (!OPERATIONS.has(operation)) return { enabled: false, reason: "MEDIA_OPERATION_UNSUPPORTED", provider_calls_enabled: false };
   if (provider === "nano_banana") {
     const apiKeyConfigured = Boolean(env.NANOBANANA_API_KEY);
-    const freeCreditsConfirmed = String(env.NANOBANANA_FREE_CREDITS_CONFIRMED || "").toLowerCase() === "true";
-    const paidOverageDisabled = String(env.NANOBANANA_PAID_OVERAGE_DISABLED || "").toLowerCase() === "true";
-    const imageEnabled = String(env.NANOBANANA_IMAGE_ENABLED || "").toLowerCase() === "true";
-    const executionApproved = String(env.NANOBANANA_EXECUTION_APPROVED || "").toLowerCase() === "true";
+    const freeCreditsConfirmed = flagOn(env.NANOBANANA_FREE_CREDITS_CONFIRMED);
+    const paidOverageDisabled = flagOn(env.NANOBANANA_PAID_OVERAGE_DISABLED);
+    const imageEnabled = flagOn(env.NANOBANANA_IMAGE_ENABLED);
+    const executionApproved = flagOn(env.NANOBANANA_EXECUTION_APPROVED);
     const validOperation = operation === "image_generation";
     const validModel = model === "nano-banana-2";
     return {
@@ -58,21 +71,61 @@ export function mediaProviderGate(env = {}, operation, provider, model) {
     };
   }
   if (!PROVIDERS.has(provider) || !String(model || "").trim()) return { enabled: false, reason: "MEDIA_PROVIDER_OR_MODEL_INVALID", provider_calls_enabled: false };
-  const billingFlag = provider.toUpperCase() + "_PAID_OVERAGE_DISABLED";
-  const quotaFlag = operation === "image_generation" ? "GEMINI_IMAGE_FREE_QUOTA_CONFIRMED"
-    : operation === "video_generation" ? "GEMINI_VIDEO_PAID_ACCESS_CONFIRMED"
-    : operation === "voice_generation" ? "GEMINI_TTS_FREE_QUOTA_CONFIRMED"
-    : operation === "transcription" ? "GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED" : "";
+
+  let accountKeyConfigured = false;
+  let billingModeFree = false;
+  let freeQuotaConfirmed = false;
+  let paidOverageDisabled = false;
+  let dataPolicyAccepted = false;
+  let operationQuotaConfirmed = true;
+
+  if (provider === "gemini") {
+    accountKeyConfigured = Boolean(env.GEMINI_API_KEY);
+    billingModeFree = String(env.GEMINI_BILLING_MODE || "").toLowerCase() === "free";
+    freeQuotaConfirmed = flagOn(env.GEMINI_FREE_QUOTA_CONFIRMED);
+    paidOverageDisabled = flagOn(env.GEMINI_PAID_OVERAGE_DISABLED);
+    dataPolicyAccepted = flagOn(env.GEMINI_FREE_TIER_DATA_POLICY_ACCEPTED);
+    const operationQuotaFlag = operation === "image_generation" ? "GEMINI_IMAGE_FREE_QUOTA_CONFIRMED"
+      : operation === "video_generation" ? "GEMINI_VIDEO_PAID_ACCESS_CONFIRMED"
+      : operation === "voice_generation" ? "GEMINI_TTS_FREE_QUOTA_CONFIRMED"
+      : operation === "transcription" ? "GEMINI_TRANSCRIPTION_FREE_QUOTA_CONFIRMED" : "";
+    operationQuotaConfirmed = !operationQuotaFlag || flagOn(env[operationQuotaFlag]);
+  } else if (provider === "zai") {
+    accountKeyConfigured = Boolean(env.ZAI_API_KEY);
+    billingModeFree = String(env.ZAI_BILLING_MODE || "").toLowerCase() === "free";
+    freeQuotaConfirmed = flagOn(env.ZAI_FREE_QUOTA_CONFIRMED);
+    paidOverageDisabled = flagOn(env.ZAI_PAID_OVERAGE_DISABLED);
+    dataPolicyAccepted = flagOn(env.ZAI_FREE_TIER_DATA_POLICY_ACCEPTED);
+  } else {
+    const policy = readOpenRouterMediaPolicy(env);
+    accountKeyConfigured = Boolean(env.OPENROUTER_API_KEY);
+    billingModeFree = policy.billing_mode === "free";
+    freeQuotaConfirmed = policy.free_quota_confirmed === true;
+    paidOverageDisabled = policy.paid_overage_disabled === true;
+    // OpenRouter media jobs have no approved data-scope mapping yet.
+    dataPolicyAccepted = false;
+  }
+
+  const reason = !accountKeyConfigured ? provider.toUpperCase() + "_API_KEY_MISSING"
+    : !billingModeFree || !freeQuotaConfirmed ? provider.toUpperCase() + "_FREE_QUOTA_NOT_CONFIRMED"
+    : !paidOverageDisabled ? provider.toUpperCase() + "_PAID_OVERAGE_NOT_DISABLED"
+    : !dataPolicyAccepted ? provider.toUpperCase() + "_DATA_POLICY_NOT_ACCEPTED"
+    : !operationQuotaConfirmed ? "GEMINI_OPERATION_FREE_QUOTA_NOT_CONFIRMED"
+    : "MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED";
+
   return {
     enabled: false,
     state: "blocked",
-    reason: "MEDIA_PROVIDER_ADAPTER_NOT_IMPLEMENTED",
+    reason,
     provider,
     model,
     adapter_implemented: false,
-    account_key_configured: provider === "gemini" ? Boolean(env.GEMINI_API_KEY) : provider === "zai" ? Boolean(env.ZAI_API_KEY) : Boolean(env.OPENROUTER_API_KEY),
-    free_quota_or_paid_access_confirmed: quotaFlag ? String(env[quotaFlag] || "").toLowerCase() === "true" : false,
-    paid_overage_disabled: String(env[billingFlag] || "").toLowerCase() === "true",
+    account_key_configured: accountKeyConfigured,
+    billing_mode_free: billingModeFree,
+    free_quota_or_paid_access_confirmed: freeQuotaConfirmed,
+    paid_overage_disabled: paidOverageDisabled,
+    data_policy_accepted: dataPolicyAccepted,
+    operation_free_quota_confirmed: operationQuotaConfirmed,
     provider_calls_enabled: false
   };
 }
