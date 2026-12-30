@@ -13,6 +13,8 @@ import { providerCircuitIsOpen, recordProviderHealth } from "./provider-health.j
 import { summarizeOperationalError } from "./operational-errors.js";
 import { parseAgentActionPlan, buildToolResultSynthesisPrompt } from "./agent-output.js";
 import { parseFounderPlanningCommand, buildFounderPlanningInstruction } from "./planning-modes.js";
+import { buildMotherOperationalContext } from "./mother-operational-context.js";
+import { mediaCapabilityStatus } from "./media.js";
 import { handleMediaAssetRequest } from "./media-assets.js";
 import { readPublicRepositoryFile } from "./repository.js";
 import { approvedKnowledgeScope } from "./knowledge-access.js";
@@ -300,6 +302,25 @@ async function loadApprovedContext(env,department,query,agentCode=""){
  const unavailable=!knowledgeResult.results||!memoryResult.results;
  const contextLabel=accessScope.kind==="personal_restricted"?"CONTEXTO PESSOAL RESTRITO APROVADO":"BASE EMPRESARIAL APROVADA";
  return {prompt:contextLabel+" — fonte de verdade; respeita âmbito e validade:\n"+(parts.length?parts.join("\n---\n"):"Não existem registos aprovados e aplicáveis neste âmbito. Não inventes serviços, preços, políticas, decisões ou factos; declara a lacuna e pede validação ao Fundador.")+(unavailable?"\nA base de conhecimento/memória não está disponível.":""),references,unavailable,scope:accessScope.kind};
+}
+
+async function loadMotherOperationalContext(env){
+ const [agentsResult,pipelinesResult,knowledgeResult]=await Promise.all([
+  env.DB.prepare("SELECT code,name,department,status FROM agents WHERE status='active' ORDER BY code").all().catch(()=>null),
+  env.DB.prepare("SELECT template_key,name,active FROM pipeline_templates WHERE active=1 ORDER BY template_key").all().catch(()=>null),
+  env.DB.prepare("SELECT status,COUNT(*) AS count FROM knowledge_items GROUP BY status").all().catch(()=>null)
+ ]);
+ const knowledgeCounts=knowledgeResult?.results
+  ? Object.fromEntries(["approved","draft","archived","rejected"].map(status=>[status,Number(knowledgeResult.results.find(row=>row.status===status)?.count||0)]))
+  : null;
+ const mediaCapabilities=Object.fromEntries(["image","vision","transcription","synthesis"].map(kind=>[kind,mediaCapabilityStatus(env,kind)]));
+ return buildMotherOperationalContext({
+  agents:agentsResult?.results||null,
+  pipelines:pipelinesResult?.results||null,
+  knowledgeCounts,
+  mediaCapabilities,
+  unavailable:!agentsResult?.results||!pipelinesResult?.results
+ });
 }
 
 async function logEvent(env,event){
@@ -2404,9 +2425,12 @@ if(getAgentOperatingProfile(code).web_research)return json({error:"TRAINING_RESE
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content) VALUES(?,?,'user',?)").bind(uuid(),conversationId,message).run();
    const rows=await env.DB.prepare("SELECT role,content FROM ai_messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 16").bind(conversationId).all();
    const history=(rows.results||[]).reverse();
-   const context=await loadApprovedContext(env,"*",taskMessage,"MOTHER");
+   const [context,operationalContext]=await Promise.all([
+    loadApprovedContext(env,"*",taskMessage,"MOTHER"),
+    loadMotherOperationalContext(env)
+   ]);
    const chatChannel=requestedChannel==="auto"?resolveExecutionChannel({agentCode:"MOTHER",title:taskMessage}):resolveExecutionChannel({requestedChannel,agentCode:"MOTHER"});
-   const prompt=buildChannelContract(chatChannel,"MOTHER")+"\n\n"+[SYSTEM_PROMPT,"MODO DE TRABALHO SOLICITADO:\n"+planningInstruction,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+taskMessage].join("\n\n");
+   const prompt=buildChannelContract(chatChannel,"MOTHER")+"\n\n"+[SYSTEM_PROMPT,"MODO DE TRABALHO SOLICITADO:\n"+planningInstruction,"REALIDADE OPERACIONAL VERIFICADA:\n"+operationalContext,"CONTEXTO EMPRESARIAL APROVADO:\n"+context.prompt,"HISTÓRICO DA CONVERSA:\n"+history.map(item=>(item.role==="user"?"FUNDADOR":"IA MÃE")+": "+item.content).join("\n\n"),"MENSAGEM ACTUAL:\n"+taskMessage].join("\n\n");
    validateChannelInput(chatChannel,prompt);
    const result=await runModel(env,requestedProvider,getProviderModel(env,requestedProvider,chatChannel==="advanced"?"complex":"fast",chatChannel),prompt,{allowFallback:requestedProvider==="gemini",channel:chatChannel,maxOutputTokens:channelPolicy(chatChannel).maxOutputTokens});
    await env.DB.prepare("INSERT INTO ai_messages(id,conversation_id,role,content,model) VALUES(?,?,'model',?,?)").bind(uuid(),conversationId,result.answer,result.model).run();
