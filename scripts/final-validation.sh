@@ -21,6 +21,7 @@ for file in worker/*.js worker/*.mjs; do
 done
 printf 'PASS: worker JavaScript syntax\n'
 node --check app.js
+node --check "functions/api/[[path]].js"
 node --check assets/js/demo-menu.js
 printf 'PASS: public JavaScript syntax\n'
 printf '\n== GENERATED AGENT SKILLS ==\n'
