@@ -9,6 +9,11 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 printf '\n== RUNTIME VERSIONS ==\n'
 node --version
 python3 --version
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+test "$NODE_MAJOR" = "26"
+test "$(cat .nvmrc)" = "26"
+test "$(cat .node-version)" = "26"
+printf 'PASS: Node.js 26 LTS is pinned\n'
 
 printf '\n== WORKER JAVASCRIPT SYNTAX ==\n'
 for file in worker/*.js worker/*.mjs; do
@@ -16,7 +21,8 @@ for file in worker/*.js worker/*.mjs; do
 done
 printf 'PASS: worker JavaScript syntax\n'
 node --check app.js
-printf 'PASS: public application JavaScript syntax\n'
+node --check assets/js/demo-menu.js
+printf 'PASS: public JavaScript syntax\n'
 printf '\n== GENERATED AGENT SKILLS ==\n'
 node scripts/generate-agent-skills.mjs --check
 
@@ -52,9 +58,9 @@ class ScriptExtractor(HTMLParser):
             self.external = False
             self.parts = []
 
-for name in ("index.html", "admin.html"):
+for name in sorted(Path(".").glob("*.html")):
     parser = ScriptExtractor()
-    parser.feed(Path(name).read_text(encoding="utf-8"))
+    parser.feed(name.read_text(encoding="utf-8"))
     parser.close()
     for file in parser.files:
         print(f"Checking {name}:{file.name}")
@@ -63,7 +69,15 @@ for file in "$TMP_DIR"/*.js; do
   [ -f "$file" ] || continue
   node --check "$file"
 done
-printf 'PASS: inline HTML JavaScript syntax\n'
+printf 'PASS: inline JavaScript in all root HTML pages\n'
+
+printf '\n== PUBLIC SITE SECURITY CONFIGURATION ==\n'
+grep -q 'X-Content-Type-Options: nosniff' _headers
+grep -q 'Content-Security-Policy:' _headers
+grep -q 'X-Robots-Tag: noindex' _headers
+grep -q 'Disallow: /admin.html' robots.txt
+grep -q 'Disallow: /webchat.html' robots.txt
+printf 'PASS: static security headers and crawler exclusions exist\n'
 
 printf '\n== CLOUDFLARE CONFIGURATION SYNTAX ==\n'
 python3 - <<'PY'
@@ -92,7 +106,6 @@ for source in Path("tests").glob("*.py"):
     ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
 print("PASS: Python test sources")
 PY
-
 
 printf '\n== DIFF WHITESPACE VALIDATION ==\n'
 git diff --check
