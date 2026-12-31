@@ -80,7 +80,7 @@ grep -q 'Disallow: /admin.html' robots.txt
 grep -q 'Disallow: /webchat.html' robots.txt
 printf 'PASS: static security headers and crawler exclusions exist\n'
 
-printf '\n== CLOUDFLARE CONFIGURATION SYNTAX ==\n'
+printf '\n== PUBLIC HTML QUALITY AUDIT ==\npython3 scripts/validate_public_html.py\nprintf 'PASS: public HTML quality audit\\n'\nprintf '\\n== CLOUDFLARE CONFIGURATION SYNTAX ==\n'
 python3 - <<'PY'
 import tomllib
 from pathlib import Path
