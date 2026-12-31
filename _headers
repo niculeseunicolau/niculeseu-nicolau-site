@@ -1,0 +1,24 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=15552000
+
+/servicos-digitais.html
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://wa.me; img-src 'self' data: https://res.cloudinary.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; upgrade-insecure-requests
+
+/demo-menu-whatsapp.html
+  Content-Security-Policy: default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self' https://wa.me; img-src 'self' data: https://res.cloudinary.com; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self' data:; upgrade-insecure-requests
+
+/privacidade.html
+  X-Robots-Tag: noindex, nofollow
+
+/termos.html
+  X-Robots-Tag: noindex, nofollow
+
+https://niculeseu-nicolau-site.pages.dev/*
+  X-Robots-Tag: noindex
+
+https://:version.niculeseu-nicolau-site.pages.dev/*
+  X-Robots-Tag: noindex
