@@ -34,8 +34,9 @@ import sys
 
 out = Path(sys.argv[1])
 class ScriptExtractor(HTMLParser):
-    def __init__(self):
+    def __init__(self, prefix):
         super().__init__()
+        self.prefix = prefix
         self.in_script = False
         self.external = False
         self.parts = []
@@ -51,7 +52,7 @@ class ScriptExtractor(HTMLParser):
     def handle_endtag(self, tag):
         if tag.lower() == "script" and self.in_script:
             if not self.external and "".join(self.parts).strip():
-                target = out / f"inline-{len(self.files)}.js"
+                target = out / f"{self.prefix}-inline-{len(self.files)}.js"
                 target.write_text("\n".join(self.parts), encoding="utf-8")
                 self.files.append(target)
             self.in_script = False
@@ -59,7 +60,7 @@ class ScriptExtractor(HTMLParser):
             self.parts = []
 
 for name in sorted(Path(".").glob("*.html")):
-    parser = ScriptExtractor()
+    parser = ScriptExtractor(name.stem)
     parser.feed(name.read_text(encoding="utf-8"))
     parser.close()
     for file in parser.files:
