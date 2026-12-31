@@ -2,8 +2,10 @@
 <html lang="pt">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Demonstração fictícia de menu digital da Pechoty Digital. Veja como um catálogo interactivo pode apresentar produtos e encaminhar pedidos de orçamento pelo WhatsApp.">
-<title>Sabor & Brasa — Demonstração de menu digital</title>
+<meta name="theme-color" content="#101411">
+<meta name="description" content="Exemplo funcional de menu digital da Pechoty Digital. Explore um catálogo interactivo com produtos, preços ilustrativos e contacto comercial pelo WhatsApp.">
+<title>Exemplo de Menu Digital | Pechoty Digital</title>
+<script src="/assets/js/demo-menu.js" defer></script>
 <style>
 :root{--bg:#101411;--panel:#19221c;--cream:#f3ead7;--muted:#c5c8bc;--lime:#c8f169;--orange:#f18b52}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--cream);font:16px/1.55 Inter,system-ui,Arial,sans-serif}
@@ -43,11 +45,11 @@ footer{border-top:1px solid #ffffff20;padding:28px 0;color:var(--muted);font-siz
 </div>
 <section id="menu"><div class="section-head"><div><div class="kicker">Explora a demonstração</div><h2>Menu em destaque</h2></div><div class="muted">Preços ilustrativos da demonstração</div></div>
 <div class="grid">
-<article class="item"><div class="emoji">🍔</div><h3>Hambúrguer da Casa</h3><p class="muted">Carne grelhada, queijo, alface e molho da casa.</p><div class="price">4.500 Kz</div><div class="order"><button onclick="add('Hambúrguer da Casa',4500)">Adicionar</button><span class="qty" id="q-Hambúrguer da Casa">0 no pedido</span></div></article>
-<article class="item"><div class="emoji">🍗</div><h3>Frango Grelhado</h3><p class="muted">Frango marinado, acompanhamento e salada.</p><div class="price">5.500 Kz</div><div class="order"><button onclick="add('Frango Grelhado',5500)">Adicionar</button><span class="qty" id="q-Frango Grelhado">0 no pedido</span></div></article>
-<article class="item"><div class="emoji">🥤</div><h3>Sumo Natural</h3><p class="muted">Fruta da época, preparado no momento.</p><div class="price">1.500 Kz</div><div class="order"><button onclick="add('Sumo Natural',1500)">Adicionar</button><span class="qty" id="q-Sumo Natural">0 no pedido</span></div></article>
+<article class="item"><div class="emoji">🍔</div><h3>Hambúrguer da Casa</h3><p class="muted">Carne grelhada, queijo, alface e molho da casa.</p><div class="price">4.500 Kz</div><div class="order"><button type="button" data-add-item data-name="Hambúrguer da Casa" data-price="4500">Adicionar</button><span class="qty" data-quantity-for="Hambúrguer da Casa">0 no pedido</span></div></article>
+<article class="item"><div class="emoji">🍗</div><h3>Frango Grelhado</h3><p class="muted">Frango marinado, acompanhamento e salada.</p><div class="price">5.500 Kz</div><div class="order"><button type="button" data-add-item data-name="Frango Grelhado" data-price="5500">Adicionar</button><span class="qty" data-quantity-for="Frango Grelhado">0 no pedido</span></div></article>
+<article class="item"><div class="emoji">🥤</div><h3>Sumo Natural</h3><p class="muted">Fruta da época, preparado no momento.</p><div class="price">1.500 Kz</div><div class="order"><button type="button" data-add-item data-name="Sumo Natural" data-price="1500">Adicionar</button><span class="qty" data-quantity-for="Sumo Natural">0 no pedido</span></div></article>
 </div>
-<div class="item" style="margin-top:16px"><div class="section-head"><div><h3>A tua selecção de demonstração</h3><div class="muted" id="summary">Ainda não adicionaste produtos.</div></div><div class="price" id="total">0 Kz</div></div><button onclick="requestMenuDemo()">Quero um menu como este</button><p class="note">Demonstração comercial: os produtos, preços e selecções são fictícios e não constituem uma encomenda. O botão abre uma conversa com a Pechoty Digital para solicitar um projecto semelhante.</p></div>
+<div class="item" style="margin-top:16px"><div class="section-head"><div><h3>A tua selecção de demonstração</h3><div class="muted" id="summary">Ainda não adicionaste produtos.</div></div><div class="price" id="total">0 Kz</div></div><button type="button" id="request-menu-demo">Quero um menu como este</button><p class="note">Demonstração comercial: os produtos, preços e selecções são fictícios e não constituem uma encomenda. O botão abre uma conversa com a Pechoty Digital para solicitar um projecto semelhante.</p></div>
 </section>
 <section><div class="grid">
 <div class="item"><div class="kicker">01 · Rápido</div><h3>Feito para telemóvel</h3><p class="muted">O cliente encontra o essencial sem instalar uma aplicação.</p></div>
@@ -57,10 +59,4 @@ footer{border-top:1px solid #ffffff20;padding:28px 0;color:var(--muted);font-siz
 </main>
 <footer>DEMONSTRAÇÃO COMERCIAL · SABOR & BRASA É UMA MARCA FICTÍCIA · Produtos e preços são exemplos. Contacto da equipa de demonstração: <a href="https://wa.me/244921740824">WhatsApp +244 921 740 824</a> · © 2026</footer>
 </div>
-<script>
-const cart={};
-function add(n,p){cart[n]=(cart[n]||{qty:0,price:p});cart[n].qty++;document.getElementById('q-'+n).textContent=cart[n].qty+' no pedido';render()}
-function render(){let entries=Object.entries(cart).filter(([n,v])=>v.qty);let total=entries.reduce((s,[n,v])=>s+v.qty*v.price,0);document.getElementById('summary').textContent=entries.length?entries.map(([n,v])=>v.qty+'× '+n).join(' · '):'Ainda não adicionaste produtos.';document.getElementById('total').textContent=total.toLocaleString('pt-PT')+' Kz'}
-function requestMenuDemo(){const msg='Olá, Pechoty Digital. Vi a demonstração Sabor & Brasa e quero um menu digital semelhante para o meu negócio. Podemos conversar sobre o escopo e o orçamento?';window.open('https://wa.me/244921740824?text='+encodeURIComponent(msg),'_blank','noopener,noreferrer')}
-</script>
 </body></html>

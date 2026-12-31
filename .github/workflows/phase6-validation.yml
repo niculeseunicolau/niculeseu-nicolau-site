@@ -4,21 +4,17 @@ on:
   push:
     paths:
       - "worker/**"
-      - "worker/index.js"
-      - "worker/pipelines.js"
-      - "worker/mothership.js"
-      - "worker/media.js"
-      - "worker/media-library.js"
-      - "worker/media-storage.js"
-      - "worker/media-jobs.js"
-      - "worker/nano-banana-jobs.js"
-      - "worker/tavily.js"
-      - "worker/retention.js"
       - "wrangler.toml"
-      - "worker/verification.js"
       - "admin.html"
       - "index.html"
       - "app.js"
+      - "servicos-digitais.html"
+      - "demo-menu-whatsapp.html"
+      - "assets/js/**"
+      - "_headers"
+      - "robots.txt"
+      - ".nvmrc"
+      - ".node-version"
       - "README.md"
       - "migrations/**"
       - "tests/**"
@@ -38,10 +34,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Set up Node.js
+      - name: Set up Node.js Active LTS
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "26"
+      - name: Verify pinned Node.js major
+        run: |
+          test "$(node -p 'process.versions.node.split(".")[0]')" = "26"
+          test "$(cat .nvmrc)" = "26"
+          test "$(cat .node-version)" = "26"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
