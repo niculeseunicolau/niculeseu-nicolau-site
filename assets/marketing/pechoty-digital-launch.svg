@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#294431"/><stop offset="1" stop-color="#0d1510"/></linearGradient></defs>
+<rect width="1080" height="1080" fill="#0d1510"/>
+<circle cx="920" cy="160" r="270" fill="#294431"/><circle cx="920" cy="160" r="135" fill="#c8f169"/><circle cx="920" cy="160" r="52" fill="#0d1510"/>
+<text x="80" y="115" fill="#c8f169" font-family="Arial,sans-serif" font-size="36" font-weight="700" letter-spacing="4">PECHOTY DIGITAL</text>
+<g fill="#f3f0e5" font-family="Arial,sans-serif" font-size="68" font-weight="800"><text x="80" y="260">O TEU NEGÓCIO</text><text x="80" y="350">MERECE UMA</text><text x="80" y="440" fill="#c8f169">PRESENÇA DIGITAL</text><text x="80" y="530">À ALTURA.</text></g>
+<rect x="80" y="620" width="920" height="220" rx="28" fill="#16231a" stroke="#526b52" stroke-width="2"/>
+<g fill="#c8f169"><circle cx="130" cy="690" r="10"/><circle cx="130" cy="755" r="10"/><circle cx="130" cy="820" r="10"/></g>
+<g fill="#f3f0e5" font-family="Arial,sans-serif" font-size="30" font-weight="700"><text x="165" y="700">WEBSITES PARA EMPRESAS</text><text x="165" y="765">MENUS E CATÁLOGOS DIGITAIS</text><text x="165" y="830">AUTOMAÇÃO COM WHATSAPP E IA</text></g>
+<text x="80" y="925" fill="#f18b52" font-family="Arial,sans-serif" font-size="28" font-weight="700">PEDE UMA DEMONSTRAÇÃO</text>
+<text x="80" y="980" fill="#f3f0e5" font-family="Arial,sans-serif" font-size="38" font-weight="700">WhatsApp +244 921 740 824</text>
+</svg>
