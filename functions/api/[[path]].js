@@ -24,6 +24,11 @@ function proxyError(status, error, deploymentEnvironment) {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
       "Retry-After": "300",
+      "X-Content-Type-Options": "nosniff",
+      "X-Frame-Options": "DENY",
+      "Referrer-Policy": "no-referrer",
+      "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+      "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     },
   });
 }
