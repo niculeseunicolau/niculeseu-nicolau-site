@@ -38,7 +38,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "26"
-          cache: npm
       - name: Verify pinned Node.js major
         run: |
           test "$(node -p 'process.versions.node.split(".")[0]')" = "26"
