@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Demonstração fictícia de menu digital da Pechoty Digital. Veja como um catálogo interactivo pode apresentar produtos e encaminhar pedidos de orçamento pelo WhatsApp.">
+<title>Sabor & Brasa — Demonstração de menu digital</title>
+<style>
+:root{--bg:#101411;--panel:#19221c;--cream:#f3ead7;--muted:#c5c8bc;--lime:#c8f169;--orange:#f18b52}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--cream);font:16px/1.55 Inter,system-ui,Arial,sans-serif}
+a{color:inherit;text-decoration:none}.wrap{max-width:1080px;margin:auto;padding:0 22px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:22px 0;border-bottom:1px solid #ffffff20}
+.brand{font-weight:900;letter-spacing:.04em}.brand span{color:var(--lime)}
+.pill{border:1px solid #ffffff35;border-radius:99px;padding:8px 13px;font-size:12px;color:var(--muted)}
+.hero{padding:70px 0 55px;display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:center}
+.kicker{color:var(--lime);font-weight:800;text-transform:uppercase;letter-spacing:.14em;font-size:12px}
+h1{font-size:clamp(42px,7vw,76px);line-height:.98;letter-spacing:-.055em;margin:16px 0}
+.lead{font-size:18px;color:var(--muted);max-width:570px}
+.cta{display:inline-flex;background:var(--lime);color:#172012;padding:14px 20px;border-radius:12px;font-weight:850;margin-top:18px}
+.visual{min-height:360px;border-radius:28px;background:radial-gradient(circle at 70% 20%,#f18b52 0 8%,transparent 9%),linear-gradient(145deg,#354b39,#18241c 65%);display:flex;align-items:end;padding:22px;box-shadow:0 25px 70px #0008}
+.visual-card{background:#101411dd;border:1px solid #ffffff2a;border-radius:18px;padding:20px;width:100%}
+.visual-card strong{font-size:26px}.visual-card p{color:var(--muted);margin:4px 0}
+section{padding:42px 0}.section-head{display:flex;justify-content:space-between;gap:20px;align-items:end;margin-bottom:20px}
+h2{font-size:32px;letter-spacing:-.04em;margin:0}.muted{color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.item{background:var(--panel);border:1px solid #ffffff16;border-radius:18px;padding:20px}
+.item .emoji{font-size:30px}.item h3{margin:12px 0 4px}.price{color:var(--lime);font-weight:850}
+.order{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:16px}
+button{cursor:pointer;border:0;border-radius:10px;padding:10px 13px;background:var(--lime);color:#172012;font-weight:800}
+.qty{color:var(--muted);font-size:13px}
+.note{font-size:12px;color:#aeb6aa}
+footer{border-top:1px solid #ffffff20;padding:28px 0;color:var(--muted);font-size:13px}
+@media(max-width:760px){.hero{grid-template-columns:1fr;padding-top:45px}.visual{min-height:260px}.grid{grid-template-columns:1fr}.section-head{display:block}nav{gap:10px;flex-wrap:wrap}}
+</style></head>
+<body>
+<div class="wrap">
+<nav><div class="brand">SABOR <span>&</span> BRASA</div><div class="pill">DEMONSTRAÇÃO · MARCA FICTÍCIA</div></nav>
+<main>
+<div class="hero">
+<div><div class="kicker">Cozinha honesta · Luanda</div><h1>O teu próximo prato favorito está aqui.</h1>
+<p class="lead">Menu simples, informação clara e pedidos sem complicação. Explora um exemplo de menu interactivo. Esta demonstração usa produtos e preços fictícios; o contacto permite pedir um menu semelhante para o teu negócio.</p>
+<a class="cta" href="#menu">Explorar menu ↓</a></div>
+<div class="visual"><div class="visual-card"><div class="kicker">MENU DIGITAL</div><strong>Feito na hora.</strong><p>Uma experiência rápida, pensada primeiro para o telemóvel.</p></div></div>
+</div>
+<section id="menu"><div class="section-head"><div><div class="kicker">Explora a demonstração</div><h2>Menu em destaque</h2></div><div class="muted">Preços ilustrativos da demonstração</div></div>
+<div class="grid">
+<article class="item"><div class="emoji">🍔</div><h3>Hambúrguer da Casa</h3><p class="muted">Carne grelhada, queijo, alface e molho da casa.</p><div class="price">4.500 Kz</div><div class="order"><button onclick="add('Hambúrguer da Casa',4500)">Adicionar</button><span class="qty" id="q-Hambúrguer da Casa">0 no pedido</span></div></article>
+<article class="item"><div class="emoji">🍗</div><h3>Frango Grelhado</h3><p class="muted">Frango marinado, acompanhamento e salada.</p><div class="price">5.500 Kz</div><div class="order"><button onclick="add('Frango Grelhado',5500)">Adicionar</button><span class="qty" id="q-Frango Grelhado">0 no pedido</span></div></article>
+<article class="item"><div class="emoji">🥤</div><h3>Sumo Natural</h3><p class="muted">Fruta da época, preparado no momento.</p><div class="price">1.500 Kz</div><div class="order"><button onclick="add('Sumo Natural',1500)">Adicionar</button><span class="qty" id="q-Sumo Natural">0 no pedido</span></div></article>
+</div>
+<div class="item" style="margin-top:16px"><div class="section-head"><div><h3>A tua selecção de demonstração</h3><div class="muted" id="summary">Ainda não adicionaste produtos.</div></div><div class="price" id="total">0 Kz</div></div><button onclick="requestMenuDemo()">Quero um menu como este</button><p class="note">Demonstração comercial: os produtos, preços e selecções são fictícios e não constituem uma encomenda. O botão abre uma conversa com a Pechoty Digital para solicitar um projecto semelhante.</p></div>
+</section>
+<section><div class="grid">
+<div class="item"><div class="kicker">01 · Rápido</div><h3>Feito para telemóvel</h3><p class="muted">O cliente encontra o essencial sem instalar uma aplicação.</p></div>
+<div class="item"><div class="kicker">02 · Claro</div><h3>Menu organizado</h3><p class="muted">Produtos, descrições, preços e chamada para encomendar.</p></div>
+<div class="item"><div class="kicker">03 · Directo</div><h3>WhatsApp</h3><p class="muted">A demonstração mostra como um menu pode organizar produtos e preços; a encomenda real é configurada para cada estabelecimento.</p></div>
+</div></section>
+</main>
+<footer>DEMONSTRAÇÃO COMERCIAL · SABOR & BRASA É UMA MARCA FICTÍCIA · Produtos e preços são exemplos. Contacto da equipa de demonstração: <a href="https://wa.me/244921740824">WhatsApp +244 921 740 824</a> · © 2026</footer>
+</div>
+<script>
+const cart={};
+function add(n,p){cart[n]=(cart[n]||{qty:0,price:p});cart[n].qty++;document.getElementById('q-'+n).textContent=cart[n].qty+' no pedido';render()}
+function render(){let entries=Object.entries(cart).filter(([n,v])=>v.qty);let total=entries.reduce((s,[n,v])=>s+v.qty*v.price,0);document.getElementById('summary').textContent=entries.length?entries.map(([n,v])=>v.qty+'× '+n).join(' · '):'Ainda não adicionaste produtos.';document.getElementById('total').textContent=total.toLocaleString('pt-PT')+' Kz'}
+function requestMenuDemo(){const msg='Olá, Pechoty Digital. Vi a demonstração Sabor & Brasa e quero um menu digital semelhante para o meu negócio. Podemos conversar sobre o escopo e o orçamento?';window.open('https://wa.me/244921740824?text='+encodeURIComponent(msg),'_blank','noopener,noreferrer')}
+</script>
+</body></html>
